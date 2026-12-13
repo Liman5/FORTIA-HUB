@@ -17,6 +17,7 @@
 //      Aucun accès n'est accordé sans confirmation vérifiée.
 // ============================================================
 
+import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { paymentErrorResponse } from "@/lib/modules/payments/http";
@@ -187,6 +188,30 @@ export async function POST(req: NextRequest) {
     const code = (error as { code?: string })?.code || "WEBHOOK_REJECTED";
     const status = Number((error as { status?: number })?.status) || 400;
     logger.warn("saspay.webhook.rejected", { code, status });
+
+    // Trace en base SANS le corps (diagnostic des livraisons refusées) :
+    // l'empreinte évite un doublon par tentative de SasPay.
+    const fingerprint = createHash("sha256").update(rawBody).digest("hex").slice(0, 40);
+    const rejectionId = `rejected:${code}:${fingerprint}`;
+    await prisma.paymentWebhook
+      .upsert({
+        where: { gatewayCode_eventId: { gatewayCode: PROVIDER_CODE, eventId: rejectionId } },
+        create: {
+          gatewayCode: PROVIDER_CODE,
+          eventId: rejectionId,
+          eventType: "rejected",
+          payload: { reason: code } as never,
+          processed: false,
+          processingError: `Livraison refusée : ${code}`,
+          attempts: 1,
+        },
+        update: {
+          attempts: { increment: 1 },
+          processingError: `Livraison refusée : ${code}`,
+        },
+      })
+      .catch(() => null);
+
     return NextResponse.json(
       {
         success: false,

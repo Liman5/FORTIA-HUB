@@ -8,7 +8,7 @@
 // webhook signé. Un retour navigateur ne vaut jamais confirmation.
 // ============================================================
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { CheckCircle2, Clock, XCircle, RotateCcw, Download } from "lucide-react";
@@ -38,14 +38,6 @@ function ReturnContent() {
       return;
     }
     let cancelled = false;
-
-    // Filet de sécurité : demander au serveur de vérifier le statut réel chez
-    // le fournisseur (si le webhook n'est pas encore arrivé).
-    fetch("/api/payments/sync", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ orderId }),
-    }).catch(() => null);
 
     const load = () =>
       fetch(`/api/payments/status/${encodeURIComponent(orderId)}`, { cache: "no-store" })
@@ -84,6 +76,33 @@ function ReturnContent() {
   /** Lien direct vers le premier produit/formation acheté. */
   const purchaseHref =
     order?.items.map((item) => item.href).find((href) => !!href) || "/library";
+
+  /** Demande au serveur de revérifier le paiement chez le fournisseur. */
+  const syncWithProvider = useCallback(() => {
+    if (!orderId) return;
+    fetch("/api/payments/sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ orderId }),
+    }).catch(() => null);
+  }, [orderId]);
+
+  // Filet de sécurité CONTINU : tant que le paiement est en attente, on
+  // redemande la vérification chez SasPay (webhook manquant ou retardé),
+  // périodiquement et au retour sur l'onglet.
+  useEffect(() => {
+    if (!orderId || !pending) return;
+    syncWithProvider();
+    const timer = setInterval(syncWithProvider, 12000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") syncWithProvider();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [orderId, pending, syncWithProvider]);
 
   // Après confirmation : redirection automatique vers l'achat (annulable en
   // restant sur la page — le compte à rebours est affiché).
