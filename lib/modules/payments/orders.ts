@@ -437,11 +437,8 @@ export async function cancelPendingOrder(orderId: string, userId: string) {
   return { success: true };
 }
 
-/** Détail d'une commande, réservé à son acheteur (ou à un admin). */
-export async function getOrderForUser(
-  orderId: string,
-  viewer: { userId?: string; email?: string; isAdmin?: boolean }
-) {
+/** Détail brut d'une commande (aucun contrôle d'accès — usage interne). */
+export async function getOrderById(orderId: string) {
   const order = await prisma.marketplaceOrder.findUnique({
     where: { id: orderId },
     include: {
@@ -466,6 +463,15 @@ export async function getOrderForUser(
     },
   });
   if (!order) throw new PaymentError(404, "ORDER_NOT_FOUND", "Commande introuvable.");
+  return order;
+}
+
+/** Détail d'une commande, réservé à son acheteur (ou à un admin). */
+export async function getOrderForUser(
+  orderId: string,
+  viewer: { userId?: string; email?: string; isAdmin?: boolean }
+) {
+  const order = await getOrderById(orderId);
 
   if (!viewer.isAdmin) {
     const email = String(viewer.email || "").toLowerCase();

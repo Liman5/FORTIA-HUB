@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/services/authSession";
-import { getOrderForUser } from "@/lib/modules/payments/orders";
+import { getOrderById, getOrderForUser } from "@/lib/modules/payments/orders";
+import { verifyReturnToken } from "@/lib/modules/payments/returnToken";
 import { normalizeCurrency, toMinorUnits } from "@/lib/modules/payments/money";
 import { getPaymentProvider } from "@/lib/modules/payments/providers";
 import { fetchSaspayCheckoutSession } from "@/lib/modules/payments/providers/saspay";
@@ -31,17 +32,23 @@ export const dynamic = "force-dynamic";
  *     (idempotence + droits + transaction en base).
  */
 export const POST = withApiRoute(async (req: NextRequest) => {
-  const user = await getCurrentUser(req).catch(() => null);
-  if (!user) throw unauthorizedError();
-
-  await enforceRateLimit("checkout", req, user.id);
   const body = parseOrThrow(syncPaymentSchema, await req.json().catch(() => null));
 
-  const order = await getOrderForUser(body.orderId, {
-    userId: user.id,
-    email: user.email,
-    isAdmin: false,
-  });
+  const user = await getCurrentUser(req).catch(() => null);
+  // Jeton signé du return_url : autorise la vérification de CETTE commande
+  // même si le client revient sans cookie de session.
+  const tokenValid = verifyReturnToken(body.orderId, body.token);
+  if (!user && !tokenValid) throw unauthorizedError();
+
+  await enforceRateLimit("checkout", req, user?.id || `retour:${body.orderId}`);
+
+  const order = user
+    ? await getOrderForUser(body.orderId, {
+        userId: user.id,
+        email: user.email,
+        isAdmin: false,
+      })
+    : await getOrderById(body.orderId);
 
   const provider = getPaymentProvider("saspay");
   if (!provider || !provider.isConfigured()) {

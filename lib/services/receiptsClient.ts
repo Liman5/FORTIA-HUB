@@ -73,11 +73,15 @@ export async function fetchReceipts(): Promise<{
   }
 }
 
-/** Reçu complet d'une commande payée. */
-export async function fetchOrderReceipt(orderId: string): Promise<OrderReceipt | null> {
+/** Reçu complet d'une commande payée (jeton de retour accepté). */
+export async function fetchOrderReceipt(
+  orderId: string,
+  token?: string
+): Promise<OrderReceipt | null> {
   try {
+    const query = token ? `?token=${encodeURIComponent(token)}` : "";
     const response = await fetch(
-      `/api/payments/receipt/${encodeURIComponent(orderId)}`,
+      `/api/payments/receipt/${encodeURIComponent(orderId)}${query}`,
       { cache: "no-store" }
     );
     const json = await readJson(response);
@@ -90,9 +94,10 @@ export async function fetchOrderReceipt(orderId: string): Promise<OrderReceipt |
 
 /** Télécharge le reçu PDF d'une commande payée. */
 export async function downloadOrderReceipt(
-  orderId: string
+  orderId: string,
+  token?: string
 ): Promise<{ ok: boolean; error?: string }> {
-  const receipt = await fetchOrderReceipt(orderId);
+  const receipt = await fetchOrderReceipt(orderId, token);
   if (!receipt) {
     return {
       ok: false,
