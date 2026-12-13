@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/services/authSession";
-import { buildOrderReceipt } from "@/lib/modules/payments/receipts";
+import { buildOrderReceipt, loadReceiptParties } from "@/lib/modules/payments/receipts";
 import { unauthorizedError, withApiRoute } from "@/lib/server/errors";
 
 export const dynamic = "force-dynamic";
@@ -25,7 +25,13 @@ export const GET = withApiRoute(async (req: NextRequest) => {
     take: 60,
     include: {
       items: {
-        select: { itemType: true, title: true, quantity: true, totalMinor: true },
+        select: {
+          itemType: true,
+          title: true,
+          quantity: true,
+          totalMinor: true,
+          resourceId: true,
+        },
       },
       payments: {
         select: { provider: true, status: true, gatewayResponse: true },
@@ -35,8 +41,11 @@ export const GET = withApiRoute(async (req: NextRequest) => {
     },
   });
 
+  // Boutiques et vendeurs de tous les articles (une seule passe).
+  const parties = await loadReceiptParties(orders.flatMap((order) => order.items));
+
   const receipts = orders.map((order) => {
-    const receipt = buildOrderReceipt(order);
+    const receipt = buildOrderReceipt(order, parties);
     return {
       orderId: receipt.orderId,
       orderNumber: receipt.orderNumber,
@@ -47,6 +56,8 @@ export const GET = withApiRoute(async (req: NextRequest) => {
       providerLabel: receipt.providerLabel,
       charged: receipt.charged,
       titles: receipt.items.map((item) => item.title),
+      stores: Array.from(new Set(receipt.items.map((item) => item.storeName))),
+      vendors: Array.from(new Set(receipt.items.map((item) => item.vendorName))),
     };
   });
 
