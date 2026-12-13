@@ -109,6 +109,8 @@ export async function startPayment(input: StartPaymentInput): Promise<StartPayme
       currency: order.currency,
       description,
       customerEmail: order.buyerEmail,
+      customerName: order.buyerName,
+      customerPhone: order.buyerPhone,
       successUrl: input.successUrl,
       cancelUrl: input.cancelUrl,
     });

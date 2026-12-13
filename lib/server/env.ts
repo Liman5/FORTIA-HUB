@@ -38,6 +38,17 @@ const envSchema = z.object({
   PAYMENTS_SANDBOX_ALLOW_PROD: z.enum(["true", "false"]).optional(),
   SANDBOX_WEBHOOK_SECRET: optionalSecret,
 
+  /** SasPay (passerelle de paiement) — clé API secrète sk_test_…/sk_live_…. */
+  SASPAY_SECRET_KEY: z.string().startsWith("sk_").optional().or(z.literal("")),
+  /** Base API : https://sandbox-api.saspay.me/api/v1 | https://api.saspay.me/api/v1 */
+  SASPAY_API_BASE_URL: optionalUrl,
+  /** Point de réception des événements (webhook déclaré dans le dashboard). */
+  SASPAY_WEBHOOK_URL: optionalUrl,
+  /** signing_secret du webhook — vérifie X-Webhook-Signature (HMAC-SHA256). */
+  SASPAY_WEBHOOK_SECRET: optionalSecret,
+  /** Tolérance (secondes) sur X-Webhook-Timestamp. Recommandé : 300. */
+  SASPAY_WEBHOOK_TOLERANCE_SECONDS: optionalSecret,
+
   RESEND_API_KEY: optionalSecret,
   SENDER_EMAIL: optionalSecret,
   /**

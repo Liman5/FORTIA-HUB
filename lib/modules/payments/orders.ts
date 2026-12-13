@@ -221,7 +221,9 @@ export async function markOrderPaid(
 
     if (order.status !== "Paye") {
       const updated = await tx.marketplaceOrder.updateMany({
-        where: { id: orderId, status: "En_attente_API" },
+        // Une commande marquée « Echoue » peut être régularisée par un succès
+        // fournisseur vérifié arrivé après coup (nouveau routage SasPay).
+        where: { id: orderId, status: { in: ["En_attente_API", "Echoue"] } },
         data: {
           status: "Paye",
           paidAt: new Date(),

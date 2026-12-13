@@ -26,6 +26,25 @@ export interface WebhookResult {
   };
 }
 
+export interface HandlePaymentWebhookOptions {
+  /**
+   * Événement DÉJÀ vérifié en amont (signature validée une seule fois).
+   * Utilisé par les points d'entrée fournisseur qui doivent d'abord
+   * rapprocher l'événement d'un paiement (ex. /webhooks/saspay).
+   */
+  event?: ParsedProviderEvent;
+  /** Paiement identifié en amont par une réconciliation fournisseur. */
+  paymentId?: string;
+  /**
+   * Le montant a DÉJÀ été vérifié autrement que par une égalité stricte
+   * montant/devise : c'est le cas de SasPay, qui convertit la devise au
+   * moment du paiement (ex. session 25,00 USD → 15 000 XOF débités).
+   * À n'utiliser que si la session fournisseur a été créée par le serveur
+   * pour CE paiement (montant et devise de la session = commande).
+   */
+  skipAmountCheck?: boolean;
+}
+
 /**
  * Point d'entrée d'un webhook. Lève une PaymentError si la signature ou
  * la cohérence de la transaction est invalide (aucune modification alors).
@@ -33,7 +52,8 @@ export interface WebhookResult {
 export async function handlePaymentWebhook(
   providerCode: string,
   rawBody: string,
-  headers: Headers
+  headers: Headers,
+  options: HandlePaymentWebhookOptions = {}
 ): Promise<WebhookResult> {
   const provider = getPaymentProvider(providerCode);
   if (!provider) {
@@ -47,7 +67,10 @@ export async function handlePaymentWebhook(
     );
   }
 
-  const event = await provider.verifyWebhook(rawBody, headers);
+  const verified = options.event || (await provider.verifyWebhook(rawBody, headers));
+  const event: ParsedProviderEvent = options.paymentId
+    ? { ...verified, paymentId: options.paymentId }
+    : verified;
 
   // ---- Idempotence : un même événement n'est traité qu'une fois ----
   const record = await prisma.paymentWebhook.upsert({
@@ -70,7 +93,9 @@ export async function handlePaymentWebhook(
   }
 
   try {
-    await processEvent(provider.code, event);
+    await processEvent(provider.code, event, {
+      skipAmountCheck: options.skipAmountCheck === true,
+    });
     await prisma.paymentWebhook.update({
       where: { id: record.id },
       data: { processed: true, processedAt: new Date(), processingError: "" },
@@ -91,7 +116,11 @@ export async function handlePaymentWebhook(
   }
 }
 
-async function processEvent(providerCode: string, event: ParsedProviderEvent) {
+async function processEvent(
+  providerCode: string,
+  event: ParsedProviderEvent,
+  options: { skipAmountCheck: boolean }
+) {
   if (event.type === "ignored") return;
 
   if (event.type === "subscription_renewed") {
@@ -123,7 +152,11 @@ async function processEvent(providerCode: string, event: ParsedProviderEvent) {
   if (payment.status === "Valide" || payment.status === "Rembourse") {
     return;
   }
-  if (payment.status !== "En_attente") {
+  // Un succès fournisseur VÉRIFIÉ reste prioritaire sur un échec antérieur :
+  // SasPay peut émettre transaction.failed puis transaction.success après un
+  // nouveau routage gateway. La commande passe alors de Echoue à Paye.
+  const revivable = event.type === "payment_succeeded" && payment.status === "Echoue";
+  if (payment.status !== "En_attente" && !revivable) {
     throw new PaymentError(409, "PAYMENT_STATE", "Paiement déjà terminé.");
   }
   if (!payment.order) {
@@ -139,8 +172,9 @@ async function processEvent(providerCode: string, event: ParsedProviderEvent) {
     return;
   }
 
-  // payment_succeeded : vérifier montant et devise AVANT toute écriture.
-  if (event.amountMinor !== undefined) {
+  // payment_succeeded : vérifier montant et devise AVANT toute écriture,
+  // sauf si le fournisseur a déjà validé la session côté serveur (SasPay).
+  if (!options.skipAmountCheck && event.amountMinor !== undefined) {
     const receivedCurrency = event.currency || payment.currency;
     if (!sameAmount(event.amountMinor, receivedCurrency, payment.amountMinor, payment.currency)) {
       throw new PaymentError(
@@ -157,7 +191,10 @@ async function processEvent(providerCode: string, event: ParsedProviderEvent) {
   );
 
   const confirmed = await prisma.paymentTransaction.updateMany({
-    where: { id: payment.id, status: "En_attente" },
+    where: {
+      id: payment.id,
+      status: revivable ? { in: ["En_attente", "Echoue"] } : "En_attente",
+    },
     data: {
       status: "Valide",
       confirmedAt: new Date(),
@@ -166,6 +203,11 @@ async function processEvent(providerCode: string, event: ParsedProviderEvent) {
       gatewayResponse: {
         ...existingResponse,
         ...(paymentIntent ? { paymentIntent } : {}),
+        // Montant réellement débité quand le fournisseur convertit la devise
+        // (ex. SasPay : 25,00 USD demandés → 15 000 XOF débités).
+        ...(event.currency && event.amountMinor !== undefined
+          ? { providerCharged: { amountMinor: event.amountMinor, currency: event.currency } }
+          : {}),
       } as never,
     },
   });

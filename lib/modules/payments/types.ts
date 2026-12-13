@@ -70,6 +70,10 @@ export interface CreateCheckoutInput {
   currency: string;
   description: string;
   customerEmail: string;
+  /** Nom du payeur (SasPay l'affiche sur la page hébergée). */
+  customerName?: string;
+  /** Téléphone du payeur (E.164 recommandé) — utile au mobile money. */
+  customerPhone?: string;
   successUrl: string;
   cancelUrl: string;
 }

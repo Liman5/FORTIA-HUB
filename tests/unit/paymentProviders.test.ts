@@ -4,7 +4,7 @@ import { getPaymentProvider, listPaymentProviders } from "../../lib/modules/paym
 
 test("les fournisseurs de paiement sont enregistrés", () => {
   const codes = listPaymentProviders().map((provider) => provider.code);
-  for (const expected of ["stripe", "paystack", "flutterwave", "sandbox"]) {
+  for (const expected of ["saspay", "stripe", "paystack", "flutterwave", "sandbox"]) {
     assert.ok(codes.includes(expected), `${expected} absent`);
   }
 });

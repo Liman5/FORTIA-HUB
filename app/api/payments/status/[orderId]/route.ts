@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/services/authSession";
 import { requireAdmin } from "@/lib/server/requireAdmin";
 import { getOrderForUser } from "@/lib/modules/payments/orders";
@@ -43,6 +44,45 @@ export async function GET(
       isAdmin: !!admin,
     });
 
+    // Lien direct vers la ressource achetée (redirection après paiement).
+    const courseIds = order.items
+      .filter((item) => item.itemType === "course" && item.resourceId)
+      .map((item) => String(item.resourceId));
+    const productIds = order.items
+      .filter((item) => item.itemType === "product" && item.resourceId)
+      .map((item) => String(item.resourceId));
+
+    const [courses, products] = await Promise.all([
+      courseIds.length
+        ? prisma.course.findMany({
+            where: { id: { in: courseIds } },
+            select: { id: true, slug: true },
+          })
+        : Promise.resolve([]),
+      productIds.length
+        ? prisma.product.findMany({
+            where: { id: { in: productIds } },
+            select: { id: true, slug: true },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const courseSlugs = new Map(courses.map((row) => [row.id, row.slug]));
+    const productSlugs = new Map(products.map((row) => [row.id, row.slug]));
+
+    const hrefOf = (item: { itemType: string; resourceId: string | null }): string => {
+      const resourceId = String(item.resourceId || "");
+      if (item.itemType === "course") {
+        const slug = courseSlugs.get(resourceId);
+        return slug ? `/course/${encodeURIComponent(slug)}` : "/library";
+      }
+      if (item.itemType === "product") {
+        const slug = productSlugs.get(resourceId);
+        return slug ? `/product/${encodeURIComponent(slug)}` : "/library";
+      }
+      return "/library";
+    };
+
     return NextResponse.json({
       success: true,
       data: {
@@ -61,6 +101,7 @@ export async function GET(
           resourceId: item.resourceId,
           quantity: item.quantity,
           totalMinor: item.totalMinor,
+          href: hrefOf(item),
         })),
         payments: order.payments.map((payment) => ({
           id: payment.id,
