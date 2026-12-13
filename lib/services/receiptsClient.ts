@@ -17,6 +17,8 @@ export interface ReceiptSummary {
   providerLabel: string;
   charged: { amountMinor: number; currency: string } | null;
   titles: string[];
+  stores?: string[];
+  vendors?: string[];
 }
 
 export interface ReceiptItem {
@@ -24,6 +26,8 @@ export interface ReceiptItem {
   title: string;
   quantity: number;
   totalMinor: number;
+  storeName: string;
+  vendorName: string;
 }
 
 export interface OrderReceipt {

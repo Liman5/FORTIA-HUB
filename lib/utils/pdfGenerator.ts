@@ -289,7 +289,13 @@ export interface ReceiptPdfData {
   provider: string;
   providerLabel: string;
   charged: { amountMinor: number; currency: string } | null;
-  items: { title: string; quantity: number; totalMinor: number }[];
+  items: {
+    title: string;
+    quantity: number;
+    totalMinor: number;
+    storeName?: string;
+    vendorName?: string;
+  }[];
 }
 
 const RECEIPT_ZERO_DECIMALS = new Set([
@@ -387,17 +393,33 @@ export function buildReceiptPdf(receipt: ReceiptPdfData, existingDoc?: jsPDF) {
 
   const items = receipt.items.slice(0, 14);
   for (const item of items) {
-    if (y > 245) break;
+    if (y > 236) break;
     const title = doc.splitTextToSize(item.title || "Article", 105)[0] as string;
+    doc.setTextColor(40, 50, 65);
     doc.text(title, left + 3, y + 5);
+
+    const origin = [
+      item.storeName ? `Boutique : ${item.storeName}` : "",
+      item.vendorName ? `Vendeur : ${item.vendorName}` : "",
+    ]
+      .filter(Boolean)
+      .join("   ·   ");
+    if (origin) {
+      doc.setFontSize(8);
+      doc.setTextColor(110, 120, 135);
+      doc.text(doc.splitTextToSize(origin, 105)[0] as string, left + 3, y + 9.5);
+      doc.setFontSize(9.5);
+      doc.setTextColor(40, 50, 65);
+    }
+
     doc.text(String(item.quantity || 1), 145, y + 5, { align: "right" });
     doc.text(receiptMoney(item.totalMinor, receipt.currency), right - 3, y + 5, {
       align: "right",
     });
     doc.setDrawColor(228, 232, 238);
     doc.setLineWidth(0.2);
-    doc.line(left, y + 7, right, y + 7);
-    y += 8;
+    doc.line(left, y + 11.5, right, y + 11.5);
+    y += 13;
   }
   if (receipt.items.length > items.length) {
     doc.text(`… +${receipt.items.length - items.length} autre(s) article(s)`, left + 3, y + 4);

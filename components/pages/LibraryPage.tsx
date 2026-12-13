@@ -375,7 +375,7 @@ export function LibraryPage() {
                 </Link>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+              <div className="grid grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-5">
                 {purchasedProducts.map((product) => (
                   <article
                     key={product.id}
@@ -597,6 +597,16 @@ export function LibraryPage() {
                           : "—"}{" "}
                         · {receipt.providerLabel}
                       </p>
+                      {(receipt.stores?.length || receipt.vendors?.length) && (
+                        <p className="text-[10px] text-slate-500 font-medium mt-0.5 line-clamp-1">
+                          {[
+                            receipt.stores?.length ? `Boutique : ${receipt.stores.join(", ")}` : "",
+                            receipt.vendors?.length ? `Vendeur : ${receipt.vendors.join(", ")}` : "",
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </p>
+                      )}
                     </div>
 
                     <div className="sm:text-right shrink-0">
