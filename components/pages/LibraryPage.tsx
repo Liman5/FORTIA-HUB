@@ -32,10 +32,29 @@ import {
 } from "lucide-react";
 import { useAppStore } from "@/lib/store/AppStore";
 import { useAuth, useCatalog, useMarketplace, useUi } from "@/lib/store/domains/contexts";
-import { generatePDFCertificate, downloadProductDeliverable } from "@/utils/pdfGenerator";
+import { generatePDFCertificate } from "@/utils/pdfGenerator";
+import { fetchReceipts, downloadOrderReceipt, type ReceiptSummary } from "@/lib/services/receiptsClient";
 import type { Certificate } from "@/lib/types";
 
-type LibraryTab = "courses" | "products" | "certificates";
+type LibraryTab = "courses" | "products" | "certificates" | "receipts";
+
+const ZERO_DECIMAL_CURRENCIES = new Set(["XOF", "XAF", "JPY"]);
+
+/** Montant lisible (devises sans subdivision : XOF/XAF). */
+function formatAmount(minor: number, currency: string): string {
+  const code = String(currency || "USD").toUpperCase();
+  const zero = ZERO_DECIMAL_CURRENCIES.has(code);
+  const value = (Number(minor) || 0) / (zero ? 1 : 100);
+  try {
+    return new Intl.NumberFormat("fr-FR", {
+      style: "currency",
+      currency: code,
+      minimumFractionDigits: zero ? 0 : 2,
+    }).format(value);
+  } catch {
+    return `${value.toFixed(zero ? 0 : 2)} ${code}`;
+  }
+}
 
 export function LibraryPage() {
   const router = useRouter();
@@ -59,6 +78,29 @@ export function LibraryPage() {
     ensureCoursesByIds(enrolledIds);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isUserLoggedIn, enrolledIds.length]);
+
+  /* ---------- Reçus (commandes payées) ---------- */
+  const [receipts, setReceipts] = useState<ReceiptSummary[]>([]);
+  const [receiptsLoading, setReceiptsLoading] = useState(false);
+  const [receiptError, setReceiptError] = useState("");
+
+  useEffect(() => {
+    if (!isUserLoggedIn) return;
+    let cancelled = false;
+    setReceiptsLoading(true);
+    fetchReceipts()
+      .then((result) => {
+        if (cancelled) return;
+        setReceipts(result.receipts);
+        setReceiptError(result.success ? "" : result.error || "");
+      })
+      .finally(() => {
+        if (!cancelled) setReceiptsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isUserLoggedIn]);
 
   /* ---------- Données du membre ---------- */
   const purchasedIds = userProfile?.purchasedProductIds || [];
@@ -95,6 +137,7 @@ export function LibraryPage() {
     { id: "courses" as const, label: "Formations", icon: BookOpen, count: enrolledCourses.length },
     { id: "products" as const, label: "Produits", icon: ShoppingBag, count: purchasedProducts.length },
     { id: "certificates" as const, label: "Attestations", icon: Award, count: earnedCertificates.length },
+    { id: "receipts" as const, label: "Reçus", icon: Receipt, count: receipts.length },
   ];
 
   /* ---------- Chargement ---------- */
@@ -167,7 +210,7 @@ export function LibraryPage() {
           </div>
 
           {/* Statistiques = sélecteur de rubrique */}
-          <div className="mt-6 grid grid-cols-3 gap-3 max-w-2xl">
+          <div className="mt-6 grid grid-cols-2 sm:grid-cols-4 gap-3 max-w-3xl">
             {stats.map((item) => {
               const isActive = tab === item.id;
               return (
@@ -377,7 +420,20 @@ export function LibraryPage() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => downloadProductDeliverable(product.title, product.typeLabel)}
+                          onClick={async () => {
+                            const paidOrder = myOrders.find(
+                              (order) =>
+                                order.productId === product.id && order.status === "Payé"
+                            );
+                            if (paidOrder?.id) {
+                              const result = await downloadOrderReceipt(paidOrder.id);
+                              if (!result.ok) {
+                                setReceiptError(result.error || "Reçu indisponible.");
+                              }
+                            } else {
+                              setTab("receipts");
+                            }
+                          }}
                           className="w-full py-2 rounded-xl border border-[#D69E25]/40 text-[#D69E25] font-bold text-[10px] hover:bg-[#D69E25]/10 transition inline-flex items-center justify-center gap-1.5"
                         >
                           <Receipt className="w-3 h-3" />
@@ -470,6 +526,100 @@ export function LibraryPage() {
                     >
                       <Download className="w-3.5 h-3.5" />
                       Télécharger en PDF
+                    </button>
+                  </article>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ---------- REÇUS ---------- */}
+        {tab === "receipts" && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-black uppercase tracking-wider text-slate-300">
+                Mes reçus ({receipts.length})
+              </h2>
+              <span className="text-[11px] text-slate-500 font-semibold">
+                Justificatifs PDF de vos paiements confirmés
+              </span>
+            </div>
+
+            {receiptError && (
+              <p className="text-[11px] font-semibold text-red-300 bg-red-500/10 border border-red-500/30 rounded-xl p-3">
+                {receiptError}
+              </p>
+            )}
+
+            {receiptsLoading ? (
+              <div className="py-10 text-center text-xs text-slate-400 inline-flex items-center gap-2">
+                <Loader2 className="w-4 h-4 animate-spin text-[#D69E25]" />
+                Chargement de vos reçus…
+              </div>
+            ) : receipts.length === 0 ? (
+              <div className="text-center rounded-3xl bg-[#011D46] border border-[#D69E25]/25 p-10 sm:p-14 space-y-4">
+                <span className="w-14 h-14 mx-auto rounded-2xl bg-[#D69E25]/15 border border-[#D69E25]/40 flex items-center justify-center">
+                  <Receipt className="w-7 h-7 text-[#D69E25]" />
+                </span>
+                <h3 className="text-lg font-black text-white">Aucun reçu pour le moment</h3>
+                <p className="text-xs sm:text-sm text-slate-400 font-medium max-w-md mx-auto">
+                  Dès qu'un paiement est confirmé, son reçu PDF apparaît ici et reste
+                  téléchargeable à vie.
+                </p>
+                <Link
+                  href="/marketplace"
+                  className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-gradient-to-r from-[#D69E25] to-[#AB6F10] text-[#021231] font-black text-xs hover:brightness-110 transition"
+                >
+                  Explorer la boutique
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {receipts.map((receipt) => (
+                  <article
+                    key={receipt.orderId}
+                    className="rounded-2xl bg-[#011D46] border border-slate-700/60 hover:border-[#D69E25]/50 transition p-4 flex flex-col sm:flex-row sm:items-center gap-3"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="font-mono text-[11px] font-bold text-[#D69E25]">
+                        {receipt.orderNumber}
+                      </p>
+                      <p className="text-xs sm:text-sm font-black text-white mt-1 leading-snug line-clamp-2">
+                        {receipt.titles.join(" · ") || "Achat FORTIA HUB"}
+                      </p>
+                      <p className="text-[10px] text-slate-400 font-semibold mt-1">
+                        {receipt.paidAt
+                          ? new Date(receipt.paidAt).toLocaleDateString("fr-FR", {
+                              dateStyle: "long",
+                            })
+                          : "—"}{" "}
+                        · {receipt.providerLabel}
+                      </p>
+                    </div>
+
+                    <div className="sm:text-right shrink-0">
+                      <p className="text-sm font-black text-white">
+                        {formatAmount(receipt.totalMinor, receipt.currency)}
+                      </p>
+                      {receipt.charged && receipt.charged.currency !== receipt.currency && (
+                        <p className="text-[10px] text-slate-400 font-semibold">
+                          débité {formatAmount(receipt.charged.amountMinor, receipt.charged.currency)}
+                        </p>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const result = await downloadOrderReceipt(receipt.orderId);
+                        if (!result.ok) setReceiptError(result.error || "Reçu indisponible.");
+                      }}
+                      className="shrink-0 px-4 py-2.5 rounded-xl border border-[#D69E25]/50 text-[#D69E25] font-black text-[11px] hover:bg-[#D69E25]/10 transition inline-flex items-center justify-center gap-1.5"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      Reçu PDF
                     </button>
                   </article>
                 ))}

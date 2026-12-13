@@ -270,3 +270,202 @@ export function downloadProductDeliverable(title: string, format = 'PDF / ZIP', 
   doc.save(cleanFileName);
 }
 
+// ============================================================
+// REÇU DE PAIEMENT (PDF officiel FORTIA HUB)
+// ------------------------------------------------------------
+// Généré à partir des données SERVEUR (/api/payments/receipt/[orderId]) :
+// aucun montant n'est saisi ni recalculé côté navigateur.
+// ============================================================
+
+export interface ReceiptPdfData {
+  orderNumber: string;
+  paidAt: string | null;
+  buyerName: string;
+  buyerEmail: string;
+  buyerPhone: string;
+  currency: string;
+  subtotalMinor: number;
+  totalMinor: number;
+  provider: string;
+  providerLabel: string;
+  charged: { amountMinor: number; currency: string } | null;
+  items: { title: string; quantity: number; totalMinor: number }[];
+}
+
+const RECEIPT_ZERO_DECIMALS = new Set([
+  "XOF", "XAF", "JPY", "KRW", "CLP", "VND", "PYG", "RWF", "UGX", "DJF", "GNF", "KMF", "VUV",
+]);
+
+function receiptMoney(minor: number, currency: string): string {
+  const code = (currency || "USD").toUpperCase();
+  const zero = RECEIPT_ZERO_DECIMALS.has(code);
+  const value = Number(minor || 0) / (zero ? 1 : 100);
+  return `${value.toFixed(zero ? 0 : 2).replace(".", ",")} ${code}`;
+}
+
+function receiptDate(iso: string | null): string {
+  const date = iso ? new Date(iso) : new Date();
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" });
+}
+
+/** Construit le document PDF du reçu (testable sans téléchargement). */
+export function buildReceiptPdf(receipt: ReceiptPdfData, existingDoc?: jsPDF) {
+  const doc = existingDoc || new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  const width = 210;
+  const left = 15;
+  const right = width - 15;
+
+  // ---- En-tête ----
+  doc.setFillColor(2, 18, 49);
+  doc.rect(0, 0, width, 40, "F");
+
+  doc.setTextColor(214, 158, 37);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(20);
+  doc.text("FORTIA HUB", left, 17);
+
+  doc.setTextColor(255, 255, 255);
+  doc.setFontSize(13);
+  doc.text("REÇU DE PAIEMENT", left, 27);
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9);
+  doc.text("Paiement en ligne sécurisé · Justificatif d'achat officiel", left, 34);
+
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(11);
+  doc.text(receipt.orderNumber, right, 17, { align: "right" });
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9);
+  doc.text(receiptDate(receipt.paidAt), right, 24, { align: "right" });
+
+  // ---- Bloc client / paiement ----
+  let y = 52;
+  doc.setDrawColor(214, 158, 37);
+  doc.setLineWidth(0.6);
+  doc.rect(left, y - 8, width - 30, 34);
+  doc.setFillColor(247, 249, 252);
+  doc.rect(left + 0.2, y - 7.8, width - 30.4, 33.6, "F");
+
+  doc.setTextColor(2, 18, 49);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(10);
+  doc.text("CLIENT", left + 6, y);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9.5);
+  doc.setTextColor(50, 60, 75);
+  doc.text(receipt.buyerName || "Client FORTIA", left + 6, y + 6);
+  doc.text(receipt.buyerEmail || "—", left + 6, y + 12);
+  if (receipt.buyerPhone) doc.text(receipt.buyerPhone, left + 6, y + 18);
+
+  doc.setFont("helvetica", "bold");
+  doc.setTextColor(2, 18, 49);
+  doc.text("PAIEMENT", 115, y);
+  doc.setFont("helvetica", "normal");
+  doc.setTextColor(50, 60, 75);
+  doc.text(`Méthode : ${receipt.providerLabel}`, 115, y + 6);
+  doc.text("Statut : PAYÉ", 115, y + 12);
+  doc.text(`Réf. : ${receipt.orderNumber}`, 115, y + 18);
+
+
+  // ---- Articles ----
+  y += 38;
+  doc.setFillColor(2, 18, 49);
+  doc.rect(left, y, width - 30, 7, "F");
+  doc.setTextColor(255, 255, 255);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(9);
+  doc.text("DÉSIGNATION", left + 3, y + 4.8);
+  doc.text("QTÉ", 145, y + 4.8, { align: "right" });
+  doc.text("MONTANT", right - 3, y + 4.8, { align: "right" });
+
+  y += 7;
+  doc.setFont("helvetica", "normal");
+  doc.setTextColor(40, 50, 65);
+  doc.setFontSize(9.5);
+
+  const items = receipt.items.slice(0, 14);
+  for (const item of items) {
+    if (y > 245) break;
+    const title = doc.splitTextToSize(item.title || "Article", 105)[0] as string;
+    doc.text(title, left + 3, y + 5);
+    doc.text(String(item.quantity || 1), 145, y + 5, { align: "right" });
+    doc.text(receiptMoney(item.totalMinor, receipt.currency), right - 3, y + 5, {
+      align: "right",
+    });
+    doc.setDrawColor(228, 232, 238);
+    doc.setLineWidth(0.2);
+    doc.line(left, y + 7, right, y + 7);
+    y += 8;
+  }
+  if (receipt.items.length > items.length) {
+    doc.text(`… +${receipt.items.length - items.length} autre(s) article(s)`, left + 3, y + 4);
+    y += 8;
+  }
+
+  // ---- Totaux ----
+  y += 6;
+  doc.setFontSize(10);
+  doc.setTextColor(90, 100, 115);
+  doc.text("Sous-total", 135, y, { align: "right" });
+  doc.setTextColor(30, 40, 55);
+  doc.text(receiptMoney(receipt.subtotalMinor, receipt.currency), right - 3, y, { align: "right" });
+
+  y += 7;
+  doc.setTextColor(90, 100, 115);
+  doc.text("Total payé", 135, y, { align: "right" });
+  doc.setTextColor(2, 18, 49);
+  doc.setFont("helvetica", "bold");
+  doc.text(receiptMoney(receipt.totalMinor, receipt.currency), right - 3, y, { align: "right" });
+
+  if (
+    receipt.charged &&
+    receipt.charged.currency &&
+    receipt.charged.currency !== receipt.currency
+  ) {
+    y += 6;
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+    doc.setTextColor(90, 100, 115);
+    doc.text("Débité via le fournisseur (conversion)", 135, y, { align: "right" });
+    doc.text(
+      receiptMoney(receipt.charged.amountMinor, receipt.charged.currency),
+      right - 3,
+      y,
+      { align: "right" }
+    );
+  }
+
+  // ---- Pied de page ----
+  const footerY = 272;
+  doc.setDrawColor(214, 158, 37);
+  doc.setLineWidth(0.4);
+  doc.line(left, footerY - 6, right, footerY - 6);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8);
+  doc.setTextColor(120, 130, 145);
+  doc.text(
+    "Ce reçu est généré électroniquement par FORTIA HUB et vaut justificatif d'achat.",
+    width / 2,
+    footerY,
+    { align: "center" }
+  );
+  doc.text(
+    "Conservez-le : il est aussi disponible dans votre Bibliothèque (onglet Reçus).",
+    width / 2,
+    footerY + 4.5,
+    { align: "center" }
+  );
+
+  const safeNumber = (receipt.orderNumber || "commande").replace(/[^a-zA-Z0-9_-]/g, "_");
+  return { doc, fileName: `Recu_FORTIA_${safeNumber}.pdf` };
+}
+
+/** Télécharge le reçu de paiement (PDF A4). */
+export function downloadOrderReceiptPdf(receipt: ReceiptPdfData) {
+  const { doc, fileName } = buildReceiptPdf(receipt);
+  doc.save(fileName);
+}
+
+

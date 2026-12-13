@@ -7,8 +7,10 @@ import { stripeProvider } from "./stripe";
 import { paystackProvider } from "./paystack";
 import { flutterwaveProvider } from "./flutterwave";
 import { sandboxProvider } from "./sandbox";
+import { saspayProvider } from "./saspay";
 
 const PROVIDERS: PaymentProvider[] = [
+  saspayProvider,
   stripeProvider,
   paystackProvider,
   flutterwaveProvider,
@@ -38,4 +40,4 @@ export function getDefaultProviderCode(): string | null {
   return configured?.code ?? null;
 }
 
-export { stripeProvider, paystackProvider, flutterwaveProvider, sandboxProvider };
+export { stripeProvider, paystackProvider, flutterwaveProvider, sandboxProvider, saspayProvider };

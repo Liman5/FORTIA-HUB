@@ -10,6 +10,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ShoppingBag,
   Trash2,
@@ -36,7 +37,7 @@ function fcfa(usd: number): string {
 }
 
 /** Moyens de paiement affichés sous le récapitulatif (le choix se fait à l'étape paiement). */
-const PAYMENT_METHODS = ["Wave", "Orange Money", "Carte bancaire", "PayPal", "Crypto USDT"];
+const PAYMENT_METHODS = ["Mobile Money (Wave, Orange Money, MTN)", "Carte bancaire"];
 
 /** Garanties affichées sous le récapitulatif (aucune promesse inventée). */
 const GUARANTEES = [
@@ -46,6 +47,7 @@ const GUARANTEES = [
 ];
 
 export function CartPage() {
+  const router = useRouter();
   const { platformLoaded } = useAppStore();
   const { isUserLoggedIn, userProfile } = useAuth();
   const { marketplaceProducts, stores, addSupportSubmission } = useMarketplace();
@@ -72,9 +74,13 @@ export function CartPage() {
   const total = cartItems.reduce((sum, item) => sum + (Number(item.price) || 0), 0);
   const paidTotal = paidItems.reduce((sum, item) => sum + (Number(item.price) || 0), 0);
 
-  /** Passe à l'étape paiement en figeant les articles. */
+  /** Passe à l'étape paiement en figeant les articles (connexion obligatoire). */
   const startPayment = () => {
     if (count === 0) return;
+    if (!isUserLoggedIn) {
+      router.push(`/login?next=${encodeURIComponent("/cart?payer=1")}`);
+      return;
+    }
     setPaidItems(cartItems);
     setStep("payment");
   };
@@ -189,17 +195,42 @@ export function CartPage() {
         )}
 
         {step === "payment" ? (
-          /* --- ÉTAPE 2 : paiement (composant de page réutilisable) --- */
-          <CheckoutStep
-            cartItems={paidItems.length > 0 ? paidItems : cartItems}
-            totalAmountUsd={paidItems.length > 0 ? paidTotal : total}
-            onPaymentSuccess={(order) => {
-              handlePaymentSuccess(order);
-              setPaymentSucceeded(true);
-            }}
-            buyerUserId={userProfile?.id}
-            onBack={() => setStep("cart")}
-          />
+          /* --- ÉTAPE 2 : paiement (connexion obligatoire) --- */
+          !isUserLoggedIn ? (
+            <div className="max-w-xl mx-auto text-center rounded-3xl bg-[#011D46]/70 border border-[#D69E25]/25 p-8 sm:p-12 space-y-5">
+              <span className="w-16 h-16 mx-auto rounded-2xl bg-[#D69E25]/15 border border-[#D69E25]/40 flex items-center justify-center">
+                <ShieldCheck className="w-8 h-8 text-[#D69E25]" />
+              </span>
+              <h2 className="text-xl font-black text-white">Connectez-vous pour payer</h2>
+              <p className="text-xs sm:text-sm text-slate-400 font-medium leading-relaxed">
+                Le paiement est réservé aux membres : votre commande, vos accès et votre
+                reçu seront rattachés à votre compte.
+              </p>
+              <Link
+                href={`/login?next=${encodeURIComponent("/cart?payer=1")}`}
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-gradient-to-r from-[#D69E25] to-[#AB6F10] text-[#021231] font-black text-xs hover:brightness-110 transition"
+              >
+                Se connecter
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+          ) : (
+            <CheckoutStep
+              cartItems={paidItems.length > 0 ? paidItems : cartItems}
+              totalAmountUsd={paidItems.length > 0 ? paidTotal : total}
+              onPaymentSuccess={(order) => {
+                handlePaymentSuccess(order);
+                setPaymentSucceeded(true);
+              }}
+              buyerUserId={userProfile?.id}
+              defaultBuyer={{
+                name: userProfile?.name,
+                email: userProfile?.email,
+                phone: userProfile?.phone,
+              }}
+              onBack={() => setStep("cart")}
+            />
+          )
         ) : count === 0 ? (
           /* --- Panier vide --- */
           <div className="max-w-xl mx-auto text-center rounded-3xl bg-[#011D46]/70 border border-[#D69E25]/25 p-8 sm:p-12">

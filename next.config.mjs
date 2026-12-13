@@ -20,6 +20,10 @@ const SUPABASE_ORIGIN = originOf(process.env.SUPABASE_URL);
 
 // Domaines des fournisseurs de paiement réellement utilisés (API + guichets).
 const PAYMENT_ORIGINS = [
+  "https://api.saspay.me",
+  "https://sandbox-api.saspay.me",
+  "https://pay.saspay.me",
+  "https://sandbox-checkout.saspay.me",
   "https://api.stripe.com",
   "https://js.stripe.com",
   "https://checkout.stripe.com",

@@ -58,6 +58,9 @@ export const checkoutSchema = z.object({
 
 export const cancelOrderSchema = z.object({ orderId: uuidSchema });
 
+/** Synchronisation d'une commande avec le fournisseur de paiement (même corps). */
+export const syncPaymentSchema = z.object({ orderId: uuidSchema });
+
 export const refundSchema = z.object({
   orderId: uuidSchema,
   paymentId: uuidSchema.optional(),

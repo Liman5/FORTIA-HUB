@@ -11,7 +11,8 @@
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { CheckCircle2, Clock, XCircle, RotateCcw } from "lucide-react";
+import { CheckCircle2, Clock, XCircle, RotateCcw, Download } from "lucide-react";
+import { downloadOrderReceipt } from "@/lib/services/receiptsClient";
 
 interface OrderStatus {
   orderNumber: string;
@@ -19,7 +20,7 @@ interface OrderStatus {
   paymentStatus: "paid" | "pending" | "failed" | "refunded" | "cancelled";
   currency: string;
   totalMinor: number;
-  items: { title: string; quantity: number; totalMinor: number }[];
+  items: { title: string; quantity: number; totalMinor: number; href?: string }[];
   payments: { provider: string; status: string; failureReason?: string }[];
 }
 
@@ -37,6 +38,15 @@ function ReturnContent() {
       return;
     }
     let cancelled = false;
+
+    // Filet de sécurité : demander au serveur de vérifier le statut réel chez
+    // le fournisseur (si le webhook n'est pas encore arrivé).
+    fetch("/api/payments/sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ orderId }),
+    }).catch(() => null);
+
     const load = () =>
       fetch(`/api/payments/status/${encodeURIComponent(orderId)}`, { cache: "no-store" })
         .then((res) => res.json())
@@ -68,6 +78,27 @@ function ReturnContent() {
   const pending = order?.paymentStatus === "pending";
   const failed = order?.paymentStatus === "failed" || order?.paymentStatus === "cancelled";
   const refunded = order?.paymentStatus === "refunded";
+  const [receiptNotice, setReceiptNotice] = useState("");
+  const [countdown, setCountdown] = useState(8);
+
+  /** Lien direct vers le premier produit/formation acheté. */
+  const purchaseHref =
+    order?.items.map((item) => item.href).find((href) => !!href) || "/library";
+
+  // Après confirmation : redirection automatique vers l'achat (annulable en
+  // restant sur la page — le compte à rebours est affiché).
+  useEffect(() => {
+    if (!paid) return;
+    setCountdown(8);
+    const tick = setInterval(() => setCountdown((value) => Math.max(0, value - 1)), 1000);
+    const redirect = setTimeout(() => {
+      window.location.href = purchaseHref;
+    }, 8000);
+    return () => {
+      clearInterval(tick);
+      clearTimeout(redirect);
+    };
+  }, [paid, purchaseHref]);
 
   return (
     <main className="min-h-screen bg-[#021231] text-white flex items-center justify-center px-4 py-10">
@@ -143,6 +174,19 @@ function ReturnContent() {
         )}
 
         <div className="flex flex-col sm:flex-row gap-2 justify-center">
+          {paid && orderId && (
+            <button
+              type="button"
+              onClick={async () => {
+                const result = await downloadOrderReceipt(orderId);
+                setReceiptNotice(result.ok ? "" : result.error || "Reçu indisponible.");
+              }}
+              className="px-4 py-3 rounded-xl border border-[#D69E25]/50 text-[#D69E25] font-black text-xs hover:bg-[#D69E25]/10 transition inline-flex items-center justify-center gap-1.5"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Télécharger mon reçu
+            </button>
+          )}
           {pending && orderId && (
             <button
               type="button"
@@ -160,10 +204,10 @@ function ReturnContent() {
             </button>
           )}
           <Link
-            href={paid ? "/library" : "/cart"}
+            href={paid ? purchaseHref : "/cart"}
             className="px-4 py-3 rounded-xl bg-[#D69E25] text-[#021231] font-black text-xs hover:bg-amber-400 transition"
           >
-            {paid ? "Accéder à mes achats" : "Retour au panier"}
+            {paid ? "Accéder à mon achat" : "Retour au panier"}
           </Link>
           <Link
             href="/"
@@ -172,6 +216,13 @@ function ReturnContent() {
             Accueil
           </Link>
         </div>
+
+        {paid && (
+          <p className="text-[11px] text-slate-400">
+            Redirection automatique vers votre achat dans {countdown} s…
+          </p>
+        )}
+        {receiptNotice && <p className="text-[11px] text-amber-300">{receiptNotice}</p>}
       </section>
     </main>
   );

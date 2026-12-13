@@ -1,0 +1,54 @@
+import { NextRequest, NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import { getCurrentUser } from "@/lib/services/authSession";
+import { buildOrderReceipt } from "@/lib/modules/payments/receipts";
+import { unauthorizedError, withApiRoute } from "@/lib/server/errors";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * GET /api/payments/receipts
+ * Liste des commandes PAYÉES du membre connecté, avec le reçu associé.
+ * (Lecture seule : aucun droit n'est accordé ni modifié ici.)
+ */
+export const GET = withApiRoute(async (req: NextRequest) => {
+  const user = await getCurrentUser(req).catch(() => null);
+  if (!user) throw unauthorizedError();
+
+  const email = String(user.email || "").toLowerCase();
+  const orders = await prisma.marketplaceOrder.findMany({
+    where: {
+      status: "Paye",
+      OR: [{ buyerUserId: user.id }, ...(email ? [{ buyerEmail: email }] : [])],
+    },
+    orderBy: [{ paidAt: "desc" }, { createdAt: "desc" }],
+    take: 60,
+    include: {
+      items: {
+        select: { itemType: true, title: true, quantity: true, totalMinor: true },
+      },
+      payments: {
+        select: { provider: true, status: true, gatewayResponse: true },
+        orderBy: { createdAt: "desc" },
+        take: 3,
+      },
+    },
+  });
+
+  const receipts = orders.map((order) => {
+    const receipt = buildOrderReceipt(order);
+    return {
+      orderId: receipt.orderId,
+      orderNumber: receipt.orderNumber,
+      paidAt: receipt.paidAt,
+      currency: receipt.currency,
+      totalMinor: receipt.totalMinor,
+      provider: receipt.provider,
+      providerLabel: receipt.providerLabel,
+      charged: receipt.charged,
+      titles: receipt.items.map((item) => item.title),
+    };
+  });
+
+  return NextResponse.json({ success: true, data: { receipts } });
+});

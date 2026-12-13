@@ -52,6 +52,7 @@ export interface PaymentProvidersResponse {
 }
 
 export const PAYMENT_PROVIDER_PREFERENCE = [
+  "saspay",
   "stripe",
   "paystack",
   "flutterwave",

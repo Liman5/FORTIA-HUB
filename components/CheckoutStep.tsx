@@ -13,9 +13,6 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   ShieldCheck,
   Smartphone,
-  CreditCard,
-  Globe,
-  QrCode,
   Zap,
   CheckCircle2,
   Download,
@@ -28,16 +25,10 @@ import {
   createCheckout,
   fetchPaymentProviders,
 } from "@/lib/services/paymentsClient";
+import { downloadOrderReceipt } from "@/lib/services/receiptsClient";
 
-type PaymentMethodId =
-  | "wave"
-  | "om"
-  | "card"
-  | "paystack"
-  | "flutterwave"
-  | "paypal"
-  | "crypto"
-  | "sandbox";
+/** Moyens de paiement réellement proposés (un seul actif : SasPay). */
+type PaymentMethodId = "saspay";
 
 export interface CheckoutStepProps {
   cartItems: CartItem[];
@@ -46,6 +37,8 @@ export interface CheckoutStepProps {
   onPaymentSuccess: (order: MarketplaceOrder) => void;
   /** ID du membre connecté (liaison commande → compte membre). */
   buyerUserId?: string;
+  /** Coordonnées connues du membre connecté (pré-remplissage). */
+  defaultBuyer?: { name?: string; email?: string; phone?: string };
   /** Retour à l'étape précédente (récapitulatif du panier). */
   onBack?: () => void;
 }
@@ -55,13 +48,16 @@ export const CheckoutStep: React.FC<CheckoutStepProps> = ({
   totalAmountUsd,
   onPaymentSuccess,
   buyerUserId,
+  defaultBuyer,
   onBack,
 }) => {
-  const [selectedMethod, setSelectedMethod] = useState<PaymentMethodId>("card");
+  const [selectedMethod, setSelectedMethod] = useState<PaymentMethodId>("saspay");
   const [buyerLastName, setBuyerLastName] = useState("");
   const [buyerFirstName, setBuyerFirstName] = useState("");
   const [buyerEmail, setBuyerEmail] = useState("");
   const [buyerPhone, setBuyerPhone] = useState("");
+  const [saveBuyerInfo, setSaveBuyerInfo] = useState(false);
+  const [receiptNotice, setReceiptNotice] = useState("");
   const [supportNote, setSupportNote] = useState("");
   const [isProcessing, setIsProcessing] = useState(false);
   const [paymentComplete, setPaymentComplete] = useState(false);
@@ -85,10 +81,7 @@ export const CheckoutStep: React.FC<CheckoutStepProps> = ({
       .then(({ available }) => {
         if (cancelled) return;
         setAvailableProviders(available);
-        if (available.includes("stripe")) setSelectedMethod("card");
-        else if (available.includes("paystack")) setSelectedMethod("paystack");
-        else if (available.includes("flutterwave")) setSelectedMethod("flutterwave");
-        else if (available.includes("sandbox")) setSelectedMethod("sandbox");
+        if (available.includes("saspay")) setSelectedMethod("saspay");
       })
       .catch(() => {
         if (!cancelled) setAvailableProviders([]);
@@ -97,6 +90,16 @@ export const CheckoutStep: React.FC<CheckoutStepProps> = ({
       cancelled = true;
     };
   }, []);
+
+  // Pré-remplissage avec les informations du compte (modifiables).
+  useEffect(() => {
+    if (!defaultBuyer) return;
+    const parts = String(defaultBuyer.name || "").trim().split(/\s+/);
+    setBuyerFirstName((current) => current || parts[0] || "");
+    setBuyerLastName((current) => current || parts.slice(1).join(" ") || "");
+    setBuyerEmail((current) => current || defaultBuyer.email || "");
+    setBuyerPhone((current) => current || defaultBuyer.phone || "");
+  }, [defaultBuyer]);
 
   /** Le panier ne contient-il QUE des services ? (commande de service) */
   const isServiceOrder = useMemo(
@@ -119,6 +122,15 @@ export const CheckoutStep: React.FC<CheckoutStepProps> = ({
 
     setIsProcessing(true);
     try {
+      // Mémorisation FACULTATIVE des coordonnées pour les prochains achats.
+      // Uniquement si le membre l'a demandé explicitement (case cochée).
+      if (saveBuyerInfo && buyerUserId) {
+        void apiWritePlatform("update-profile", {
+          name: fullBuyerName,
+          phone: buyerPhone.trim(),
+        }).catch(() => null);
+      }
+
       // ---- Prestations de service : demande de devis (aucun paiement) ----
       if (isServiceOrder) {
         const result = await apiWritePlatform("order-service", {
@@ -299,6 +311,23 @@ export const CheckoutStep: React.FC<CheckoutStepProps> = ({
           </div>
         </div>
 
+        {currentOrder?.status === "Payé" && currentOrder.id && (
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={async () => {
+                const result = await downloadOrderReceipt(currentOrder.id as string);
+                setReceiptNotice(result.ok ? "" : result.error || "Reçu indisponible.");
+              }}
+              className="w-full py-3 rounded-xl border border-[#D69E25]/50 text-[#D69E25] font-black text-xs hover:bg-[#D69E25]/10 transition inline-flex items-center justify-center gap-2"
+            >
+              <Download className="w-4 h-4" />
+              Télécharger mon reçu (PDF)
+            </button>
+            {receiptNotice && <p className="text-[11px] text-amber-300">{receiptNotice}</p>}
+          </div>
+        )}
+
         <p className="text-[11px] text-slate-400 font-medium">
           Vos achats sont également disponibles à tout moment dans votre espace membre.
         </p>
@@ -364,88 +393,21 @@ export const CheckoutStep: React.FC<CheckoutStepProps> = ({
     available: boolean;
   }[] = [
     {
-      id: "card",
-      label: "Carte Visa / Mastercard",
-      hint: availableProviders.includes("stripe") ? "Stripe sécurisé" : "Indisponible",
-      icon: CreditCard,
-      accent: "bg-blue-500/10 border-blue-500 ring-blue-500/40",
-      provider: "stripe",
-      available: availableProviders.includes("stripe"),
-    },
-    {
-      id: "sandbox",
-      label: "Sandbox (test)",
-      hint: availableProviders.includes("sandbox") ? "Aucun débit réel" : "Indisponible",
-      icon: Zap,
-      accent: "bg-emerald-500/10 border-emerald-500 ring-emerald-500/40",
-      provider: "sandbox",
-      available: availableProviders.includes("sandbox"),
-    },
-    {
-      id: "paystack",
-      label: "Paystack",
-      hint: availableProviders.includes("paystack") ? "Carte / Mobile Money" : "Indisponible",
-      icon: CreditCard,
-      accent: "bg-sky-500/10 border-sky-500 ring-sky-500/40",
-      provider: "paystack",
-      available: availableProviders.includes("paystack"),
-    },
-    {
-      id: "flutterwave",
-      label: "Flutterwave",
-      hint: availableProviders.includes("flutterwave") ? "Carte / Mobile Money" : "Indisponible",
-      icon: Globe,
-      accent: "bg-amber-500/10 border-amber-500 ring-amber-500/40",
-      provider: "flutterwave",
-      available: availableProviders.includes("flutterwave"),
-    },
-    {
-      id: "wave",
-      label: "Wave",
-      hint: "Bientôt disponible",
+      id: "saspay",
+      label: "Mobile Money / Carte bancaire",
+      hint: availableProviders.includes("saspay")
+        ? "Wave, Orange Money, MTN, carte — sécurisé"
+        : "Indisponible pour le moment",
       icon: Smartphone,
-      accent: "bg-cyan-500/10 border-cyan-500 ring-cyan-500/40",
-      provider: null,
-      available: false,
-    },
-    {
-      id: "om",
-      label: "Orange Money",
-      hint: "Bientôt disponible",
-      icon: Smartphone,
-      accent: "bg-orange-500/10 border-orange-500 ring-orange-500/40",
-      provider: null,
-      available: false,
-    },
-    {
-      id: "paypal",
-      label: "PayPal",
-      hint: "Bientôt disponible",
-      icon: Globe,
-      accent: "bg-indigo-500/10 border-indigo-500 ring-indigo-500/40",
-      provider: null,
-      available: false,
-    },
-    {
-      id: "crypto",
-      label: "Crypto (USDT)",
-      hint: "Bientôt disponible",
-      icon: QrCode,
-      accent: "bg-emerald-500/10 border-emerald-500 ring-emerald-500/40",
-      provider: null,
-      available: false,
+      accent: "bg-teal-500/10 border-teal-500 ring-teal-500/40",
+      provider: "saspay",
+      available: availableProviders.includes("saspay"),
     },
   ];
 
   const selectedMethodHint: Record<string, string> = {
-    card: "Vous serez redirigé vers le formulaire de paiement sécurisé Stripe. La confirmation est vérifiée côté serveur.",
-    paystack: "Vous serez redirigé vers Paystack. La confirmation est vérifiée côté serveur (signature + montant).",
-    flutterwave: "Vous serez redirigé vers Flutterwave. La confirmation est vérifiée côté serveur (hash + API).",
-    sandbox: "Paiement de test : aucun débit. L'accès n'est accordé qu'après un webhook signé (tests d'intégration).",
-    wave: "Ce moyen de paiement n'est pas encore activé sur le serveur.",
-    om: "Ce moyen de paiement n'est pas encore activé sur le serveur.",
-    paypal: "Ce moyen de paiement n'est pas encore activé sur le serveur.",
-    crypto: "Ce moyen de paiement n'est pas encore activé sur le serveur.",
+    saspay:
+      "Vous serez redirigé vers la page de paiement sécurisée SasPay (Wave, Orange Money, MTN, carte bancaire). Dès que le fournisseur confirme, vos accès sont débloqués et votre reçu est disponible.",
   };
 
   return (
@@ -552,6 +514,23 @@ export const CheckoutStep: React.FC<CheckoutStepProps> = ({
             </label>
           </div>
 
+          {buyerUserId && (
+            <label className="flex items-start gap-2.5 rounded-xl bg-[#011D46] border border-slate-700 px-3 py-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={saveBuyerInfo}
+                onChange={(e) => setSaveBuyerInfo(e.target.checked)}
+                className="mt-0.5 h-4 w-4 accent-[#D69E25]"
+              />
+              <span className="text-[11px] text-slate-300 font-medium leading-relaxed">
+                Enregistrer mes coordonnées pour mes prochains paiements
+                <span className="block text-[10px] text-slate-500">
+                  Vous pourrez les modifier à tout moment dans votre profil.
+                </span>
+              </span>
+            </label>
+          )}
+
           <label className="block">
             <span className="text-[11px] text-slate-400 font-semibold block mb-1">
               Note / instruction particulière (optionnel)
@@ -594,6 +573,13 @@ export const CheckoutStep: React.FC<CheckoutStepProps> = ({
             ))}
           </div>
 
+          {!availableProviders.includes("saspay") && (
+            <p className="text-[11px] font-semibold text-red-300 bg-red-500/10 border border-red-500/30 rounded-xl p-3">
+              Le paiement en ligne est momentanément indisponible. Réessayez dans quelques
+              instants ou contactez le support.
+            </p>
+          )}
+
           <div className="rounded-2xl bg-[#021231] border border-slate-700/60 p-3 space-y-1.5">
             <p className="flex items-start gap-2 text-[11px] font-bold text-[#D69E25]">
               <Zap className="w-4 h-4 shrink-0 mt-0.5" />
@@ -608,7 +594,9 @@ export const CheckoutStep: React.FC<CheckoutStepProps> = ({
 
         <button
           type="submit"
-          disabled={isProcessing || cartItems.length === 0}
+          disabled={
+            isProcessing || cartItems.length === 0 || !availableProviders.includes("saspay")
+          }
           className="w-full py-4 rounded-2xl bg-gradient-to-r from-[#D69E25] to-[#AB6F10] text-[#021231] font-black text-sm shadow-lg shadow-[#D69E25]/20 hover:brightness-110 transition inline-flex items-center justify-center gap-2 disabled:opacity-50"
         >
           {isProcessing ? (
