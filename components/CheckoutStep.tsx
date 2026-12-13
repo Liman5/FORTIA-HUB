@@ -68,6 +68,7 @@ export const CheckoutStep: React.FC<CheckoutStepProps> = ({
     orderNumber: string;
     totalMinor: number;
     currency: string;
+    returnToken?: string;
   } | null>(null);
   /** Moyens de paiement réellement configurés côté serveur. */
   const [availableProviders, setAvailableProviders] = useState<string[]>([]);
@@ -223,6 +224,7 @@ export const CheckoutStep: React.FC<CheckoutStepProps> = ({
         orderNumber: String(result.orderNumber || ""),
         totalMinor: Number(result.totalMinor || 0),
         currency: String(result.currency || "USD"),
+        returnToken: result.returnToken ? String(result.returnToken) : undefined,
       });
     } catch (error) {
       alert((error as Error)?.message || "Le paiement a échoué. Aucun accès n'a été accordé.");
@@ -363,7 +365,11 @@ export const CheckoutStep: React.FC<CheckoutStepProps> = ({
         </dl>
         <div className="flex flex-col sm:flex-row gap-2 justify-center">
           <a
-            href={`/payments/return?order_id=${pendingOrder.orderId}`}
+            href={`/payments/return?order_id=${encodeURIComponent(pendingOrder.orderId)}${
+              pendingOrder.returnToken
+                ? `&token=${encodeURIComponent(pendingOrder.returnToken)}`
+                : ""
+            }`}
             className="px-4 py-3 rounded-xl bg-[#D69E25] text-[#021231] font-black text-xs hover:bg-amber-400 transition"
           >
             Suivre l'état du paiement

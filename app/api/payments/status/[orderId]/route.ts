@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/services/authSession";
 import { requireAdmin } from "@/lib/server/requireAdmin";
-import { getOrderForUser } from "@/lib/modules/payments/orders";
+import { getOrderById, getOrderForUser } from "@/lib/modules/payments/orders";
+import { verifyReturnToken } from "@/lib/modules/payments/returnToken";
 import { paymentErrorResponse } from "@/lib/modules/payments/http";
 
 export const dynamic = "force-dynamic";
@@ -28,21 +29,27 @@ export async function GET(
   { params }: { params: Promise<{ orderId: string }> }
 ) {
   try {
+    const { orderId } = await params;
     const user = await getCurrentUser(req).catch(() => null);
-    if (!user) {
+    // Jeton signé du return_url : accès limité à CETTE commande, même sans
+    // cookie de session (retour depuis un autre navigateur / WebView).
+    const tokenValid = verifyReturnToken(orderId, req.nextUrl.searchParams.get("token"));
+
+    if (!user && !tokenValid) {
       return NextResponse.json(
         { success: false, error: "Authentification requise.", code: "AUTH_REQUIRED" },
         { status: 401 }
       );
     }
-    const admin = await requireAdmin(req).catch(() => null);
-    const { orderId } = await params;
 
-    const order = await getOrderForUser(orderId, {
-      userId: user.id,
-      email: user.email,
-      isAdmin: !!admin,
-    });
+    const admin = user ? await requireAdmin(req).catch(() => null) : null;
+    const order = user
+      ? await getOrderForUser(orderId, {
+          userId: user.id,
+          email: user.email,
+          isAdmin: !!admin,
+        })
+      : await getOrderById(orderId);
 
     // Lien direct vers la ressource achetée (redirection après paiement).
     const courseIds = order.items

@@ -27,9 +27,11 @@ interface OrderStatus {
 function ReturnContent() {
   const searchParams = useSearchParams();
   const orderId = searchParams.get("order_id") || "";
+  const token = searchParams.get("token") || "";
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const [order, setOrder] = useState<OrderStatus | null>(null);
   const [message, setMessage] = useState("");
+  const [needsLogin, setNeedsLogin] = useState(false);
 
   useEffect(() => {
     if (!orderId) {
@@ -38,17 +40,24 @@ function ReturnContent() {
       return;
     }
     let cancelled = false;
+    // Jeton signé du return_url : la page fonctionne même sans cookie de
+    // session (retour depuis un autre navigateur / WebView).
+    const query = token ? `?token=${encodeURIComponent(token)}` : "";
 
     const load = () =>
-      fetch(`/api/payments/status/${encodeURIComponent(orderId)}`, { cache: "no-store" })
+      fetch(`/api/payments/status/${encodeURIComponent(orderId)}${query}`, {
+        cache: "no-store",
+      })
         .then((res) => res.json())
         .then((json) => {
           if (cancelled) return;
           if (!json?.success) {
+            if (json?.code === "AUTH_REQUIRED") setNeedsLogin(true);
             setState("error");
             setMessage(json?.error || "Commande introuvable.");
             return;
           }
+          setNeedsLogin(false);
           setOrder(json.data);
           setState("ready");
         })
@@ -64,7 +73,7 @@ function ReturnContent() {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [orderId]);
+  }, [orderId, token]);
 
   const paid = order?.paymentStatus === "paid";
   const pending = order?.paymentStatus === "pending";
@@ -83,9 +92,9 @@ function ReturnContent() {
     fetch("/api/payments/sync", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ orderId }),
+      body: JSON.stringify({ orderId, token: token || undefined }),
     }).catch(() => null);
-  }, [orderId]);
+  }, [orderId, token]);
 
   // Filet de sécurité CONTINU : tant que le paiement est en attente, on
   // redemande la vérification chez SasPay (webhook manquant ou retardé),
@@ -169,6 +178,24 @@ function ReturnContent() {
           </p>
         )}
 
+        {needsLogin && orderId && (
+          <div className="space-y-2 rounded-2xl bg-[#021231] border border-[#D69E25]/30 p-4">
+            <p className="text-[11px] text-slate-300 font-semibold">
+              Connectez-vous pour retrouver cette commande, vos accès et votre reçu.
+            </p>
+            <Link
+              href={`/login?next=${encodeURIComponent(
+                `/payments/return?order_id=${encodeURIComponent(orderId)}${
+                  token ? `&token=${encodeURIComponent(token)}` : ""
+                }`
+              )}`}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#D69E25] text-[#021231] font-black text-xs hover:bg-amber-400 transition"
+            >
+              Se connecter
+            </Link>
+          </div>
+        )}
+
         {order && (
           <dl className="rounded-2xl bg-[#021231] border border-slate-700/60 p-4 text-left text-xs space-y-2">
             <div className="flex justify-between gap-3 border-b border-slate-700/60 pb-2">
@@ -197,7 +224,7 @@ function ReturnContent() {
             <button
               type="button"
               onClick={async () => {
-                const result = await downloadOrderReceipt(orderId);
+                const result = await downloadOrderReceipt(orderId, token || undefined);
                 setReceiptNotice(result.ok ? "" : result.error || "Reçu indisponible.");
               }}
               className="px-4 py-3 rounded-xl border border-[#D69E25]/50 text-[#D69E25] font-black text-xs hover:bg-[#D69E25]/10 transition inline-flex items-center justify-center gap-1.5"

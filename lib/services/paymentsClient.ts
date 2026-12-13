@@ -41,6 +41,7 @@ export interface CheckoutResponse {
   paymentId?: string;
   requiresRedirect?: boolean;
   checkoutUrl?: string;
+  returnToken?: string;
   message?: string;
   error?: string;
 }

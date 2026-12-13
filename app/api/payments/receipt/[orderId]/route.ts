@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/services/authSession";
-import { getOrderForUser } from "@/lib/modules/payments/orders";
+import { getOrderById, getOrderForUser } from "@/lib/modules/payments/orders";
+import { verifyReturnToken } from "@/lib/modules/payments/returnToken";
 import { buildOrderReceipt, loadReceiptParties } from "@/lib/modules/payments/receipts";
 import { AppError, unauthorizedError, withApiRoute } from "@/lib/server/errors";
 
@@ -15,13 +16,19 @@ export const dynamic = "force-dynamic";
 export const GET = withApiRoute(
   async (req: NextRequest, context: { params: Promise<{ orderId: string }> }) => {
     const user = await getCurrentUser(req).catch(() => null);
-    if (!user) throw unauthorizedError();
 
     const { orderId } = await context.params;
-    const order = await getOrderForUser(orderId, {
-      userId: user.id,
-      email: user.email,
-    });
+    // Jeton signé du return_url : permet de télécharger le reçu juste après
+    // le paiement même sans cookie de session (autre navigateur / WebView).
+    const tokenValid = verifyReturnToken(orderId, req.nextUrl.searchParams.get("token"));
+    if (!user && !tokenValid) throw unauthorizedError();
+
+    const order = user
+      ? await getOrderForUser(orderId, {
+          userId: user.id,
+          email: user.email,
+        })
+      : await getOrderById(orderId);
 
     if (order.status !== "Paye") {
       throw new AppError(

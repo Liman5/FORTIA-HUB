@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/services/authSession";
 import { createOrder } from "@/lib/modules/payments/orders";
 import { resolveOrderItems } from "@/lib/modules/payments/pricing";
 import { startPayment } from "@/lib/modules/payments/payments";
+import { createReturnToken } from "@/lib/modules/payments/returnToken";
 import {
   getDefaultProviderCode,
   getPaymentProvider,
@@ -81,11 +82,15 @@ export const POST = withApiRoute(async (req: NextRequest) => {
     .trim()
     .replace(/\/$/, "");
 
+  // Jeton signé : la page de retour doit fonctionner même si le client
+  // revient d'un autre navigateur / WebView (cookie de session absent).
+  const returnToken = createReturnToken(order.orderId);
+
   const payment = await startPayment({
     orderId: order.orderId,
     userId: user.id,
     providerCode,
-    successUrl: `${appUrl}/payments/return?order_id=${order.orderId}`,
+    successUrl: `${appUrl}/payments/return?order_id=${order.orderId}&token=${encodeURIComponent(returnToken)}`,
     cancelUrl: `${appUrl}/payments/cancel?order_id=${order.orderId}`,
   });
 
@@ -100,6 +105,7 @@ export const POST = withApiRoute(async (req: NextRequest) => {
     paymentId: payment.paymentId,
     requiresRedirect: !!payment.checkoutUrl,
     checkoutUrl: payment.checkoutUrl,
+    returnToken,
     message: "Commande créée. Le paiement doit encore être confirmé par le fournisseur.",
   });
 });
