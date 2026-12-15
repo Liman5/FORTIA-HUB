@@ -17,7 +17,7 @@ import { useSearchParams, useRouter } from "next/navigation";
 import {
   ArrowLeft, Send, Loader2, MessageSquare, RefreshCw, MoreVertical,
   Archive, ArchiveRestore, CheckCheck, Check, ExternalLink, Link2, Flag, BookOpen, Package,
-  Paperclip, X, ShieldAlert, Receipt, FileText, AlertTriangle,
+  Paperclip, X, ShieldAlert, Receipt, FileText, AlertTriangle, Search,
 } from "lucide-react";
 import {
   archiveConversationApi, createChatQuoteApi, fetchConversationDetail, fetchConversations,
@@ -84,6 +84,7 @@ export function MessagesPage() {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [threadError, setThreadError] = useState("");
+  const [threadLoading, setThreadLoading] = useState(false);
   const [notice, setNotice] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -114,12 +115,14 @@ export function MessagesPage() {
   // ---- Devis (formateur / vendeur) ----
   const [quoteOpen, setQuoteOpen] = useState(false);
   const [quoteOptions, setQuoteOptions] = useState<{
-    courses: Array<{ id: string; title: string; priceUsd: number }>;
-    products: Array<{ id: string; title: string; priceUsd: number }>;
+    courses: Array<{ id: string; title: string; priceUsd: number; image?: string }>;
+    products: Array<{ id: string; title: string; priceUsd: number; image?: string }>;
   } | null>(null);
   const [quoteTarget, setQuoteTarget] = useState("");
   const [quoteDiscount, setQuoteDiscount] = useState(0);
   const [quoteBusy, setQuoteBusy] = useState(false);
+  const [quoteStep, setQuoteStep] = useState<"select" | "review">("select");
+  const [quoteSearch, setQuoteSearch] = useState("");
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -231,15 +234,22 @@ export function MessagesPage() {
   const openQuote = async () => {
     setMenuOpen(false);
     setQuoteOpen(true);
+    setQuoteStep("select");
+    setQuoteSearch("");
     if (quoteOptions) return;
     try {
       const response = await fetch("/api/messages/quote-options", { cache: "no-store" });
       const json = await response.json();
       if (json?.success) {
         setQuoteOptions(json.data);
-        const first =
-          json.data.courses?.[0]?.id || json.data.products?.[0]?.id || "";
-        setQuoteTarget((current) => current || first);
+        // Présélectionne le contenu de la conversation s'il est proposé.
+        const ctx = detail?.context;
+        const key = ctx ? `${ctx.kind}:${ctx.id}` : "";
+        const all = [
+          ...(json.data.courses || []).map((c: { id: string }) => `course:${c.id}`),
+          ...(json.data.products || []).map((p: { id: string }) => `product:${p.id}`),
+        ];
+        setQuoteTarget(all.includes(key) ? key : "");
       }
     } catch {
       setNotice("Impossible de charger vos contenus pour le devis.");
@@ -261,6 +271,7 @@ export function MessagesPage() {
       return;
     }
     setQuoteOpen(false);
+    setQuoteStep("select");
     setNotice("Devis envoyé dans la conversation.");
   };
 
@@ -349,15 +360,23 @@ export function MessagesPage() {
       setMessages([]);
       setHasMore(false);
       setThreadError("");
+      setThreadLoading(false);
       return;
     }
     let cancelled = false;
+    // Ouverture d'un fil : on vide l'ancien contenu et on affiche un
+    // chargement — jamais l'état vide « aucune conversation » avant les données.
+    setMessages([]);
+    setDetail(null);
+    setPurchases([]);
+    setThreadLoading(true);
     const loadThread = async () => {
       const [detailRes, messagesRes] = await Promise.all([
         fetchConversationDetail(activeId),
         fetchMessages(activeId, { limit: 30 }),
       ]);
       if (cancelled) return;
+      setThreadLoading(false);
       if (!detailRes.success || !messagesRes.success) {
         setThreadError(detailRes.error || messagesRes.error || "Conversation indisponible.");
         return;
@@ -562,6 +581,46 @@ export function MessagesPage() {
     [conversations, onlyUnread]
   );
 
+  // ---- Devis : options, filtre de recherche et calcul en direct ----------
+  const allQuoteOptions = useMemo(() => {
+    if (!quoteOptions) return [] as Array<{
+      key: string;
+      kind: "course" | "product";
+      id: string;
+      title: string;
+      priceUsd: number;
+      image: string;
+    }>;
+    return [
+      ...quoteOptions.courses.map((item) => ({
+        key: `course:${item.id}`,
+        kind: "course" as const,
+        id: item.id,
+        title: item.title,
+        priceUsd: item.priceUsd,
+        image: item.image || "",
+      })),
+      ...quoteOptions.products.map((item) => ({
+        key: `product:${item.id}`,
+        kind: "product" as const,
+        id: item.id,
+        title: item.title,
+        priceUsd: item.priceUsd,
+        image: item.image || "",
+      })),
+    ];
+  }, [quoteOptions]);
+
+  const filteredQuoteOptions = useMemo(() => {
+    const needle = quoteSearch.trim().toLowerCase();
+    if (!needle) return allQuoteOptions;
+    return allQuoteOptions.filter((option) => option.title.toLowerCase().includes(needle));
+  }, [allQuoteOptions, quoteSearch]);
+
+  const selectedQuoteOption = allQuoteOptions.find((option) => option.key === quoteTarget) || null;
+  const quoteOriginal = selectedQuoteOption ? selectedQuoteOption.priceUsd : 0;
+  const quoteFinal = Math.max(0, quoteOriginal * (1 - quoteDiscount / 100));
+
   return (
     <div className="h-[100dvh] w-full bg-[#021231] text-white overflow-hidden flex">
       {/* ===== COLONNE LISTE (mobile : plein écran / PC : colonne fixe) ===== */}
@@ -605,7 +664,10 @@ export function MessagesPage() {
             <button
               key={key}
               type="button"
-              onClick={() => setRoleFilter(key)}
+              onClick={() => {
+                setListLoading(true);
+                setRoleFilter(key);
+              }}
               className={`px-2.5 py-1.5 rounded-lg border text-[10px] font-bold transition ${
                 roleFilter === key
                   ? "bg-[#D69E25]/15 border-[#D69E25] text-[#D69E25]"
@@ -631,7 +693,10 @@ export function MessagesPage() {
           </button>
           <button
             type="button"
-            onClick={() => setArchivedView((v) => !v)}
+            onClick={() => {
+              setListLoading(true);
+              setArchivedView((v) => !v);
+            }}
             className={`px-2.5 py-1.5 rounded-lg border text-[10px] font-bold transition ${
               archivedView
                 ? "bg-[#D69E25]/15 border-[#D69E25] text-[#D69E25]"
@@ -846,7 +911,7 @@ export function MessagesPage() {
                       <Link2 className="w-3.5 h-3.5 text-[#D69E25]" />
                       Copier le lien de la conversation
                     </button>
-                    {detail?.role !== "learner" && (
+                    {(detail?.role === "instructor" || detail?.role === "vendor") && (
                       <button
                         type="button"
                         role="menuitem"
@@ -967,7 +1032,13 @@ export function MessagesPage() {
                   </button>
                 </div>
               )}
-              {messages.length === 0 && (
+              {threadLoading && messages.length === 0 && (
+                <div className="py-14 text-center text-[11px] text-slate-400 inline-flex items-center gap-2 w-full justify-center">
+                  <Loader2 className="w-4 h-4 animate-spin text-[#D69E25]" /> Chargement de la
+                  conversation…
+                </div>
+              )}
+              {!threadLoading && messages.length === 0 && (
                 <div className="py-12 text-center space-y-2 px-4">
                   <p className="text-xs font-bold text-slate-200">
                     Vous avez une question sur cette formation ?
@@ -1205,7 +1276,7 @@ export function MessagesPage() {
                 </button>
 
                 {/* Devis / facture : réservé au formateur ou au vendeur du fil */}
-                {detail?.role !== "learner" && (
+                {(detail?.role === "instructor" || detail?.role === "vendor") && (
                   <button
                     type="button"
                     onClick={openQuote}
@@ -1419,72 +1490,198 @@ export function MessagesPage() {
                       <Loader2 className="w-4 h-4 animate-spin text-[#D69E25]" /> Chargement de vos
                       contenus…
                     </p>
-                  ) : quoteOptions.courses.length === 0 && quoteOptions.products.length === 0 ? (
+                  ) : allQuoteOptions.length === 0 ? (
                     <p className="text-[11px] text-slate-400">
                       Vous n&apos;avez pas encore de formation ou de produit publié à proposer.
                     </p>
+                  ) : quoteStep === "review" && selectedQuoteOption ? (
+                    <>
+                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wide">
+                        Revue avant envoi
+                      </p>
+                      <div className="rounded-2xl border border-[#D69E25]/40 bg-[#021231] overflow-hidden">
+                        <div className="flex items-center gap-3 p-3">
+                          {selectedQuoteOption.image ? (
+                            <img
+                              src={selectedQuoteOption.image}
+                              alt=""
+                              className="w-14 h-14 rounded-xl object-cover border border-slate-700 shrink-0"
+                            />
+                          ) : (
+                            <span className="w-14 h-14 rounded-xl bg-white/5 border border-slate-700 flex items-center justify-center shrink-0">
+                              {selectedQuoteOption.kind === "product" ? (
+                                <Package className="w-5 h-5 text-[#D69E25]" />
+                              ) : (
+                                <BookOpen className="w-5 h-5 text-[#D69E25]" />
+                              )}
+                            </span>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <p className="text-[11px] font-black text-white truncate">
+                              {selectedQuoteOption.title}
+                            </p>
+                            <p className="text-[10px] text-slate-400 font-semibold">
+                              {selectedQuoteOption.kind === "product"
+                                ? "Produit numérique"
+                                : "Formation"}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="px-3 pb-3 space-y-1 border-t border-slate-800 pt-2">
+                          <div className="flex items-center justify-between text-[11px] text-slate-400 font-semibold">
+                            <span>Prix d&apos;origine</span>
+                            <span className="line-through">{quoteOriginal.toFixed(2)} USD</span>
+                          </div>
+                          <div className="flex items-center justify-between text-[11px] text-emerald-400 font-bold">
+                            <span>Réduction ({quoteDiscount} %)</span>
+                            <span>− {(quoteOriginal - quoteFinal).toFixed(2)} USD</span>
+                          </div>
+                          <div className="flex items-center justify-between pt-1 border-t border-slate-800">
+                            <span className="text-[11px] font-black text-white">Montant de la facture</span>
+                            <span className="text-lg font-black text-[#D69E25]">
+                              {quoteFinal.toFixed(2)} USD
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <p className="text-[10px] text-slate-400 leading-relaxed">
+                        Le client recevra cette facture dans le chat et pourra la régler
+                        directement (paiement sécurisé sur FORTIA HUB). L&apos;accès au contenu est
+                        débloqué dès le paiement confirmé.
+                      </p>
+
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setQuoteStep("select")}
+                          className="flex-1 py-2.5 rounded-xl border border-slate-700 text-slate-300 text-[11px] font-black hover:border-slate-500 transition"
+                        >
+                          Modifier
+                        </button>
+                        <button
+                          type="button"
+                          onClick={submitQuote}
+                          disabled={quoteBusy}
+                          className="flex-1 py-2.5 rounded-xl bg-[#D69E25] text-[#021231] text-[11px] font-black hover:bg-amber-400 transition disabled:opacity-60 flex items-center justify-center gap-2"
+                        >
+                          {quoteBusy ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <Send className="w-4 h-4" />
+                          )}
+                          Envoyer le devis
+                        </button>
+                      </div>
+                    </>
                   ) : (
                     <>
-                      <label className="block space-y-1.5">
-                        <span className="text-[10px] font-bold text-slate-400">Contenu concerné</span>
-                        <select
-                          value={quoteTarget}
-                          onChange={(e) => setQuoteTarget(e.target.value)}
-                          className="w-full bg-[#021231] border border-slate-700 rounded-xl px-3 py-2.5 text-[11px] text-white focus:outline-none focus:border-[#D69E25]"
-                        >
-                          {quoteOptions.courses.length > 0 && (
-                            <optgroup label="Formations">
-                              {quoteOptions.courses.map((item) => (
-                                <option key={item.id} value={`course:${item.id}`}>
-                                  {item.title} — {item.priceUsd.toFixed(2)} USD
-                                </option>
-                              ))}
-                            </optgroup>
-                          )}
-                          {quoteOptions.products.length > 0 && (
-                            <optgroup label="Produits numériques">
-                              {quoteOptions.products.map((item) => (
-                                <option key={item.id} value={`product:${item.id}`}>
-                                  {item.title} — {item.priceUsd.toFixed(2)} USD
-                                </option>
-                              ))}
-                            </optgroup>
-                          )}
-                        </select>
-                      </label>
-
-                      <label className="block space-y-1.5">
-                        <span className="text-[10px] font-bold text-slate-400">
-                          Réduction accordée : {quoteDiscount} %
-                        </span>
+                      {/* Recherche */}
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                         <input
-                          type="range"
-                          min={0}
-                          max={90}
-                          step={5}
-                          value={quoteDiscount}
-                          onChange={(e) => setQuoteDiscount(Number(e.target.value))}
-                          className="w-full accent-[#D69E25]"
+                          value={quoteSearch}
+                          onChange={(e) => setQuoteSearch(e.target.value)}
+                          placeholder="Rechercher une formation ou un produit…"
+                          className="w-full bg-[#021231] border border-slate-700 rounded-xl pl-8 pr-3 py-2.5 text-[11px] text-white placeholder-slate-500 focus:outline-none focus:border-[#D69E25]"
                         />
-                        <span className="text-[10px] text-slate-400 font-semibold">
-                          Le client recevra une facture payable directement dans le chat (paiement
-                          sécurisé sur FORTIA HUB). L&apos;accès au contenu est débloqué dès le
-                          paiement confirmé.
-                        </span>
-                      </label>
+                      </div>
+
+                      {/* Cartes des contenus (image + titre + prix) */}
+                      <div className="max-h-56 overflow-y-auto scrollbar-none space-y-1.5 pr-1">
+                        {filteredQuoteOptions.length === 0 ? (
+                          <p className="text-[11px] text-slate-400 text-center py-6">
+                            Aucun contenu ne correspond à votre recherche.
+                          </p>
+                        ) : (
+                          filteredQuoteOptions.map((option) => (
+                            <button
+                              key={option.key}
+                              type="button"
+                              onClick={() => setQuoteTarget(option.key)}
+                              className={`w-full flex items-center gap-2.5 rounded-xl border p-2 text-left transition ${
+                                quoteTarget === option.key
+                                  ? "border-[#D69E25] bg-[#D69E25]/10"
+                                  : "border-slate-700 hover:border-slate-500"
+                              }`}
+                            >
+                              {option.image ? (
+                                <img
+                                  src={option.image}
+                                  alt=""
+                                  className="w-11 h-11 rounded-lg object-cover border border-slate-700 shrink-0"
+                                  loading="lazy"
+                                />
+                              ) : (
+                                <span className="w-11 h-11 rounded-lg bg-white/5 border border-slate-700 flex items-center justify-center shrink-0">
+                                  {option.kind === "product" ? (
+                                    <Package className="w-4 h-4 text-[#D69E25]" />
+                                  ) : (
+                                    <BookOpen className="w-4 h-4 text-[#D69E25]" />
+                                  )}
+                                </span>
+                              )}
+                              <span className="min-w-0 flex-1">
+                                <span className="block text-[11px] font-bold text-white truncate">
+                                  {option.title}
+                                </span>
+                                <span className="block text-[10px] text-slate-400 font-semibold">
+                                  {option.kind === "product" ? "Produit numérique" : "Formation"}
+                                </span>
+                              </span>
+                              <span className="shrink-0 text-[11px] font-black text-[#D69E25]">
+                                {option.priceUsd.toFixed(2)} USD
+                              </span>
+                              {quoteTarget === option.key && (
+                                <Check className="w-4 h-4 text-[#D69E25] shrink-0" />
+                              )}
+                            </button>
+                          ))
+                        )}
+                      </div>
+
+                      {/* Réduction + calcul en direct du montant à payer */}
+                      {selectedQuoteOption && (
+                        <div className="rounded-xl bg-[#021231] border border-slate-700 p-3 space-y-2">
+                          <div className="flex items-center justify-between text-[10px] font-bold text-slate-400">
+                            <span>Réduction accordée</span>
+                            <span className="text-[#D69E25]">{quoteDiscount} %</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={0}
+                            max={90}
+                            step={5}
+                            value={quoteDiscount}
+                            onChange={(e) => setQuoteDiscount(Number(e.target.value))}
+                            className="w-full accent-[#D69E25]"
+                          />
+                          <div className="space-y-1 pt-1 border-t border-slate-700">
+                            <div className="flex items-center justify-between text-[11px] text-slate-400 font-semibold">
+                              <span>Prix d&apos;origine</span>
+                              <span className="line-through">{quoteOriginal.toFixed(2)} USD</span>
+                            </div>
+                            <div className="flex items-center justify-between text-[11px] text-emerald-400 font-bold">
+                              <span>Réduction ({quoteDiscount} %)</span>
+                              <span>− {(quoteOriginal - quoteFinal).toFixed(2)} USD</span>
+                            </div>
+                            <div className="flex items-center justify-between pt-1 border-t border-slate-700">
+                              <span className="text-[11px] font-black text-white">Le client paiera</span>
+                              <span className="text-base font-black text-[#D69E25]">
+                                {quoteFinal.toFixed(2)} USD
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      )}
 
                       <button
                         type="button"
-                        onClick={submitQuote}
-                        disabled={quoteBusy || !quoteTarget}
-                        className="w-full py-2.5 rounded-xl bg-[#D69E25] text-[#021231] text-[11px] font-black hover:bg-amber-400 transition disabled:opacity-60 flex items-center justify-center gap-2"
+                        onClick={() => setQuoteStep("review")}
+                        disabled={!quoteTarget}
+                        className="w-full py-2.5 rounded-xl bg-[#D69E25] text-[#021231] text-[11px] font-black hover:bg-amber-400 transition disabled:opacity-60"
                       >
-                        {quoteBusy ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : (
-                          <Send className="w-4 h-4" />
-                        )}
-                        Envoyer le devis
+                        Continuer — vérifier le devis
                       </button>
                     </>
                   )}
