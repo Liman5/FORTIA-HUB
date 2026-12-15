@@ -28,6 +28,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const isAdminPage = pathname === "/admin";
   // `/` et `/landing` : la landing marketing historique (sans navbar ni barre du bas)
   const isLandingPage = pathname === "/landing";
+  // `/messages` : messagerie pédagogique = page IMMERSIVE plein écran
+  // (pas d'en-tête, pas de barre du bas, pas de marge basse : le composeur
+  //  reste collé au bas de l'écran et rien ne recouvre la conversation).
+  const isMessagesPage = pathname === "/messages";
+  const isImmersivePage = isAdminPage || isLandingPage || isMessagesPage;
   // Pages où la barre de recherche de l'en-tête est MASQUÉE : parcours dédiés
   // (espace membre, prestations, espace vendeur, espace formateur).
   const hideHeaderSearch =
@@ -250,7 +255,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [notifications]);
 
   return (
-    <div className={`min-h-screen bg-[#021231] font-sans antialiased text-slate-100 flex flex-col ${isAdminPage || isLandingPage ? "" : "pb-24 sm:pb-28"}`}>
+    <div className={`min-h-screen bg-[#021231] font-sans antialiased text-slate-100 flex flex-col ${isImmersivePage ? "" : "pb-24 sm:pb-28"}`}>
       {/* Écran de chargement anti-flash : tant que la session n'est pas vérifiée
           (n'affiche jamais « reconnectez-vous » par erreur au rechargement) */}
       {sessionChecking && hasStoredSession && (
@@ -261,8 +266,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <p className="text-xs font-bold text-slate-400 animate-pulse">Chargement de votre session…</p>
         </div>
       )}
-      {/* Top Navbar - masqué sur la page admin et sur la landing page */}
-      {!isAdminPage && !isLandingPage && (
+      {/* Top Navbar - masqué sur la page admin, la landing page et la messagerie */}
+      {!isImmersivePage && (
         <Navbar
           activeTab={activeTab}
           setActiveTab={setActiveTab}
@@ -289,7 +294,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* ===== BARRE DE RECHERCHE SOUS L'EN-TÊTE (app mobile / tablette) =====
           Elle reste FIXE au défilement (sticky sous le header de 64 px) et
           n'encombre plus l'en-tête. Le modal de résultats s'ouvre au focus. */}
-      {!isAdminPage && !isLandingPage && !hideHeaderSearch && (
+      {!isImmersivePage && !hideHeaderSearch && (
         <div className="lg:hidden sticky top-16 z-30 bg-[#021231]/95 backdrop-blur-md border-b border-[#D69E25]/20">
           <div className="max-w-7xl mx-auto px-3 py-2">
             <div className="flex items-center gap-2 h-11 px-3 rounded-2xl bg-[#011D46]/90 border border-[#D69E25]/30 focus-within:border-[#D69E25] transition">
@@ -320,8 +325,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-      {/* Sidebar - masqué sur la landing page */}
-      {!isAdminPage && !isLandingPage && (
+      {/* Sidebar - masqué sur la landing page et la messagerie */}
+      {!isImmersivePage && (
         <Sidebar
           isOpen={isSidebarOpen}
           onClose={() => setIsSidebarOpen(false)}
@@ -406,8 +411,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* La connexion / l'inscription sont des PAGES dédiées (/login,
           /register) : plus aucune fenêtre superposée ici. */}
 
-      {/* Persistent Bottom Navigation Bar - masqué sur la page admin et sur la landing page */}
-      {!isAdminPage && !isLandingPage && (
+      {/* Persistent Bottom Navigation Bar - masqué sur la page admin, la landing page et la messagerie */}
+      {!isImmersivePage && (
         <BottomNavbar
           activeTab={activeTab}
           setActiveTab={setActiveTab}
@@ -419,7 +424,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
 
       {/* Modal de résultats de recherche globale (barre de recherche navbar → boutique) */}
-      {!isAdminPage && !isLandingPage && !hideHeaderSearch && (
+      {!isImmersivePage && !hideHeaderSearch && (
         <AnimatePresence>
           {isSearchOpen && (
             <SearchResultsModal
@@ -430,8 +435,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </AnimatePresence>
       )}
 
-      {/* Robot IA Fortia flottant sur toutes les pages */}
-      <FloatingAiAssistant />
+      {/* Robot IA Fortia flottant (masqué dans la messagerie : il recouvrirait le composeur) */}
+      {!isMessagesPage && <FloatingAiAssistant />}
 
       {/* Confirmation de déconnexion */}
       {showLogoutConfirm && (
