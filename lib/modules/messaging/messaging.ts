@@ -13,6 +13,7 @@
 import { prisma } from "@/lib/prisma";
 import { AppError } from "@/lib/server/errors";
 import { hasEntitlement } from "@/lib/modules/payments/entitlements";
+import { toMinorUnits } from "@/lib/modules/payments/money";
 import { notifyUser } from "@/lib/services/notifyUser";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -444,14 +445,72 @@ export async function getConversationDetail(userId: string, conversationId: stri
   };
 }
 
+export interface ChatAttachment {
+  url: string;
+  name: string;
+  type: string;
+  size: number;
+}
+
+export interface ChatQuoteView {
+  id: string;
+  title: string;
+  targetType: "course" | "product";
+  targetId: string;
+  slug: string;
+  originalMinor: number;
+  finalMinor: number;
+  currency: string;
+  status: string;
+  paidAt: string | null;
+}
+
 export interface ChatMessage {
   id: string;
   conversationId: string;
   senderId: string;
   body: string;
+  /** text | quote | system */
+  kind: string;
+  attachment: ChatAttachment | null;
+  quote: ChatQuoteView | null;
   createdAt: string;
   readAt: string | null;
   mine: boolean;
+}
+
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+const ALLOWED_ATTACHMENT_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+  "image/avif",
+  "application/pdf",
+]);
+
+/** Normalise + valide une pièce jointe (image ou PDF issu de notre stockage). */
+export function normalizeAttachment(raw: unknown): ChatAttachment | null {
+  if (!raw || typeof raw !== "object") return null;
+  const value = raw as Record<string, unknown>;
+  const url = String(value.url || "").trim();
+  if (!/^https?:\/\//i.test(url) || url.length > 1000) {
+    throw new AppError(400, "INVALID_ATTACHMENT", "Pièce jointe invalide.");
+  }
+  const type = String(value.type || "").toLowerCase();
+  if (!ALLOWED_ATTACHMENT_TYPES.has(type)) {
+    throw new AppError(400, "ATTACHMENT_TYPE", "Format de pièce jointe non accepté (image ou PDF).");
+  }
+  const size = Math.max(0, Math.floor(Number(value.size) || 0));
+  if (size > MAX_ATTACHMENT_BYTES) {
+    throw new AppError(400, "ATTACHMENT_TOO_LARGE", "Pièce jointe trop volumineuse (10 Mo max).");
+  }
+  return {
+    url,
+    name: String(value.name || "fichier").slice(0, 180),
+    type,
+    size,
+  };
 }
 
 /** Messages d'une conversation (pagination par curseur `before`). */
@@ -477,6 +536,12 @@ export async function listMessages(
       conversationId: true,
       senderId: true,
       body: true,
+      kind: true,
+      attachmentUrl: true,
+      attachmentName: true,
+      attachmentType: true,
+      attachmentSize: true,
+      quoteId: true,
       createdAt: true,
       readAt: true,
     },
@@ -484,12 +549,30 @@ export async function listMessages(
 
   const hasMore = rows.length > limit;
   const page = rows.slice(0, limit).reverse();
+
+  // Devis rattachés (une seule requête pour toute la page).
+  const quoteIds = page.map((row) => row.quoteId).filter((id): id is string => !!id);
+  const quotes = quoteIds.length
+    ? await prisma.chatQuote.findMany({ where: { id: { in: quoteIds } } })
+    : [];
+  const quotesById = new Map(quotes.map((quote) => [quote.id, quote]));
+
   return {
     messages: page.map((row) => ({
       id: row.id,
       conversationId: row.conversationId,
       senderId: row.senderId,
       body: row.body,
+      kind: row.kind || "text",
+      attachment: row.attachmentUrl
+        ? {
+            url: row.attachmentUrl,
+            name: row.attachmentName,
+            type: row.attachmentType,
+            size: row.attachmentSize,
+          }
+        : null,
+      quote: row.quoteId ? toQuoteView(quotesById.get(row.quoteId) || null) : null,
       createdAt: row.createdAt.toISOString(),
       readAt: row.readAt ? row.readAt.toISOString() : null,
       mine: row.senderId === userId,
@@ -506,10 +589,12 @@ export async function listMessages(
 export async function sendMessage(
   userId: string,
   conversationId: string,
-  rawBody: unknown
+  rawBody: unknown,
+  rawAttachment?: unknown
 ): Promise<ChatMessage> {
   const body = String(rawBody ?? "").trim();
-  if (!body) throw new AppError(400, "EMPTY_MESSAGE", "Le message est vide.");
+  const attachment = normalizeAttachment(rawAttachment);
+  if (!body && !attachment) throw new AppError(400, "EMPTY_MESSAGE", "Le message est vide.");
   if (body.length > MAX_MESSAGE_LENGTH) {
     throw new AppError(
       400,
@@ -530,17 +615,23 @@ export async function sendMessage(
   }
 
   // Anti-doublon : même expéditeur + même contenu dans les 10 dernières secondes.
-  const duplicate = await prisma.message.findFirst({
-    where: { conversationId: conversation.id, senderId: userId, body },
-    orderBy: { createdAt: "desc" },
-    select: { id: true, conversationId: true, createdAt: true, readAt: true },
-  });
+  // (Une pièce jointe n'entre pas dans cette règle : chaque fichier est unique.)
+  const duplicate = attachment
+    ? null
+    : await prisma.message.findFirst({
+        where: { conversationId: conversation.id, senderId: userId, body },
+        orderBy: { createdAt: "desc" },
+        select: { id: true, conversationId: true, createdAt: true, readAt: true },
+      });
   if (duplicate && Date.now() - duplicate.createdAt.getTime() < DUPLICATE_WINDOW_MS) {
     return {
       id: duplicate.id,
       conversationId: duplicate.conversationId,
       senderId: userId,
       body,
+      kind: "text",
+      attachment: null,
+      quote: null,
       createdAt: duplicate.createdAt.toISOString(),
       readAt: duplicate.readAt ? duplicate.readAt.toISOString() : null,
       mine: true,
@@ -549,15 +640,24 @@ export async function sendMessage(
 
   const now = new Date();
   const message = await prisma.message.create({
-    data: { conversationId: conversation.id, senderId: userId, body },
+    data: {
+      conversationId: conversation.id,
+      senderId: userId,
+      body,
+      attachmentUrl: attachment?.url || "",
+      attachmentName: attachment?.name || "",
+      attachmentType: attachment?.type || "",
+      attachmentSize: attachment?.size || 0,
+    },
     select: { id: true, conversationId: true, createdAt: true },
   });
 
+  const preview = body || (attachment ? `📎 ${attachment.name}` : "Nouveau message");
   await prisma.conversation.update({
     where: { id: conversation.id },
     data: {
       lastMessageAt: now,
-      lastMessagePreview: body.slice(0, 140),
+      lastMessagePreview: preview.slice(0, 140),
       ...(isLearner ? { learnerLastReadAt: now } : { instructorLastReadAt: now }),
     },
   });
@@ -585,7 +685,7 @@ export async function sendMessage(
           : isVendorThread
             ? "Nouveau message de votre vendeur"
             : "Nouveau message de votre formateur",
-        message: `${contextLabel} — ${body.slice(0, 120)}`,
+        message: `${contextLabel} — ${(body || preview).slice(0, 120)}`,
         type: "info",
         linkTab,
       });
@@ -599,6 +699,9 @@ export async function sendMessage(
     conversationId: message.conversationId,
     senderId: userId,
     body,
+    kind: "text",
+    attachment,
+    quote: null,
     createdAt: message.createdAt.toISOString(),
     readAt: null,
     mine: true,
@@ -710,6 +813,340 @@ export async function reportMessage(
     select: { id: true },
   });
   return { success: true, reportId: report.id, duplicate: false };
+}
+
+// ============================================================
+// DEVIS / FACTURES ÉCHANGÉS DANS LE CHAT
+// ============================================================
+
+function toQuoteView(
+  quote: {
+    id: string;
+    title: string;
+    targetType: string;
+    targetId: string;
+    originalMinor: number;
+    finalMinor: number;
+    currency: string;
+    status: string;
+    paidAt: Date | null;
+  } | null
+): ChatQuoteView | null {
+  if (!quote) return null;
+  return {
+    id: quote.id,
+    title: quote.title,
+    targetType: quote.targetType === "product" ? "product" : "course",
+    targetId: quote.targetId,
+    slug: "",
+    originalMinor: quote.originalMinor,
+    finalMinor: quote.finalMinor,
+    currency: quote.currency,
+    status: quote.status,
+    paidAt: quote.paidAt ? quote.paidAt.toISOString() : null,
+  };
+}
+
+/**
+ * Le professionnel du fil (formateur ou vendeur) établit un devis sur une
+ * formation ou un produit qu'il possède, avec une réduction éventuelle.
+ * Le devis est publié comme message ; le client le règle sur la plateforme
+ * (le paiement accorde l'accès au contenu, comme un achat classique).
+ */
+export async function createChatQuote(
+  userId: string,
+  conversationId: string,
+  raw: {
+    targetType?: unknown;
+    targetId?: unknown;
+    discountPercent?: unknown;
+    finalPriceUsd?: unknown;
+  }
+): Promise<{ quote: ChatQuoteView; messageId: string }> {
+  const { conversation, isInstructor } = await loadConversationForUser(userId, conversationId);
+  await assertMessagingAllowed(userId);
+  if (!isInstructor) {
+    throw new AppError(403, "NOT_PROFESSIONAL", "Seul le formateur ou le vendeur peut établir un devis.");
+  }
+  await touchPresence(userId);
+
+  const targetType = String(raw.targetType || "course") === "product" ? "product" : "course";
+  const targetId = requireUuid(raw.targetId, "Contenu du devis invalide.");
+
+  let title = "";
+  let originalMinor = 0;
+
+  if (targetType === "course") {
+    const course = await prisma.course.findUnique({
+      where: { id: targetId },
+      select: {
+        id: true,
+        title: true,
+        slug: true,
+        price: true,
+        instructorId: true,
+        centerId: true,
+        center: { select: { ownerId: true } },
+      },
+    });
+    if (!course) throw new AppError(404, "COURSE_NOT_FOUND", "Formation introuvable.");
+    if (instructorOfCourse(course) !== userId) {
+      throw new AppError(403, "NOT_OWNER", "Cette formation ne vous appartient pas.");
+    }
+    title = course.title;
+    originalMinor = toMinorUnits(course.price, "USD");
+  } else {
+    const product = await loadProduct(targetId);
+    const vendorId = await vendorOfProduct(product);
+    if (vendorId !== userId) {
+      throw new AppError(403, "NOT_OWNER", "Ce produit ne vous appartient pas.");
+    }
+    const priceRow = await prisma.product.findUnique({
+      where: { id: product.id },
+      select: { price: true },
+    });
+    title = product.title;
+    originalMinor = toMinorUnits(priceRow?.price || 0, "USD");
+  }
+
+  if (originalMinor <= 0) {
+    throw new AppError(409, "FREE_CONTENT", "Ce contenu est gratuit : aucun devis nécessaire.");
+  }
+
+  let finalMinor = originalMinor;
+  if (raw.finalPriceUsd !== undefined && raw.finalPriceUsd !== null && raw.finalPriceUsd !== "") {
+    finalMinor = toMinorUnits(Number(raw.finalPriceUsd) || 0, "USD");
+  } else if (raw.discountPercent !== undefined && raw.discountPercent !== null && raw.discountPercent !== "") {
+    const percent = Math.floor(Number(raw.discountPercent));
+    if (!Number.isFinite(percent) || percent < 0 || percent > 90) {
+      throw new AppError(400, "INVALID_DISCOUNT", "Réduction entre 0 et 90 % uniquement.");
+    }
+    finalMinor = Math.round((originalMinor * (100 - percent)) / 100);
+  }
+  if (finalMinor < 0 || finalMinor > originalMinor) {
+    throw new AppError(400, "INVALID_PRICE", "Montant du devis invalide.");
+  }
+
+  const buyerId = conversation.learnerId;
+  const now = new Date();
+
+  const quote = await prisma.chatQuote.create({
+    data: {
+      conversationId: conversation.id,
+      sellerId: userId,
+      buyerId,
+      targetType,
+      targetId,
+      title,
+      currency: "USD",
+      originalMinor,
+      finalMinor,
+      status: "pending",
+    },
+  });
+
+  const message = await prisma.message.create({
+    data: {
+      conversationId: conversation.id,
+      senderId: userId,
+      body: `Devis — ${title}`,
+      kind: "quote",
+      quoteId: quote.id,
+    },
+    select: { id: true },
+  });
+
+  await prisma.conversation.update({
+    where: { id: conversation.id },
+    data: {
+      lastMessageAt: now,
+      lastMessagePreview: `Devis — ${title}`.slice(0, 140),
+      instructorLastReadAt: now,
+    },
+  });
+
+  try {
+    await notifyUser(buyerId, {
+      title: "Nouveau devis reçu",
+      message: `${title} — un devis vous a été envoyé dans la messagerie.`,
+      type: "info",
+      linkTab: `messages:${conversation.id}`,
+    });
+  } catch {
+    // Best-effort
+  }
+
+  return { quote: toQuoteView(quote)!, messageId: message.id };
+}
+
+// ============================================================
+// SIGNALEMENT D'UNE CONVERSATION (avec captures d'écran)
+// ============================================================
+
+export async function reportConversation(
+  userId: string,
+  conversationId: string,
+  raw: { reason?: unknown; details?: unknown; attachments?: unknown }
+) {
+  const { conversation } = await loadConversationForUser(userId, conversationId);
+  await assertMessagingAllowed(userId);
+
+  const reason = String(raw.reason || "other").trim().slice(0, 60);
+  const details = String(raw.details || "").trim().slice(0, 2000);
+  const attachments = Array.isArray(raw.attachments)
+    ? (raw.attachments as unknown[])
+        .map((value) => String(value || "").trim())
+        .filter((value) => /^https?:\/\//i.test(value) && value.length <= 1000)
+        .slice(0, 6)
+    : [];
+
+  const existing = await prisma.contentReport.findFirst({
+    where: {
+      targetType: "conversation",
+      targetId: conversation.id,
+      reporterId: userId,
+      status: "open",
+    },
+    select: { id: true },
+  });
+  if (existing) return { success: true, reportId: existing.id, duplicate: true };
+
+  const lastMessages = await prisma.message.findMany({
+    where: { conversationId: conversation.id },
+    orderBy: { createdAt: "desc" },
+    take: 6,
+    select: { senderId: true, body: true, attachmentName: true },
+  });
+  const contextTitle = conversation.course?.title || conversation.product?.title || "Conversation";
+  const excerpt =
+    `${contextTitle} — ` +
+    lastMessages
+      .reverse()
+      .map(
+        (m) =>
+          `${m.senderId === userId ? "Plaignant" : "Autre"}: ${(m.body || m.attachmentName || "[pièce jointe]").slice(0, 90)}`
+      )
+      .join(" | ");
+
+  const report = await prisma.contentReport.create({
+    data: {
+      targetType: "conversation",
+      targetId: conversation.id,
+      reporterId: userId,
+      reason,
+      details,
+      excerpt: excerpt.slice(0, 1000),
+      attachments: attachments as never,
+    },
+    select: { id: true },
+  });
+  return { success: true, reportId: report.id, duplicate: false };
+}
+
+// ============================================================
+// CONTEXTE ACHETÉ (bandeau « accès au contenu » dans le chat)
+// ============================================================
+
+export interface ChatPurchase {
+  targetType: "course" | "product";
+  targetId: string;
+  title: string;
+  slug: string;
+  paidMinor: number | null;
+  currency: string;
+  paidAt: string | null;
+}
+
+/**
+ * Le contenu de la conversation a-t-il été acheté par ce membre ?
+ * (devis payé dans le fil OU droit d'accès actif).
+ */
+export async function getConversationPurchase(
+  userId: string,
+  conversationId: string
+): Promise<ChatPurchase | null> {
+  const { conversation } = await loadConversationForUser(userId, conversationId);
+
+  const paidQuote = await prisma.chatQuote.findFirst({
+    where: { conversationId: conversation.id, status: "paid" },
+    orderBy: { paidAt: "desc" },
+  });
+
+  const targetType: "course" | "product" = conversation.courseId ? "course" : "product";
+  const targetId = conversation.course?.id || conversation.product?.id || "";
+  if (!targetId) return null;
+
+  if (paidQuote) {
+    return {
+      targetType: paidQuote.targetType === "product" ? "product" : "course",
+      targetId: paidQuote.targetId,
+      title: paidQuote.title,
+      slug: conversation.course?.slug || conversation.product?.slug || "",
+      paidMinor: paidQuote.finalMinor,
+      currency: paidQuote.currency,
+      paidAt: paidQuote.paidAt ? paidQuote.paidAt.toISOString() : null,
+    };
+  }
+
+  const entitled = await hasEntitlement(userId, targetType, targetId).catch(() => false);
+  if (!entitled) return null;
+
+  return {
+    targetType,
+    targetId,
+    title: conversation.course?.title || conversation.product?.title || "",
+    slug: conversation.course?.slug || conversation.product?.slug || "",
+    paidMinor: null,
+    currency: "USD",
+    paidAt: null,
+  };
+}
+
+// ============================================================
+// INSPECTION ADMINISTRATEUR (modération encadrée)
+// ============================================================
+
+/**
+ * Lecture d'une conversation par la MODÉRATION à partir d'un signalement.
+ * Aucune route publique n'expose ces données : l'appelant doit avoir vérifié
+ * le rôle administrateur et journalisé l'accès.
+ */
+export async function getConversationForModeration(conversationId: string) {
+  const id = requireUuid(conversationId, "Conversation invalide.");
+  const conversation = await prisma.conversation.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      courseId: true,
+      productId: true,
+      learnerId: true,
+      instructorId: true,
+      createdAt: true,
+      course: { select: { id: true, title: true, slug: true } },
+      product: { select: { id: true, title: true, slug: true } },
+      learner: { select: { id: true, name: true, email: true } },
+      instructor: { select: { id: true, name: true, email: true } },
+    },
+  });
+  if (!conversation) throw new AppError(404, "CONVERSATION_NOT_FOUND", "Conversation introuvable.");
+
+  const messages = await prisma.message.findMany({
+    where: { conversationId: id },
+    orderBy: { createdAt: "asc" },
+    take: 200,
+    select: {
+      id: true,
+      senderId: true,
+      body: true,
+      kind: true,
+      attachmentUrl: true,
+      attachmentName: true,
+      createdAt: true,
+      readAt: true,
+    },
+  });
+
+  return { conversation, messages };
 }
 
 

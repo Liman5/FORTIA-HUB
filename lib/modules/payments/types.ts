@@ -8,7 +8,8 @@ export type PaymentItemType =
   | "subscription"
   | "storage"
   | "service"
-  | "feature";
+  | "feature"
+  | "quote";
 
 export interface CreateOrderItemInput {
   type: PaymentItemType;

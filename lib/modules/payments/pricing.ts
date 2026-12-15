@@ -58,6 +58,39 @@ export async function resolveOrderItems(input: unknown): Promise<ResolvedPricing
       type === "course" || type === "product" ? 1 : MAX_QUANTITY
     );
 
+    // Devis négocié dans le chat : le montant vient du devis (validé côté
+    // serveur), jamais du navigateur. Le droit accordé porte sur le contenu
+    // réel (formation ou produit) indiqué dans le devis.
+    if (type === "quote") {
+      const id = requireUuid(raw?.id, "Devis");
+      const quote = await prisma.chatQuote.findUnique({ where: { id } });
+      if (!quote) throw new PaymentError(404, "QUOTE_NOT_FOUND", "Devis introuvable.");
+      if (quote.status !== "pending") {
+        throw new PaymentError(409, "QUOTE_STATE", "Ce devis n'est plus payable.");
+      }
+      if (quote.finalMinor <= 0) {
+        throw new PaymentError(409, "QUOTE_FREE", "Ce devis ne nécessite aucun paiement.");
+      }
+      const isProduct = quote.targetType === "product";
+      items.push({
+        type: isProduct ? "product" : "course",
+        resourceId: quote.targetId,
+        title: `${quote.title} (devis)`,
+        unitPriceMinor: quote.finalMinor,
+        quantity: 1,
+        totalMinor: quote.finalMinor,
+        currency: normalizeCurrency(quote.currency),
+        metadata: {
+          quoteId: quote.id,
+          conversationId: quote.conversationId,
+          sellerId: quote.sellerId,
+          buyerId: quote.buyerId,
+          originalMinor: quote.originalMinor,
+        },
+      });
+      continue;
+    }
+
     if (type === "course") {
       const id = requireUuid(raw?.id, "Formation");
       const course = await prisma.course.findFirst({

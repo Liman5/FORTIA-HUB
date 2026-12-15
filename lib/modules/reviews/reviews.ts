@@ -622,6 +622,9 @@ export async function listModerationReports(status: "open" | "all" = "open") {
       reason: report.reason,
       details: report.details,
       excerpt: report.excerpt,
+      attachments: Array.isArray(report.attachments)
+        ? (report.attachments as unknown[]).map((value) => String(value || "")).filter(Boolean)
+        : [],
       status: report.status,
       createdAt: report.createdAt.toISOString(),
       reporterName: report.reporter?.name || "Membre",
@@ -634,7 +637,9 @@ export async function listModerationReports(status: "open" | "all" = "open") {
             ? (review as { product?: { title?: string } }).product?.title || "Produit"
             : report.targetType === "message"
               ? "Message privé (extrait signalé)"
-              : "Contenu supprimé",
+              : report.targetType === "conversation"
+                ? "Conversation signalée (litige / arnaque)"
+                : "Contenu supprimé",
       rating: review ? (review as { rating?: number }).rating || null : null,
       reviewHidden: review ? !!(review as { hidden?: boolean }).hidden : null,
       authorName: review ? (review as { user?: { name?: string } }).user?.name || "Membre" : null,

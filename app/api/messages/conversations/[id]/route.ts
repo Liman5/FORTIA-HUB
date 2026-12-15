@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/services/authSession";
 import { unauthorizedError, withApiRoute } from "@/lib/server/errors";
 import {
   getConversationDetail,
+  getConversationPurchase,
   setConversationArchived,
 } from "@/lib/modules/messaging/messaging";
 
@@ -16,7 +17,8 @@ export const GET = withApiRoute(
 
     const { id } = await context.params;
     const detail = await getConversationDetail(user.id, id);
-    return NextResponse.json({ success: true, data: { conversation: detail } });
+    const purchase = await getConversationPurchase(user.id, id).catch(() => null);
+    return NextResponse.json({ success: true, data: { conversation: detail, purchase } });
   }
 );
 

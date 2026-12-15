@@ -16,14 +16,18 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useSearchParams, useRouter } from "next/navigation";
 import {
   ArrowLeft, Send, Loader2, MessageSquare, RefreshCw, MoreVertical,
-  Archive, ArchiveRestore, CheckCheck, ExternalLink, Link2, Flag, BookOpen, Package,
+  Archive, ArchiveRestore, CheckCheck, Check, ExternalLink, Link2, Flag, BookOpen, Package,
+  Paperclip, X, ShieldAlert, Receipt, FileText, AlertTriangle,
 } from "lucide-react";
 import {
-  archiveConversationApi, fetchConversationDetail, fetchConversations, fetchMessages,
-  markConversationReadApi, pingPresence, reportChatMessage, sendChatMessage,
-  type ChatMessageItem, type ChatPresence, type ConversationDetail,
-  type ConversationListEntry,
+  archiveConversationApi, createChatQuoteApi, fetchConversationDetail, fetchConversations,
+  fetchMessages, markConversationReadApi, pingPresence, reportChatMessage, reportConversationApi,
+  sendChatMessage,
+  type ChatAttachmentItem, type ChatMessageItem, type ChatPresence, type ChatPurchaseItem,
+  type ConversationDetail, type ConversationListEntry,
 } from "@/lib/services/messagingClient";
+import { playNotificationSound } from "@/lib/services/appNotifications";
+import { uploadFileToR2 } from "@/lib/services/clientUpload";
 
 interface LocalMessage extends ChatMessageItem {
   pending?: boolean;
@@ -83,8 +87,38 @@ export function MessagesPage() {
   const [notice, setNotice] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
 
+  // ---- Pièces jointes (images / PDF) ----
+  const [pendingFile, setPendingFile] = useState<ChatAttachmentItem | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // ---- Achat / accès au contenu (bandeau épinglé) ----
+  const [purchase, setPurchase] = useState<ChatPurchaseItem | null>(null);
+
+  // ---- Avertissement de sécurité (1re visite) ----
+  const [safetyOpen, setSafetyOpen] = useState(false);
+
+  // ---- Signalement de la conversation ----
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportReason, setReportReason] = useState("arnaque");
+  const [reportDetails, setReportDetails] = useState("");
+  const [reportShots, setReportShots] = useState<string[]>([]);
+  const [reportBusy, setReportBusy] = useState(false);
+  const reportInputRef = useRef<HTMLInputElement>(null);
+
+  // ---- Devis (formateur / vendeur) ----
+  const [quoteOpen, setQuoteOpen] = useState(false);
+  const [quoteOptions, setQuoteOptions] = useState<{
+    courses: Array<{ id: string; title: string; priceUsd: number }>;
+    products: Array<{ id: string; title: string; priceUsd: number }>;
+  } | null>(null);
+  const [quoteTarget, setQuoteTarget] = useState("");
+  const [quoteDiscount, setQuoteDiscount] = useState(0);
+  const [quoteBusy, setQuoteBusy] = useState(false);
+
   const bottomRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const lastIncomingIdRef = useRef<string>("");
 
   const loadConversations = useCallback(async () => {
     const result = await fetchConversations({ role: roleFilter, archived: archivedView });
@@ -108,6 +142,150 @@ export function MessagesPage() {
     }, 15_000);
     return () => clearInterval(timer);
   }, [loadConversations]);
+
+  // ---- Avertissement sécurité à la première visite du chat ---------------
+  useEffect(() => {
+    try {
+      if (localStorage.getItem("fortia_chat_safety_v1") !== "1") {
+        setSafetyOpen(true);
+      }
+    } catch {
+      // Stockage indisponible : on n'affiche pas la fenêtre en boucle.
+    }
+  }, []);
+
+  const dismissSafety = () => {
+    try {
+      localStorage.setItem("fortia_chat_safety_v1", "1");
+    } catch {
+      // ignore
+    }
+    setSafetyOpen(false);
+  };
+
+  // ---- Pièce jointe : sélection + upload vers R2 --------------------------
+  const onPickFile = async (file: File | null) => {
+    if (!file) return;
+    setNotice("");
+    setUploading(true);
+    const result = await uploadFileToR2(file, "site-media", activeId || "chat", true);
+    setUploading(false);
+    if (!result.success || !result.url) {
+      setNotice(result.error || "Pièce jointe non envoyée.");
+      return;
+    }
+    setPendingFile({
+      url: result.url,
+      name: result.fileName || file.name,
+      type: result.contentType || file.type,
+      size: result.size || file.size,
+    });
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  // ---- Signalement : captures d'écran ------------------------------------
+  const onPickShot = async (file: File | null) => {
+    if (!file) return;
+    setNotice("");
+    const result = await uploadFileToR2(file, "site-media", activeId || "chat", true);
+    if (!result.success || !result.url) {
+      setNotice(result.error || "Capture non envoyée.");
+      return;
+    }
+    setReportShots((current) => [...current, result.url].slice(0, 4));
+    if (reportInputRef.current) reportInputRef.current.value = "";
+  };
+
+  const submitReport = async () => {
+    if (!activeId || reportBusy) return;
+    if (!reportDetails.trim() && reportShots.length === 0) {
+      setNotice("Décrivez le problème ou ajoutez une capture d'écran.");
+      return;
+    }
+    setReportBusy(true);
+    const result = await reportConversationApi(activeId, {
+      reason: reportReason,
+      details: reportDetails.trim(),
+      attachments: reportShots,
+    });
+    setReportBusy(false);
+    if (!result.success) {
+      setNotice(result.error || "Signalement impossible.");
+      return;
+    }
+    setReportOpen(false);
+    setReportDetails("");
+    setReportShots([]);
+    setNotice(
+      `Signalement envoyé (dossier ${result.reference || ""}). Un e-mail de confirmation vous a été adressé.`
+    );
+    playNotificationSound();
+  };
+
+  // ---- Devis : ouverture + envoi ------------------------------------------
+  const openQuote = async () => {
+    setMenuOpen(false);
+    setQuoteOpen(true);
+    if (quoteOptions) return;
+    try {
+      const response = await fetch("/api/messages/quote-options", { cache: "no-store" });
+      const json = await response.json();
+      if (json?.success) {
+        setQuoteOptions(json.data);
+        const first =
+          json.data.courses?.[0]?.id || json.data.products?.[0]?.id || "";
+        setQuoteTarget((current) => current || first);
+      }
+    } catch {
+      setNotice("Impossible de charger vos contenus pour le devis.");
+    }
+  };
+
+  const submitQuote = async () => {
+    if (!activeId || quoteBusy || !quoteTarget) return;
+    const [targetType, targetId] = quoteTarget.split(":");
+    setQuoteBusy(true);
+    const result = await createChatQuoteApi(activeId, {
+      targetType: targetType === "product" ? "product" : "course",
+      targetId,
+      discountPercent: quoteDiscount,
+    });
+    setQuoteBusy(false);
+    if (!result.success) {
+      setNotice(result.error || "Devis impossible à envoyer.");
+      return;
+    }
+    setQuoteOpen(false);
+    setNotice("Devis envoyé dans la conversation.");
+  };
+
+  // ---- Paiement d'un devis (même tunnel que le panier) -------------------
+  const payQuote = async (quoteId: string) => {
+    setNotice("");
+    try {
+      const response = await fetch("/api/payments/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items: [{ type: "quote", id: quoteId }] }),
+      });
+      const json = await response.json().catch(() => null);
+      if (!response.ok || !json?.success) {
+        setNotice(json?.error || "Paiement impossible pour ce devis.");
+        return;
+      }
+      if (json.status === "paid") {
+        setNotice("Devis réglé : votre accès est actif.");
+        return;
+      }
+      if (json.requiresRedirect && json.checkoutUrl) {
+        window.location.href = String(json.checkoutUrl);
+        return;
+      }
+      window.location.href = `/payments/return?order_id=${json.orderId}&token=${encodeURIComponent(json.returnToken || "")}`;
+    } catch {
+      setNotice("Connexion impossible : le paiement n'a pas été initialisé.");
+    }
+  };
 
   // ---- Présence : « en ligne » tant que l'onglet est ouvert ---------------
   useEffect(() => {
@@ -181,12 +359,23 @@ export function MessagesPage() {
       }
       setThreadError("");
       setDetail(detailRes.conversation || null);
+      setPurchase(detailRes.purchase || null);
       setMessages((current) => {
         const pending = current.filter((m) => m.pending || m.failed);
         const server = messagesRes.messages;
         const seen = new Set(server.map((m) => m.id));
         return [...server, ...pending.filter((m) => !seen.has(m.id))];
       });
+
+      // Petit son à la réception d'un nouveau message de l'autre participant.
+      const lastIncoming = [...messagesRes.messages].reverse().find((m) => !m.mine);
+      if (lastIncoming) {
+        if (lastIncomingIdRef.current && lastIncomingIdRef.current !== lastIncoming.id) {
+          playNotificationSound();
+        }
+        lastIncomingIdRef.current = lastIncoming.id;
+      }
+
       setHasMore(messagesRes.hasMore);
       // Accusé de lecture : uniquement s'il reste des messages reçus non lus
       // (évite un POST toutes les 6 s sans nécessité).
@@ -261,9 +450,13 @@ export function MessagesPage() {
   };
 
   // ---- Envoi (optimiste + reprise, persistance serveur) ------------------
-  const deliver = async (text: string, tempId: string) => {
+  const deliver = async (
+    text: string,
+    tempId: string,
+    attachment: ChatAttachmentItem | null
+  ) => {
     if (!activeId) return;
-    const result = await sendChatMessage(activeId, text);
+    const result = await sendChatMessage(activeId, text, attachment);
     setMessages((current) =>
       current.map((message) =>
         message.id !== tempId
@@ -273,24 +466,30 @@ export function MessagesPage() {
             : { ...message, pending: false, failed: true }
       )
     );
-    if (result.success) loadConversations();
+    if (result.success) {
+      playNotificationSound(); // petit son « message envoyé »
+      loadConversations();
+    }
   };
 
   const send = async (event?: React.FormEvent) => {
     event?.preventDefault();
     const text = draft.trim();
-    if (!text || !activeId || sending) return;
+    if ((!text && !pendingFile) || !activeId || sending) return;
     setSending(true);
     const tempId = `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const attachment = pendingFile;
     setMessages((current) => [
       ...current,
       {
         id: tempId, conversationId: activeId, senderId: "me", body: text,
+        kind: "text", attachment, quote: null,
         createdAt: new Date().toISOString(), readAt: null, mine: true, pending: true,
       },
     ]);
     setDraft("");
-    await deliver(text, tempId);
+    setPendingFile(null);
+    await deliver(text, tempId, attachment);
     setSending(false);
   };
 
@@ -298,7 +497,7 @@ export function MessagesPage() {
     setMessages((current) =>
       current.map((m) => (m.id === message.id ? { ...m, pending: true, failed: false } : m))
     );
-    await deliver(message.body, message.id);
+    await deliver(message.body, message.id, message.attachment || null);
   };
 
   const report = async (message: LocalMessage) => {
@@ -642,13 +841,67 @@ export function MessagesPage() {
                       <Link2 className="w-3.5 h-3.5 text-[#D69E25]" />
                       Copier le lien de la conversation
                     </button>
-
+                    {detail?.role !== "learner" && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={openQuote}
+                        className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-[11px] font-bold text-slate-200 hover:bg-white/5 transition text-left"
+                      >
+                        <Receipt className="w-3.5 h-3.5 text-[#D69E25]" />
+                        Établir un devis / une facture
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        setReportOpen(true);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-[11px] font-bold text-red-300 hover:bg-red-500/10 transition text-left"
+                    >
+                      <ShieldAlert className="w-3.5 h-3.5" />
+                      Signaler la conversation
+                    </button>
                   </div>
                 )}
               </div>
             </header>
+            {/* Bandeau épinglé : contenu acheté (devis réglé ou achat existant) */}
+            {purchase && (
+              <div className="shrink-0 flex items-center gap-3 px-3 sm:px-5 py-2.5 bg-emerald-500/10 border-b border-emerald-500/30">
+                <span className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center shrink-0">
+                  {purchase.targetType === "product" ? (
+                    <Package className="w-4 h-4 text-emerald-400" />
+                  ) : (
+                    <BookOpen className="w-4 h-4 text-emerald-400" />
+                  )}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[11px] font-black text-emerald-300 truncate">
+                    Achat confirmé — {purchase.title}
+                  </p>
+                  <p className="text-[10px] text-emerald-200/70 font-semibold">
+                    Vous avez accès à ce contenu sur la plateforme.
+                    {purchase.paidMinor
+                      ? ` Payé ${(purchase.paidMinor / 100).toFixed(2)} ${purchase.currency}.`
+                      : ""}
+                  </p>
+                </div>
+                {purchase.slug && (
+                  <a
+                    href={`/${purchase.targetType === "product" ? "product" : "course"}/${encodeURIComponent(purchase.slug)}`}
+                    className="shrink-0 px-3 py-2 rounded-xl bg-emerald-500 text-[#021231] text-[10px] font-black hover:bg-emerald-400 transition"
+                  >
+                    Ouvrir
+                  </a>
+                )}
+              </div>
+            )}
+
             {/* Zone des messages : SEULE partie qui défile */}
-            <div className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 py-4 space-y-1.5">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 sm:px-5 py-4 space-y-1.5">
               {hasMore && (
                 <div className="text-center pb-2">
                   <button
@@ -683,6 +936,70 @@ export function MessagesPage() {
                         <span className="h-px flex-1 bg-slate-800" />
                       </div>
                     )}
+                    {/* ===== Devis / facture (carte dédiée, payable par le client) ===== */}
+                    {message.quote && (
+                      <div className="flex justify-center py-1">
+                        <div className="w-full max-w-md rounded-2xl bg-[#011D46] border border-[#D69E25]/50 overflow-hidden">
+                          <div className="flex items-center gap-2 px-4 py-2.5 bg-[#D69E25]/10 border-b border-[#D69E25]/30">
+                            <Receipt className="w-4 h-4 text-[#D69E25]" />
+                            <span className="text-[11px] font-black text-[#D69E25] uppercase tracking-wide">
+                              Devis / Facture
+                            </span>
+                            <span
+                              className={`ml-auto text-[9px] font-black px-2 py-0.5 rounded-full ${
+                                message.quote.status === "paid"
+                                  ? "bg-emerald-500/20 text-emerald-300"
+                                  : message.quote.status === "pending"
+                                    ? "bg-[#D69E25]/20 text-[#D69E25]"
+                                    : "bg-slate-600/30 text-slate-300"
+                              }`}
+                            >
+                              {message.quote.status === "paid"
+                                ? "PAYÉ"
+                                : message.quote.status === "pending"
+                                  ? "EN ATTENTE"
+                                  : message.quote.status === "ordered"
+                                    ? "EN COURS"
+                                    : "ANNULÉ"}
+                            </span>
+                          </div>
+                          <div className="px-4 py-3 space-y-1.5">
+                            <p className="text-xs font-black text-white">{message.quote.title}</p>
+                            <div className="flex items-end gap-2">
+                              {message.quote.finalMinor < message.quote.originalMinor && (
+                                <span className="text-[11px] text-slate-500 line-through font-semibold">
+                                  {(message.quote.originalMinor / 100).toFixed(2)} {message.quote.currency}
+                                </span>
+                              )}
+                              <span className="text-lg font-black text-[#D69E25]">
+                                {(message.quote.finalMinor / 100).toFixed(2)} {message.quote.currency}
+                              </span>
+                              {message.quote.finalMinor < message.quote.originalMinor && (
+                                <span className="text-[10px] font-black text-emerald-400">
+                                  −{Math.round((1 - message.quote.finalMinor / message.quote.originalMinor) * 100)} %
+                                </span>
+                              )}
+                            </div>
+                            {!message.mine && message.quote.status === "pending" && (
+                              <button
+                                type="button"
+                                onClick={() => payQuote(message.quote!.id)}
+                                className="mt-2 w-full py-2.5 rounded-xl bg-[#D69E25] text-[#021231] text-[11px] font-black hover:bg-amber-400 transition"
+                              >
+                                Payer maintenant
+                              </button>
+                            )}
+                            {message.mine && message.quote.status === "pending" && (
+                              <p className="text-[10px] text-slate-400 font-semibold">
+                                En attente de paiement du client.
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {!message.quote && (
                     <div className={`flex ${message.mine ? "justify-end" : "justify-start"} gap-2 group`}>
                       {!message.mine && (
                         <button
@@ -702,7 +1019,38 @@ export function MessagesPage() {
                             : "bg-[#011D46] border border-slate-700/70 text-slate-100 rounded-bl-md"
                         } ${message.failed ? "opacity-70 ring-1 ring-red-500/60" : ""}`}
                       >
-                        <span>{message.body}</span>
+                        {/* Pièce jointe : image affichée, PDF en lien */}
+                        {message.attachment &&
+                          (message.attachment.type.startsWith("image/") ? (
+                            <a
+                              href={message.attachment.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="block mb-1.5"
+                            >
+                              <img
+                                src={message.attachment.url}
+                                alt={message.attachment.name}
+                                className="max-h-56 w-auto rounded-xl border border-black/10 object-cover"
+                                loading="lazy"
+                              />
+                            </a>
+                          ) : (
+                            <a
+                              href={message.attachment.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className={`mb-1.5 flex items-center gap-2 rounded-xl px-2.5 py-2 text-[10px] font-bold ${
+                                message.mine
+                                  ? "bg-[#021231]/10 text-[#021231]"
+                                  : "bg-white/5 text-slate-200 border border-slate-700"
+                              }`}
+                            >
+                              <FileText className="w-4 h-4 shrink-0" />
+                              <span className="truncate">{message.attachment.name}</span>
+                            </a>
+                          ))}
+                        {message.body && <span>{message.body}</span>}
                         <span
                           className={`mt-1 flex items-center justify-end gap-1 text-[9px] font-semibold ${
                             message.mine ? "text-[#021231]/70" : "text-slate-500"
@@ -722,12 +1070,18 @@ export function MessagesPage() {
                               échec — réessayer
                             </button>
                           )}
-                          {message.mine && !message.pending && !message.failed && message.readAt && (
-                            <CheckCheck className="w-3 h-3" />
+                          {/* Accusé de lecture : double coche BLEUE si vu, simple si envoyé */}
+                          {message.mine && !message.pending && !message.failed && (
+                            message.readAt ? (
+                              <CheckCheck className="w-3.5 h-3.5 text-blue-600" />
+                            ) : (
+                              <Check className="w-3 h-3 opacity-60" />
+                            )
                           )}
                         </span>
                       </div>
                     </div>
+                    )}
                   </React.Fragment>
                 );
               })}
@@ -743,31 +1097,346 @@ export function MessagesPage() {
             {/* Composeur FIXE : ne défile jamais avec les messages */}
             <form
               onSubmit={send}
-              className="shrink-0 border-t border-slate-800 bg-[#011D46] px-3 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] flex items-end gap-2"
+              className="shrink-0 border-t border-slate-800 bg-[#011D46] px-3 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
             >
-              <textarea
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    send();
-                  }
-                }}
-                rows={1}
-                maxLength={2000}
-                placeholder="Écrivez votre message…"
-                className="flex-1 bg-[#021231] border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-[#D69E25] resize-none max-h-32"
-              />
-              <button
-                type="submit"
-                disabled={sending || !draft.trim()}
-                className="shrink-0 w-10 h-10 rounded-xl bg-[#D69E25] text-[#021231] flex items-center justify-center hover:bg-amber-400 transition disabled:opacity-50"
-                aria-label="Envoyer le message"
-              >
-                {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-              </button>
+              {/* Aperçu de la pièce jointe avant envoi */}
+              {pendingFile && (
+                <div className="mb-2 flex items-center gap-2 rounded-xl bg-[#021231] border border-slate-700 p-2">
+                  {pendingFile.type.startsWith("image/") ? (
+                    <img
+                      src={pendingFile.url}
+                      alt={pendingFile.name}
+                      className="w-12 h-12 rounded-lg object-cover border border-slate-700"
+                    />
+                  ) : (
+                    <span className="w-12 h-12 rounded-lg bg-white/5 border border-slate-700 flex items-center justify-center">
+                      <FileText className="w-5 h-5 text-[#D69E25]" />
+                    </span>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[10px] font-bold text-white truncate">{pendingFile.name}</p>
+                    <p className="text-[9px] text-slate-400 font-semibold">
+                      {(pendingFile.size / 1024).toFixed(0)} Ko — prêt à envoyer
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPendingFile(null)}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-white"
+                    aria-label="Retirer la pièce jointe"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
+              <div className="flex items-end gap-2">
+                {/* Pièce jointe : photo / capture / PDF */}
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif,application/pdf"
+                  className="hidden"
+                  onChange={(e) => onPickFile(e.target.files?.[0] || null)}
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={uploading || sending}
+                  className="shrink-0 w-10 h-10 rounded-xl border border-slate-700 text-[#D69E25] flex items-center justify-center hover:bg-[#D69E25]/10 transition disabled:opacity-50"
+                  title="Joindre une photo ou un PDF"
+                  aria-label="Joindre un fichier"
+                >
+                  {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Paperclip className="w-4 h-4" />}
+                </button>
+
+                {/* Devis / facture : réservé au formateur ou au vendeur du fil */}
+                {detail?.role !== "learner" && (
+                  <button
+                    type="button"
+                    onClick={openQuote}
+                    disabled={sending}
+                    className="shrink-0 w-10 h-10 rounded-xl border border-slate-700 text-[#D69E25] flex items-center justify-center hover:bg-[#D69E25]/10 transition disabled:opacity-50"
+                    title="Établir un devis / une facture"
+                    aria-label="Établir un devis"
+                  >
+                    <Receipt className="w-4 h-4" />
+                  </button>
+                )}
+
+                <textarea
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      send();
+                    }
+                  }}
+                  rows={1}
+                  maxLength={2000}
+                  placeholder="Écrivez votre message…"
+                  className="flex-1 bg-[#021231] border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-[#D69E25] resize-none max-h-32"
+                />
+                <button
+                  type="submit"
+                  disabled={sending || (!draft.trim() && !pendingFile)}
+                  className="shrink-0 w-10 h-10 rounded-xl bg-[#D69E25] text-[#021231] flex items-center justify-center hover:bg-amber-400 transition disabled:opacity-50"
+                  aria-label="Envoyer le message"
+                >
+                  {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                </button>
+              </div>
             </form>
+
+            {/* Fenêtre : avertissement sécurité (1re visite) */}
+            {safetyOpen && (
+              <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+                <div className="w-full max-w-sm rounded-2xl bg-[#011D46] border border-[#D69E25]/40 p-5 space-y-4">
+                  <div className="flex items-center gap-3">
+                    <span className="w-11 h-11 rounded-2xl bg-[#D69E25]/15 border border-[#D69E25]/40 flex items-center justify-center shrink-0">
+                      <ShieldAlert className="w-5 h-5 text-[#D69E25]" />
+                    </span>
+                    <h3 className="text-sm font-black text-white">Paiements en sécurité</h3>
+                  </div>
+                  <div className="space-y-2 text-[11px] leading-relaxed text-slate-300">
+                    <p>
+                      <strong className="text-[#D69E25]">Payez toujours sur FORTIA HUB.</strong> Tout
+                      paiement effectué en dehors de la plateforme (WhatsApp, réseaux sociaux, lien
+                      externe, virement direct) vous expose à une <strong>arnaque</strong> et ne peut
+                      être ni protégé ni remboursé.
+                    </p>
+                    <p>
+                      Un formateur ou un vendeur sérieux ne vous demandera jamais de payer hors de la
+                      plateforme. Les devis et factures reçus ici se règlent directement dans la
+                      conversation.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={dismissSafety}
+                    className="w-full py-2.5 rounded-xl bg-[#D69E25] text-[#021231] text-[11px] font-black hover:bg-amber-400 transition"
+                  >
+                    J&apos;ai compris
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Fenêtre : signaler la conversation */}
+            {reportOpen && (
+              <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+                <div className="w-full max-w-md rounded-2xl bg-[#011D46] border border-red-500/30 p-5 space-y-3 max-h-[90vh] overflow-y-auto">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-black text-white flex items-center gap-2">
+                      <ShieldAlert className="w-4 h-4 text-red-400" /> Signaler la conversation
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setReportOpen(false)}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-white"
+                      aria-label="Fermer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    {[
+                      ["arnaque", "Arnaque / paiement hors plateforme"],
+                      ["contenu", "Contenu inapproprié ou mensonger"],
+                      ["insultes", "Insultes / harcèlement"],
+                      ["spam", "Spam ou sollicitation abusive"],
+                      ["autre", "Autre (je décris ci-dessous)"],
+                    ].map(([value, label]) => (
+                      <label
+                        key={value}
+                        className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-[11px] font-semibold cursor-pointer transition ${
+                          reportReason === value
+                            ? "border-red-400/60 bg-red-500/10 text-white"
+                            : "border-slate-700 text-slate-300 hover:border-slate-500"
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name="report-reason"
+                          checked={reportReason === value}
+                          onChange={() => setReportReason(value)}
+                          className="accent-red-500"
+                        />
+                        {label}
+                      </label>
+                    ))}
+                  </div>
+
+                  <textarea
+                    value={reportDetails}
+                    onChange={(e) => setReportDetails(e.target.value)}
+                    rows={3}
+                    maxLength={2000}
+                    placeholder="Décrivez ce qui s'est passé…"
+                    className="w-full bg-[#021231] border border-slate-700 rounded-xl px-3 py-2.5 text-[11px] text-white placeholder-slate-500 focus:outline-none focus:border-red-400"
+                  />
+
+                  <div className="space-y-2">
+                    <p className="text-[10px] font-bold text-slate-400">
+                      Captures d&apos;écran (preuves) — {reportShots.length}/4
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {reportShots.map((url, index) => (
+                        <span key={`${url}-${index}`} className="relative">
+                          <img
+                            src={url}
+                            alt="capture"
+                            className="w-16 h-16 rounded-lg object-cover border border-slate-700"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setReportShots((c) => c.filter((_, i) => i !== index))}
+                            className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-red-500 text-white text-[10px] font-black flex items-center justify-center"
+                            aria-label="Retirer la capture"
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                      {reportShots.length < 4 && (
+                        <>
+                          <input
+                            ref={reportInputRef}
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            className="hidden"
+                            onChange={(e) => onPickShot(e.target.files?.[0] || null)}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => reportInputRef.current?.click()}
+                            className="w-16 h-16 rounded-lg border border-dashed border-slate-600 text-slate-400 hover:text-white hover:border-red-400 transition flex items-center justify-center"
+                            aria-label="Ajouter une capture"
+                          >
+                            <Paperclip className="w-4 h-4" />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={submitReport}
+                    disabled={reportBusy}
+                    className="w-full py-2.5 rounded-xl bg-red-500 text-white text-[11px] font-black hover:bg-red-400 transition disabled:opacity-60 flex items-center justify-center gap-2"
+                  >
+                    {reportBusy ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <AlertTriangle className="w-4 h-4" />
+                    )}
+                    Envoyer le signalement
+                  </button>
+                  <p className="text-[9px] text-slate-500 leading-relaxed">
+                    Votre signalement est transmis à la modération avec l&apos;extrait des derniers
+                    messages et vos captures. Un e-mail de confirmation vous sera envoyé.
+                  </p>
+                </div>
+              </div>
+            )}
+            {/* Fenêtre : établir un devis (formateur / vendeur) */}
+            {quoteOpen && (
+              <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+                <div className="w-full max-w-md rounded-2xl bg-[#011D46] border border-[#D69E25]/40 p-5 space-y-3 max-h-[90vh] overflow-y-auto">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-black text-white flex items-center gap-2">
+                      <Receipt className="w-4 h-4 text-[#D69E25]" /> Établir un devis
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setQuoteOpen(false)}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-white"
+                      aria-label="Fermer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  {!quoteOptions ? (
+                    <p className="text-[11px] text-slate-400 flex items-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin text-[#D69E25]" /> Chargement de vos
+                      contenus…
+                    </p>
+                  ) : quoteOptions.courses.length === 0 && quoteOptions.products.length === 0 ? (
+                    <p className="text-[11px] text-slate-400">
+                      Vous n&apos;avez pas encore de formation ou de produit publié à proposer.
+                    </p>
+                  ) : (
+                    <>
+                      <label className="block space-y-1.5">
+                        <span className="text-[10px] font-bold text-slate-400">Contenu concerné</span>
+                        <select
+                          value={quoteTarget}
+                          onChange={(e) => setQuoteTarget(e.target.value)}
+                          className="w-full bg-[#021231] border border-slate-700 rounded-xl px-3 py-2.5 text-[11px] text-white focus:outline-none focus:border-[#D69E25]"
+                        >
+                          {quoteOptions.courses.length > 0 && (
+                            <optgroup label="Formations">
+                              {quoteOptions.courses.map((item) => (
+                                <option key={item.id} value={`course:${item.id}`}>
+                                  {item.title} — {item.priceUsd.toFixed(2)} USD
+                                </option>
+                              ))}
+                            </optgroup>
+                          )}
+                          {quoteOptions.products.length > 0 && (
+                            <optgroup label="Produits numériques">
+                              {quoteOptions.products.map((item) => (
+                                <option key={item.id} value={`product:${item.id}`}>
+                                  {item.title} — {item.priceUsd.toFixed(2)} USD
+                                </option>
+                              ))}
+                            </optgroup>
+                          )}
+                        </select>
+                      </label>
+
+                      <label className="block space-y-1.5">
+                        <span className="text-[10px] font-bold text-slate-400">
+                          Réduction accordée : {quoteDiscount} %
+                        </span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={90}
+                          step={5}
+                          value={quoteDiscount}
+                          onChange={(e) => setQuoteDiscount(Number(e.target.value))}
+                          className="w-full accent-[#D69E25]"
+                        />
+                        <span className="text-[10px] text-slate-400 font-semibold">
+                          Le client recevra une facture payable directement dans le chat (paiement
+                          sécurisé sur FORTIA HUB). L&apos;accès au contenu est débloqué dès le
+                          paiement confirmé.
+                        </span>
+                      </label>
+
+                      <button
+                        type="button"
+                        onClick={submitQuote}
+                        disabled={quoteBusy || !quoteTarget}
+                        className="w-full py-2.5 rounded-xl bg-[#D69E25] text-[#021231] text-[11px] font-black hover:bg-amber-400 transition disabled:opacity-60 flex items-center justify-center gap-2"
+                      >
+                        {quoteBusy ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Send className="w-4 h-4" />
+                        )}
+                        Envoyer le devis
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
 
           </>
         )}

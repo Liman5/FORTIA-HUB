@@ -1739,6 +1739,7 @@ model Conversation {
   learner    User      @relation("LearnerConversations", fields: [learnerId], references: [id], onDelete: Cascade)
   instructor User      @relation("InstructorConversations", fields: [instructorId], references: [id], onDelete: Cascade)
   messages   Message[]
+  quotes     ChatQuote[]
 
   @@unique([courseId, learnerId, instructorId])
   @@unique([productId, learnerId, instructorId])
@@ -1753,6 +1754,15 @@ model Message {
   conversationId String    @map("conversation_id")
   senderId       String    @map("sender_id")
   body           String    @default("")
+  /** text | quote (devis / facture) | system */
+  kind           String    @default("text")
+  /** Pièce jointe (image ou PDF) : URL publique R2 + métadonnées. */
+  attachmentUrl  String    @default("") @map("attachment_url")
+  attachmentName String    @default("") @map("attachment_name")
+  attachmentType String    @default("") @map("attachment_type")
+  attachmentSize Int       @default(0) @map("attachment_size")
+  /** Devis rattaché (kind = quote). */
+  quoteId        String?   @map("quote_id")
   readAt         DateTime? @map("read_at")
   createdAt      DateTime  @default(now()) @map("created_at")
 
@@ -1765,6 +1775,40 @@ model Message {
 }
 
 // ============================================================
+// DEVIS / FACTURES DU CHAT (formateur ou vendeur → client)
+// ------------------------------------------------------------
+// Le professionnel choisit une formation ou un produit qu'il possède,
+// applique une réduction et envoie un devis dans la conversation.
+// Le client paie directement sur la plateforme (SasPay) ; le paiement
+// accorde l'accès au contenu (entitlement) comme un achat classique.
+// ============================================================
+model ChatQuote {
+  id            String    @id @default(uuid())
+  conversationId String   @map("conversation_id")
+  sellerId      String    @map("seller_id")
+  buyerId       String    @map("buyer_id")
+  /** course | product */
+  targetType    String    @map("target_type")
+  targetId      String    @map("target_id")
+  title         String    @default("")
+  currency      String    @default("USD")
+  originalMinor Int       @map("original_minor")
+  finalMinor    Int       @map("final_minor")
+  /** pending | ordered | paid | cancelled */
+  status        String    @default("pending")
+  orderId       String?   @map("order_id")
+  paidAt        DateTime? @map("paid_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@index([buyerId, status])
+  @@map("chat_quotes")
+}
+
+// ============================================================
 // SIGNALEMENTS (avis, messages) + MODÉRATION
 // ------------------------------------------------------------
 // L'extrait (`excerpt`) est figé au moment du signalement : la
@@ -1772,13 +1816,15 @@ model Message {
 // ============================================================
 model ContentReport {
   id             String    @id @default(uuid())
-  /** course_review | product_review | message */
+  /** course_review | product_review | message | conversation */
   targetType     String    @map("target_type")
   targetId       String    @map("target_id")
   reporterId     String    @map("reporter_id")
   reason         String    @default("")
   details        String    @default("")
   excerpt        String    @default("")
+  /** Captures d'écran / preuves jointes (URL publiques R2). */
+  attachments    Json      @default("[]")
   /** open | resolved | dismissed */
   status         String    @default("open")
   resolvedBy     String?   @map("resolved_by")

@@ -85,6 +85,23 @@ export async function createOrder(input: CreateOrderInput): Promise<CreateOrderR
     }
   }
 
+  // Devis du chat : chaque devis doit appartenir à l'acheteur et être payable.
+  const quoteIds = pricing.items
+    .map((item) => String((item.metadata as { quoteId?: string })?.quoteId || ""))
+    .filter(Boolean);
+  for (const quoteId of quoteIds) {
+    const quote = await prisma.chatQuote.findUnique({
+      where: { id: quoteId },
+      select: { buyerId: true, status: true },
+    });
+    if (!quote || quote.buyerId !== buyer.userId) {
+      throw new PaymentError(403, "QUOTE_FORBIDDEN", "Ce devis ne vous appartient pas.");
+    }
+    if (quote.status !== "pending") {
+      throw new PaymentError(409, "QUOTE_STATE", "Ce devis n'est plus payable.");
+    }
+  }
+
   const scope = saleScopeFor(pricing.items);
   const commissionRule = await resolveCommissionRule(scope);
   const amountUsd = fromMinorUnits(pricing.subtotalMinor, pricing.currency);
@@ -149,6 +166,13 @@ export async function createOrder(input: CreateOrderInput): Promise<CreateOrderR
     },
     select: { id: true, orderNumber: true, status: true },
   });
+
+  if (quoteIds.length > 0) {
+    await prisma.chatQuote.updateMany({
+      where: { id: { in: quoteIds }, status: "pending" },
+      data: { status: "ordered", orderId: order.id },
+    });
+  }
 
   if (pricing.subtotalMinor === 0) {
     await settleFreeOrder(order.id, buyer.userId, pricing.currency);
@@ -270,6 +294,18 @@ export async function markOrderPaid(
     // un paiement « Paye » ne peut plus exister sans ses entitlements.
     if (transitioned) {
       await grantOrderEntitlements(order.id, order.buyerUserId!, options.paymentId, order.items, tx);
+
+      // Devis du chat réglé : il devient « payé » (le bandeau d'accès au
+      // contenu s'affiche alors dans la conversation).
+      const paidQuoteIds = order.items
+        .map((item) => String((item.metadata as { quoteId?: string })?.quoteId || ""))
+        .filter(Boolean);
+      if (paidQuoteIds.length > 0) {
+        await tx.chatQuote.updateMany({
+          where: { id: { in: paidQuoteIds } },
+          data: { status: "paid", paidAt: new Date() },
+        });
+      }
     }
   });
 

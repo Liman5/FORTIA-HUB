@@ -67,6 +67,7 @@ const BUCKET_MIME_TYPES: Record<string, string[]> = {
     "image/png",
     "image/webp",
     "image/gif",
+    "application/pdf",
     "audio/mpeg",
     "audio/wav",
     "video/mp4",

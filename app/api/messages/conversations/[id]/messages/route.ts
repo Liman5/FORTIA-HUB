@@ -34,7 +34,7 @@ export const POST = withApiRoute(
 
     const { id } = await context.params;
     const payload = await req.json().catch(() => null);
-    const message = await sendMessage(user.id, id, payload?.body);
+    const message = await sendMessage(user.id, id, payload?.body, payload?.attachment);
     return NextResponse.json({ success: true, data: { message } });
   }
 );
