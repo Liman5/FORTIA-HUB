@@ -55,11 +55,43 @@ export interface ConversationDetail {
   lastReadAt: string | null;
 }
 
+export interface ChatAttachmentItem {
+  url: string;
+  name: string;
+  type: string;
+  size: number;
+}
+
+export interface ChatQuoteItem {
+  id: string;
+  title: string;
+  targetType: "course" | "product";
+  targetId: string;
+  originalMinor: number;
+  finalMinor: number;
+  currency: string;
+  status: string;
+  paidAt: string | null;
+}
+
+export interface ChatPurchaseItem {
+  targetType: "course" | "product";
+  targetId: string;
+  title: string;
+  slug: string;
+  paidMinor: number | null;
+  currency: string;
+  paidAt: string | null;
+}
+
 export interface ChatMessageItem {
   id: string;
   conversationId: string;
   senderId: string;
   body: string;
+  kind?: string;
+  attachment?: ChatAttachmentItem | null;
+  quote?: ChatQuoteItem | null;
   createdAt: string;
   readAt: string | null;
   mine: boolean;
@@ -141,7 +173,12 @@ export async function pingPresence(): Promise<void> {
 
 export async function fetchConversationDetail(
   conversationId: string
-): Promise<{ success: boolean; conversation?: ConversationDetail; error?: string }> {
+): Promise<{
+  success: boolean;
+  conversation?: ConversationDetail;
+  purchase?: ChatPurchaseItem | null;
+  error?: string;
+}> {
   try {
     const response = await fetch(
       `/api/messages/conversations/${encodeURIComponent(conversationId)}`,
@@ -151,7 +188,11 @@ export async function fetchConversationDetail(
     if (!response.ok || !json?.success) {
       return { success: false, error: errorOf(json, "Conversation indisponible.") };
     }
-    return { success: true, conversation: json.data.conversation };
+    return {
+      success: true,
+      conversation: json.data.conversation,
+      purchase: json.data.purchase || null,
+    };
   } catch {
     return { success: false, error: "Connexion impossible." };
   }
@@ -185,7 +226,8 @@ export async function fetchMessages(
 
 export async function sendChatMessage(
   conversationId: string,
-  body: string
+  body: string,
+  attachment?: ChatAttachmentItem | null
 ): Promise<{ success: boolean; message?: ChatMessageItem; error?: string }> {
   try {
     const response = await fetch(
@@ -193,7 +235,7 @@ export async function sendChatMessage(
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ body }),
+        body: JSON.stringify({ body, attachment: attachment || undefined }),
       }
     );
     const json = await readJson(response);
@@ -203,6 +245,59 @@ export async function sendChatMessage(
     return { success: true, message: json.data.message };
   } catch {
     return { success: false, error: "Connexion impossible : le message n'a pas été envoyé." };
+  }
+}
+
+/** Établit un devis (formateur / vendeur du fil) sur un contenu qu'il possède. */
+export async function createChatQuoteApi(
+  conversationId: string,
+  payload: {
+    targetType: "course" | "product";
+    targetId: string;
+    discountPercent?: number;
+    finalPriceUsd?: number;
+  }
+): Promise<{ success: boolean; quote?: ChatQuoteItem; error?: string }> {
+  try {
+    const response = await fetch(
+      `/api/messages/conversations/${encodeURIComponent(conversationId)}/quote`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      }
+    );
+    const json = await readJson(response);
+    if (!response.ok || !json?.success) {
+      return { success: false, error: errorOf(json, "Devis impossible à établir.") };
+    }
+    return { success: true, quote: json?.data?.quote };
+  } catch {
+    return { success: false, error: "Connexion impossible." };
+  }
+}
+
+/** Signale la conversation (avec captures d'écran) pour la modération. */
+export async function reportConversationApi(
+  conversationId: string,
+  payload: { reason: string; details: string; attachments?: string[] }
+): Promise<{ success: boolean; reference?: string; error?: string }> {
+  try {
+    const response = await fetch(
+      `/api/messages/conversations/${encodeURIComponent(conversationId)}/report`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      }
+    );
+    const json = await readJson(response);
+    if (!response.ok || !json?.success) {
+      return { success: false, error: errorOf(json, "Signalement impossible.") };
+    }
+    return { success: true, reference: String(json.reference || "") };
+  } catch {
+    return { success: false, error: "Connexion impossible." };
   }
 }
 

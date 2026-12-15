@@ -70,7 +70,7 @@ export const BUCKET_KINDS: Record<string, UploadKind[]> = {
   "store-images": ["image"],
   "product-images": ["image"],
   "blog-images": ["image"],
-  "site-media": ["image"],
+  "site-media": ["image", "document"],
   "kyc-documents": ["image", "document"],
   "product-files": ["document", "archive", "video"],
   "course-media": ["video", "document", "archive"],

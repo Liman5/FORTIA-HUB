@@ -10,6 +10,7 @@ export const paymentItemTypeSchema = z.enum([
   "storage",
   "service",
   "feature",
+  "quote",
 ]);
 
 export const checkoutItemSchema = z
@@ -21,7 +22,7 @@ export const checkoutItemSchema = z
     quantity: z.number().int().min(1).max(20).optional(),
   })
   .superRefine((item, ctx) => {
-    if (["course", "product", "service"].includes(item.type) && !item.id) {
+    if (["course", "product", "service", "quote"].includes(item.type) && !item.id) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["id"],

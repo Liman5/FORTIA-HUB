@@ -125,6 +125,7 @@ const ALLOWED_MIME: Record<string, { types: Set<string>; maxSize: number }> = {
       "image/webp",
       "image/avif",
       "image/gif",
+      "application/pdf",
       "audio/mpeg",
       "audio/wav",
     ]),

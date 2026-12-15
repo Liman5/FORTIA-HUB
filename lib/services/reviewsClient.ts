@@ -226,6 +226,8 @@ export interface ModerationReport {
   reason: string;
   details: string;
   excerpt: string;
+  /** Captures d'écran jointes au signalement (URL publiques). */
+  attachments?: string[];
   status: string;
   createdAt: string;
   reporterName: string;
