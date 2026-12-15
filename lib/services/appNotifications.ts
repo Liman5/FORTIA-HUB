@@ -82,6 +82,48 @@ export function playNotificationSound() {
 }
 
 /**
+ * Petit « pop » discret de messagerie (façon WhatsApp) généré en WebAudio :
+ * aucun fichier audio, un seul souffle sinusoïdal très court et doux.
+ * Utilisé à l'envoi et à la réception d'un message du chat.
+ */
+export function playChatPopSound() {
+  if (typeof window === "undefined") return;
+  const settings = getNotifSettings();
+  if (!settings.sound) return;
+
+  try {
+    const Ctx =
+      (window as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext })
+        .AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx();
+    const now = ctx.currentTime;
+
+    // Une note courte qui descend légèrement : « pop » doux et feutré.
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(720, now);
+    osc.frequency.exponentialRampToValueAtTime(420, now + 0.09);
+
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.12, now + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.18);
+
+    // Libère le contexte après le son (pas de fuite mémoire).
+    window.setTimeout(() => ctx.close().catch(() => {}), 400);
+  } catch {
+    // Audio indisponible (politique navigateur) → silencieux.
+  }
+}
+
+/**
  * Affiche une notification système (comme une vraie app).
  * Utilise le Service Worker si disponible (requis pour PWA installée),
  * sinon l'API Notification classique. Joue la sonnerie personnalisée.

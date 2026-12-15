@@ -51,6 +51,8 @@ export interface ConversationDetail {
     presence?: ChatPresence;
   };
   context?: ConversationContext;
+  /** Tous les sujets rattachés au fil (formations / produits). */
+  contexts?: Array<{ kind: "course" | "product"; id: string; title: string; slug: string }>;
   course: { id: string; title: string; slug: string; image: string };
   lastReadAt: string | null;
 }
@@ -176,6 +178,7 @@ export async function fetchConversationDetail(
 ): Promise<{
   success: boolean;
   conversation?: ConversationDetail;
+  purchases?: ChatPurchaseItem[];
   purchase?: ChatPurchaseItem | null;
   error?: string;
 }> {
@@ -191,6 +194,7 @@ export async function fetchConversationDetail(
     return {
       success: true,
       conversation: json.data.conversation,
+      purchases: Array.isArray(json.data.purchases) ? json.data.purchases : [],
       purchase: json.data.purchase || null,
     };
   } catch {
