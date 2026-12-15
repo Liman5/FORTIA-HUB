@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useAuth, useMarketplace } from "@/lib/store/domains/contexts";
 import { useActiveSection } from "@/lib/store/useActiveSection";
 import { VendorDashboard } from "@/components/VendorDashboard";
+import { ReviewsManagerPanel } from "@/components/reviews/ReviewsManagerPanel";
 import { Lock } from "lucide-react";
 
 function getStoreSlug(store: { slug?: string; name?: string }): string {
@@ -15,6 +16,7 @@ function getStoreSlug(store: { slug?: string; name?: string }): string {
 export function VendorPage() {
   const { isUserLoggedIn, userProfile } = useAuth();
   const { stores, marketplaceProducts, marketplaceOrders, payoutRequests, addProduct, updateProduct, deleteProduct, updateStore, requestPayout, openStore } = useMarketplace();
+  const [spaceTab, setSpaceTab] = React.useState<"dashboard" | "reviews">("dashboard");
 
   const { setActiveTab } = useActiveSection();
   const router = useRouter();
@@ -117,25 +119,57 @@ export function VendorPage() {
   }
 
   return (
-    <VendorDashboard
-      store={myStore}
-      products={marketplaceProducts.filter(
-        (p) => p.storeId === myStore.id || p.storeName === myStore.name
+    <div>
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+        <div className="flex flex-wrap gap-2">
+          {(
+            [
+              ["dashboard", "Ma boutique"],
+              ["reviews", "Avis de mes produits"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setSpaceTab(key)}
+              className={`px-4 py-2.5 rounded-xl border text-[11px] font-black transition ${
+                spaceTab === key
+                  ? "bg-[#D69E25]/15 border-[#D69E25] text-[#D69E25]"
+                  : "bg-[#011D46] border-slate-700 text-slate-300 hover:border-[#D69E25]/50"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {spaceTab === "dashboard" ? (
+        <VendorDashboard
+          store={myStore}
+          products={marketplaceProducts.filter(
+            (p) => p.storeId === myStore.id || p.storeName === myStore.name
+          )}
+          orders={marketplaceOrders.filter(
+            (o) => o.storeId === myStore.id || o.storeName === myStore.name
+          )}
+          payoutRequests={payoutRequests.filter(
+            (p) => p.storeId === myStore.id || p.storeName === myStore.name
+          )}
+          onAddProduct={addProduct}
+          onUpdateProduct={updateProduct}
+          onDeleteProduct={deleteProduct}
+          onUpdateStore={updateStore}
+          onRequestPayout={requestPayout}
+          onViewPublicStore={() => {
+            router.push(`/vendorstore/${encodeURIComponent(getStoreSlug(myStore))}`);
+          }}
+        />
+      ) : (
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5">
+          <ReviewsManagerPanel type="product" />
+        </div>
       )}
-      orders={marketplaceOrders.filter(
-        (o) => o.storeId === myStore.id || o.storeName === myStore.name
-      )}
-      payoutRequests={payoutRequests.filter(
-        (p) => p.storeId === myStore.id || p.storeName === myStore.name
-      )}
-      onAddProduct={addProduct}
-      onUpdateProduct={updateProduct}
-      onDeleteProduct={deleteProduct}
-      onUpdateStore={updateStore}
-      onRequestPayout={requestPayout}
-      onViewPublicStore={() => {
-        router.push(`/vendorstore/${encodeURIComponent(getStoreSlug(myStore))}`);
-      }}
-    />
+    </div>
   );
 }

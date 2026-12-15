@@ -23,6 +23,10 @@ export function notifTargetUrl(linkTab?: string): string {
     case "notifications":
       return "/member";
     default:
+      // Lien profond vers une conversation pédagogique : "messages:<id>".
+      if (linkTab && linkTab.startsWith("messages:")) {
+        return `/messages?c=${encodeURIComponent(linkTab.slice("messages:".length))}`;
+      }
       return "/";
   }
 }

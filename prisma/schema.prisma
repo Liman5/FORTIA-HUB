@@ -249,6 +249,10 @@ model User {
   entitlements          Entitlement[]
   lessonProgress        CourseLessonProgress[]
   quizAttempts          CourseQuizAttempt[]
+  learnerConversations  Conversation[]  @relation("LearnerConversations")
+  instructorConversations Conversation[] @relation("InstructorConversations")
+  sentMessages          Message[]
+  contentReports        ContentReport[]
 
 
   @@index([accountType])
@@ -445,6 +449,7 @@ model Course {
   lessonProgress   CourseLessonProgress[]
   quizAttempts     CourseQuizAttempt[]
   instructorCommissions InstructorCommission[]
+  conversations    Conversation[]
 
   @@index([categoryId])
   @@index([instructorId])
@@ -644,7 +649,14 @@ model CourseReview {
   userId    String   @map("user_id")
   rating    Int      @default(5)
   comment   String   @default("")
+  /** Réponse publique du formateur (ou de l'école propriétaire). */
+  reply     String   @default("")
+  repliedAt DateTime? @map("replied_at")
+  repliedBy String?  @map("replied_by")
+  /** Masqué par la modération (jamais par le formateur). */
+  hidden    Boolean  @default(false)
   createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   course    Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -652,6 +664,7 @@ model CourseReview {
   @@unique([courseId, userId])
   @@index([courseId])
   @@index([userId])
+  @@index([courseId, hidden])
   @@map("course_reviews")
 }
 
@@ -803,13 +816,21 @@ model ProductReview {
   userId    String?  @map("user_id")
   rating    Int      @default(5)
   comment   String   @default("")
+  /** Réponse publique du vendeur. */
+  reply     String   @default("")
+  repliedAt DateTime? @map("replied_at")
+  repliedBy String?  @map("replied_by")
+  /** Masqué par la modération (jamais par le vendeur). */
+  hidden    Boolean  @default(false)
   createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
   user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([productId])
   @@index([userId])
+  @@index([productId, hidden])
   @@map("product_reviews")
 }
 
@@ -1684,4 +1705,82 @@ model DataArchive {
   @@index([tableName])
   @@index([archivedAt])
   @@map("data_archive")
+}
+
+// ============================================================
+// MESSAGERIE PÉDAGOGIQUE PRIVÉE
+// ------------------------------------------------------------
+// Une conversation = un apprenant + un formateur + une formation.
+// Aucune conversation de groupe : deux apprenants d'une même formation
+// ont deux conversations totalement indépendantes.
+// ============================================================
+model Conversation {
+  id                   String    @id @default(uuid())
+  courseId             String    @map("course_id")
+  learnerId            String    @map("learner_id")
+  instructorId         String    @map("instructor_id")
+  lastMessageAt        DateTime? @map("last_message_at")
+  lastMessagePreview   String    @default("") @map("last_message_preview")
+  learnerLastReadAt    DateTime? @map("learner_last_read_at")
+  instructorLastReadAt DateTime? @map("instructor_last_read_at")
+  archivedByLearner    Boolean   @default(false) @map("archived_by_learner")
+  archivedByInstructor Boolean   @default(false) @map("archived_by_instructor")
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
+
+  course     Course    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  learner    User      @relation("LearnerConversations", fields: [learnerId], references: [id], onDelete: Cascade)
+  instructor User      @relation("InstructorConversations", fields: [instructorId], references: [id], onDelete: Cascade)
+  messages   Message[]
+
+  @@unique([courseId, learnerId, instructorId])
+  @@index([learnerId, lastMessageAt])
+  @@index([instructorId, lastMessageAt])
+  @@map("conversations")
+}
+
+model Message {
+  id             String    @id @default(uuid())
+  conversationId String    @map("conversation_id")
+  senderId       String    @map("sender_id")
+  body           String    @default("")
+  readAt         DateTime? @map("read_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@index([senderId])
+  @@map("messages")
+}
+
+// ============================================================
+// SIGNALEMENTS (avis, messages) + MODÉRATION
+// ------------------------------------------------------------
+// L'extrait (`excerpt`) est figé au moment du signalement : la
+// modération n'a jamais besoin d'ouvrir toute la messagerie privée.
+// ============================================================
+model ContentReport {
+  id             String    @id @default(uuid())
+  /** course_review | product_review | message */
+  targetType     String    @map("target_type")
+  targetId       String    @map("target_id")
+  reporterId     String    @map("reporter_id")
+  reason         String    @default("")
+  details        String    @default("")
+  excerpt        String    @default("")
+  /** open | resolved | dismissed */
+  status         String    @default("open")
+  resolvedBy     String?   @map("resolved_by")
+  resolvedAt     DateTime? @map("resolved_at")
+  resolutionNote String    @default("") @map("resolution_note")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  reporter User @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([targetType, targetId])
+  @@index([reporterId])
+  @@map("content_reports")
 }

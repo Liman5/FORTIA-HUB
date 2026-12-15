@@ -13,6 +13,7 @@ import { AdminAdminsPanel } from "./AdminAdminsPanel";
 import { AdminBlogPanel } from "./AdminBlogPanel";
 import { AdminModerationPanel } from "./AdminModerationPanel";
 import { AdminDemoDataPanel } from "./demo/AdminDemoDataPanel";
+import { AdminReviewsPanel } from "./AdminReviewsPanel";
 import { apiWritePlatform } from "@/lib/services/platformWrite";
 import type { DigitalProduct } from "@/lib/types";
 import { normalizeAdminRole } from "@/lib/shared/adminRoles";
@@ -285,6 +286,7 @@ export function AdminModernPage() {
 
   // Mapping AdminModuleKey -> ancien activeTab AdminDashboard
   const moduleToLegacyTab: Record<AdminModuleKey, "stats" | "users" | "site_content" | "courses" | "products" | "services" | "quotes" | "kyc" | "fees" | "marketplace" | "support" | "instructors"> = {
+    reviews: "support",
     stats: "stats",
     users: "users",
     formations: "courses",
@@ -313,6 +315,10 @@ export function AdminModernPage() {
 
   const MODULE_TITLES: Record<AdminModuleKey, { title: string; subtitle: string }> = {
     stats: { title: "Statistiques Globales", subtitle: "Vue d'ensemble de toute la plateforme FORTIA HUB" },
+    reviews: {
+      title: "Avis & Signalements",
+      subtitle: "Modération des avis vérifiés et des contenus signalés (extraits uniquement)",
+    },
     users: {
       title: "Utilisateurs de la plateforme",
       subtitle: "Membres, formateurs, vendeurs, freelances, entreprises et administrateurs",
@@ -479,6 +485,8 @@ export function AdminModernPage() {
                 }
               }}
             />
+          ) : activeModule === "reviews" ? (
+            <AdminReviewsPanel />
           ) : activeModule === "boutiques" ? (
             /* ===== MODULE INDÉPENDANT : VÉRIFICATION BOUTIQUE =====
                Candidatures vendeurs isolées de Marketplace, avec toutes les

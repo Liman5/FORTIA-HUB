@@ -21,6 +21,7 @@ import {
   FileText,
   ShieldAlert,
   Database,
+  Star,
 } from "lucide-react";
 
 export type AdminModuleKey =
@@ -41,6 +42,7 @@ export type AdminModuleKey =
   | "blog"
   | "moderation"
   | "admins"
+  | "reviews"
   | "demo";
 
 interface AdminSidebarProps {
@@ -183,8 +185,16 @@ const MODULES: {
     activeBg: "bg-red-500 text-white",
   },
   {
-    // Comptes administrateurs : visible UNIQUEMENT pour un superadministrateur
+    // Avis & signalements : modération des avis vérifiés (extraits figés).
     // (c'est lui qui crée les admins et définit leur mot de passe unique).
+    key: "reviews",
+    label: "Avis & Signalements",
+    icon: Star,
+    color: "text-amber-400",
+    activeBg: "bg-amber-500 text-white",
+  },
+  {
+    // Comptes administrateurs : superadministrateur uniquement.
     key: "admins",
     label: "Administrateurs",
     icon: ShieldCheck,

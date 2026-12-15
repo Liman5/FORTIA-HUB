@@ -12,11 +12,14 @@ import { useAppStore } from "@/lib/store/AppStore";
 import { clearCache } from "@/lib/services/api/http";
 import { useAuth, useCatalog } from "@/lib/store/domains/contexts";
 import { InstructorDashboard } from "@/components/InstructorDashboard";
+import { InstructorMessagesPanel } from "@/components/messaging/InstructorMessagesPanel";
+import { ReviewsManagerPanel } from "@/components/reviews/ReviewsManagerPanel";
 import type { TrainingCenter } from "@/lib/types";
 
 export function InstructorPage() {
   const router = useRouter();
   const { isUserLoggedIn, userProfile, sessionChecking } = useAuth();
+  const [spaceTab, setSpaceTab] = React.useState<"dashboard" | "messages" | "reviews">("dashboard");
   const { courses, trainingCenters, instructorCommissions, instructorStoragePurchases, instructorCenter, createTrainingCenter, addInstructorCourse, updateInstructorCourse, suspendInstructorCourse, deleteInstructorCourse, loadAllCourses } = useCatalog();
   const { platformLoaded, refreshPlatformData } = useAppStore();
 
@@ -139,6 +142,32 @@ export function InstructorPage() {
   };
 
   return (
+    <div>
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+        <div className="flex flex-wrap gap-2">
+          {(
+            [
+              ["dashboard", "Espace formateur"],
+              ["messages", "Messages des apprenants"],
+              ["reviews", "Avis de mes formations"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setSpaceTab(key)}
+              className={`px-4 py-2.5 rounded-xl border text-[11px] font-black transition ${
+                spaceTab === key
+                  ? "bg-[#D69E25]/15 border-[#D69E25] text-[#D69E25]"
+                  : "bg-[#011D46] border-slate-700 text-slate-300 hover:border-[#D69E25]/50"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {spaceTab === "dashboard" ? (
     <InstructorDashboard
       center={myCenter}
       userId={userProfile?.id}
@@ -157,5 +186,15 @@ export function InstructorPage() {
       onPayCenterFee={handlePayCenterFee}
       onOpenAuthModal={() => router.push("/login")}
     />
+      ) : (
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5">
+          {spaceTab === "messages" ? (
+            <InstructorMessagesPanel />
+          ) : (
+            <ReviewsManagerPanel type="course" />
+          )}
+        </div>
+      )}
+    </div>
   );
 }

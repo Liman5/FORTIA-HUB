@@ -1,6 +1,7 @@
 "use client";
 
 import React from 'react';
+import { useRouter } from 'next/navigation';
 import { AppNotification } from '../types';
 import {
   Bell,
@@ -31,7 +32,20 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
   onNavigateTab,
   onClose,
 }) => {
+  const router = useRouter();
   const unreadCount = notifications.filter(n => !n.read).length;
+
+  /** Ouvre la cible d'une notification (conversation précise si lien profond). */
+  const openNotification = (notification: AppNotification) => {
+    if (!notification.read) onMarkAsRead(notification.id);
+    const link = notification.linkTab || "";
+    if (link.startsWith("messages:")) {
+      router.push(`/messages?c=${encodeURIComponent(link.slice("messages:".length))}`);
+      onClose?.();
+      return;
+    }
+    onNavigateTab?.(link);
+  };
 
   const getIcon = (type: AppNotification['type']) => {
     switch (type) {
@@ -132,12 +146,9 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                   </p>
                   <div className="flex items-center gap-3 mt-2">
                     <span className="text-[10px] text-slate-500 font-medium">{notification.date}</span>
-                    {notification.linkTab && onNavigateTab && (
+                    {notification.linkTab && (onNavigateTab || notification.linkTab.startsWith("messages:")) && (
                       <button
-                        onClick={() => {
-                          if (!notification.read) onMarkAsRead(notification.id);
-                          onNavigateTab(notification.linkTab!);
-                        }}
+                        onClick={() => openNotification(notification)}
                         className="text-[10px] text-[#D69E25] hover:text-amber-300 font-bold"
                       >
                         Voir

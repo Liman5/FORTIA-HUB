@@ -4,6 +4,7 @@ import { cache } from "react";
 import type { NextRequest } from "next/server";
 import { AppShell } from "@/components/layout/AppShell";
 import { ProductDetail } from "@/components/pages/ProductDetail";
+import { ReviewsSection } from "@/components/reviews/ReviewsSection";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/services/authSession";
 import { requireAdmin } from "@/lib/server/requireAdmin";
@@ -149,6 +150,9 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
   return (
     <AppShell>
       <ProductDetail product={serialized} />
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pb-12">
+        <ReviewsSection type="product" targetId={serialized.id} />
+      </div>
     </AppShell>
   );
 }

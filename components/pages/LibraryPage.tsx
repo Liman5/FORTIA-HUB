@@ -29,11 +29,13 @@ import {
   Lock,
   FileCheck2,
   Receipt,
+  Star,
 } from "lucide-react";
 import { useAppStore } from "@/lib/store/AppStore";
 import { useAuth, useCatalog, useMarketplace, useUi } from "@/lib/store/domains/contexts";
 import { generatePDFCertificate } from "@/utils/pdfGenerator";
 import { fetchReceipts, downloadOrderReceipt, type ReceiptSummary } from "@/lib/services/receiptsClient";
+import { ContactInstructorButton } from "@/components/messaging/ContactInstructorButton";
 import type { Certificate } from "@/lib/types";
 
 type LibraryTab = "courses" | "products" | "certificates" | "receipts";
@@ -332,6 +334,16 @@ export function LibraryPage() {
                           <PlayCircle className="w-3.5 h-3.5" />
                           {progress > 0 ? "Reprendre" : "Commencer"}
                         </button>
+
+                        <div className="flex items-center gap-2">
+                          <ContactInstructorButton courseId={course.id} compact label="Formateur" />
+                          <Link
+                            href={`/reviews/course/${course.id}`}
+                            className="flex-1 text-center py-2 rounded-xl border border-slate-700 text-[10px] font-bold text-slate-300 hover:border-[#D69E25]/50 transition inline-flex items-center justify-center gap-1"
+                          >
+                            <Star className="w-3 h-3" /> Mon avis
+                          </Link>
+                        </div>
                       </div>
                     </article>
                   );
@@ -439,6 +451,12 @@ export function LibraryPage() {
                           <Receipt className="w-3 h-3" />
                           Reçu d'achat (PDF)
                         </button>
+                        <Link
+                          href={`/reviews/product/${product.id}`}
+                          className="w-full py-2 rounded-xl border border-slate-700 text-slate-300 font-bold text-[10px] hover:border-[#D69E25]/50 transition inline-flex items-center justify-center gap-1.5"
+                        >
+                          <Star className="w-3 h-3" /> Mon avis
+                        </Link>
                       </div>
                     </div>
                   </article>

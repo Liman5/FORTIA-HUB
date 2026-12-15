@@ -4,6 +4,8 @@ import { cache } from "react";
 import type { NextRequest } from "next/server";
 import { AppShell } from "@/components/layout/AppShell";
 import { CourseDetail } from "@/components/pages/CourseDetail";
+import { ReviewsSection } from "@/components/reviews/ReviewsSection";
+import { ContactInstructorButton } from "@/components/messaging/ContactInstructorButton";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/services/authSession";
 
@@ -134,6 +136,20 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
   return (
     <AppShell>
       <CourseDetail course={serialized} hasAccess={hasAccess} isLoggedIn={!!viewer} />
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pb-12 space-y-4">
+        {hasAccess && viewer?.id && course.instructorId && course.instructorId !== viewer.id && (
+          <div className="rounded-2xl bg-[#011D46] border border-slate-700/60 p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-xs font-black text-white">Une question sur cette formation ?</p>
+              <p className="text-[11px] text-slate-400 font-medium">
+                Messagerie privée avec {serialized.instructorName || "votre formateur"} — échanges liés à cette formation.
+              </p>
+            </div>
+            <ContactInstructorButton courseId={serialized.id} />
+          </div>
+        )}
+        <ReviewsSection type="course" targetId={serialized.id} />
+      </div>
     </AppShell>
   );
 }
