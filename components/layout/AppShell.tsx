@@ -21,7 +21,13 @@ import { AnimatePresence } from "motion/react";
 import { Search, X } from "lucide-react";
 import { registerServiceWorker } from "@/app/registerServiceWorker";
 import { initPwaStore } from "@/lib/pwa/pwaStore";
-import { showSystemNotification } from "@/lib/services/appNotifications";
+import {
+  showSystemNotification,
+  getNotifSettings,
+  getNotificationPermission,
+  subscribeToPush,
+} from "@/lib/services/appNotifications";
+import { pingPresence } from "@/lib/services/messagingClient";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -98,13 +104,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     const list =
       (myKycSubmissions && myKycSubmissions.length > 0 ? myKycSubmissions : kycSubmissions) || [];
     const email = (userProfile?.email || "").toLowerCase();
-    return (
-      list.find(
-        (k) =>
-          (k.applicantId && userProfile?.id && k.applicantId === userProfile.id) ||
-          (!!email && !!k.email && k.email.toLowerCase() === email)
-      ) || null
+    const mine = list.filter(
+      (k) =>
+        (k.applicantId && userProfile?.id && k.applicantId === userProfile.id) ||
+        (!!email && !!k.email && k.email.toLowerCase() === email)
     );
+    if (mine.length === 0) return null;
+    // Un dossier déjà APPROUVÉ prime sur une nouvelle demande en attente :
+    // le membre vérifié ne doit jamais réapparaître comme « en attente ».
+    const isApproved = (status: unknown) =>
+      String(status || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .startsWith("approuv");
+    return mine.find((k) => isApproved(k.status)) || mine[0];
   })();
 
   const router = useRouter();
@@ -210,6 +224,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     initPwaStore();
     registerServiceWorker();
   }, []);
+
+  // ===== Présence (« en ligne ») + abonnement Web Push automatique =====
+  // • Toutes les 45 s : signale l'activité pour la messagerie (en ligne / vu à …).
+  // • Si l'utilisateur a déjà autorisé les notifications, on enregistre
+  //   l'abonnement Push (nécessaire pour être prévenu d'un nouveau message
+  //   même application fermée).
+  React.useEffect(() => {
+    if (typeof window === "undefined" || !isUserLoggedIn) return;
+    const beat = () => {
+      if (document.visibilityState === "visible") pingPresence();
+    };
+    beat();
+    const timer = setInterval(beat, 45000);
+    try {
+      if (getNotifSettings().enabled && getNotificationPermission() === "granted") {
+        subscribeToPush().catch(() => {});
+      }
+    } catch {
+      // Push non supporté : la notification in-app reste disponible.
+    }
+    return () => clearInterval(timer);
+  }, [isUserLoggedIn]);
 
   // ===== Notifications "comme une app" : rafraîchissement périodique (quasi temps réel) =====
   React.useEffect(() => {

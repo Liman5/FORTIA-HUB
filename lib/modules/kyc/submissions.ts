@@ -64,3 +64,26 @@ export async function approveKycSubmissionById(kycId: string): Promise<string> {
   });
   return updated.id;
 }
+
+/**
+ * Répercute une approbation KYC sur le COMPTE (users.kyc_status + badge).
+ * Sans cela, le dossier était approuvé alors que le profil affichait encore
+ * « KYC non soumis » (source de vérité = users.kyc_status).
+ */
+export async function applyKycApprovalToUser(
+  userId: string,
+  applicantType: string
+): Promise<void> {
+  if (!userId) return;
+  const isEnterprise = applicantType === "enterprise";
+  await prisma.user.update({
+    where: { id: userId },
+    data: {
+      kycStatus: "approuve",
+      badge: isEnterprise ? "gold" : "green",
+      badgeLabel: isEnterprise
+        ? "Badge Doré (Société Certifiée)"
+        : "Badge Vert (Compte Vérifié Actif)",
+    },
+  });
+}

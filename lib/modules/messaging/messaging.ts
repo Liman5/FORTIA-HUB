@@ -1,10 +1,12 @@
 // ============================================================
-// FORTIA HUB — MESSAGERIE PÉDAGOGIQUE PRIVÉE
+// FORTIA HUB — MESSAGERIE PRIVÉE (chat universel)
 // ------------------------------------------------------------
-// • Une conversation = (formation, apprenant, formateur) — unique.
-// • L'apprenant doit posséder un DROIT D'ACCÈS VALIDE (entitlement
-//   ou commande payée) pour écrire. Droit révoqué → lecture seule.
-// • Le formateur est TOUJOURS le propriétaire de la formation.
+// • Une conversation = (formation OU produit, apprenant, professionnel)
+//   — unique : jamais de doublon, jamais de groupe.
+// • OUVERTE À TOUS les membres connectés : on peut écrire au formateur
+//   d'une formation ou au vendeur d'un produit AVANT achat (question
+//   préalable). Le professionnel est TOUJOURS le propriétaire réel.
+// • Présence : « en ligne » / « vu à … » via users.last_active_at.
 // • Aucune donnée n'est acceptée du client sans vérification serveur.
 // ============================================================
 
@@ -17,6 +19,34 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 const MAX_MESSAGE_LENGTH = 2000;
 const DUPLICATE_WINDOW_MS = 10_000;
 const NOTIFY_COOLDOWN_MS = 120_000;
+/** Fenêtre pendant laquelle un membre est considéré « en ligne ». */
+const ONLINE_WINDOW_MS = 90_000;
+
+export interface Presence {
+  online: boolean;
+  lastSeenAt: string | null;
+}
+
+/** Enregistre l'activité de l'utilisateur (présence). Best-effort, jamais bloquant. */
+export async function touchPresence(userId: string): Promise<void> {
+  if (!UUID_PATTERN.test(String(userId || ""))) return;
+  try {
+    await prisma.user.update({
+      where: { id: userId },
+      data: { lastActiveAt: new Date() },
+      select: { id: true },
+    });
+  } catch {
+    // La présence ne doit jamais faire échouer une requête métier.
+  }
+}
+
+/** « en ligne » si actif dans les 90 dernières secondes, sinon « vu à … ». */
+export function toPresence(lastActiveAt: Date | null | undefined): Presence {
+  if (!lastActiveAt) return { online: false, lastSeenAt: null };
+  const online = Date.now() - lastActiveAt.getTime() < ONLINE_WINDOW_MS;
+  return { online, lastSeenAt: lastActiveAt.toISOString() };
+}
 
 export function isUuid(value: unknown): boolean {
   return UUID_PATTERN.test(String(value || "").trim());
@@ -89,8 +119,9 @@ async function loadCourse(courseId: string): Promise<CourseForMessaging> {
 }
 
 /**
- * Crée (ou retourne) la conversation d'un apprenant avec le formateur de la
- * formation. Refusé si l'apprenant n'a pas de droit d'accès valide.
+ * Ouvre (ou retrouve) la conversation avec le FORMATEUR d'une formation.
+ * Accessible à tout membre connecté (question avant achat comprise) :
+ * c'est le formateur propriétaire de la formation qui est contacté.
  */
 export async function ensureLearnerConversation(userId: string, courseId: string) {
   const course = await loadCourse(requireUuid(courseId, "Formation invalide."));
@@ -104,28 +135,95 @@ export async function ensureLearnerConversation(userId: string, courseId: string
     throw new AppError(400, "SELF_CONVERSATION", "Vous ne pouvez pas vous écrire à vous-même.");
   }
 
-  const allowed = await hasCourseAccess(userId, course.id);
-  if (!allowed) {
-    throw new AppError(
-      403,
-      "COURSE_NOT_OWNED",
-      "La messagerie pédagogique est réservée aux apprenants de cette formation."
-    );
-  }
+  const conversation = await findOrCreateConversation(
+    { courseId: course.id, learnerId: userId, instructorId },
+    { courseId: course.id, learnerId: userId, instructorId }
+  );
 
-  const conversation = await prisma.conversation.upsert({
-    where: {
-      courseId_learnerId_instructorId: {
-        courseId: course.id,
-        learnerId: userId,
-        instructorId,
-      },
+  await touchPresence(userId);
+  return { conversationId: conversation.id };
+}
+
+/**
+ * Retrouve une conversation unique par (contexte, apprenant, professionnel).
+ * Aucun doublon possible : la contrainte d'unicité en base tranche en cas de
+ * création simultanée (P2002) et on relit la ligne existante.
+ */
+async function findOrCreateConversation(
+  where: { courseId?: string; productId?: string; learnerId: string; instructorId: string },
+  data: { courseId?: string; productId?: string; learnerId: string; instructorId: string }
+): Promise<{ id: string }> {
+  const existing = await prisma.conversation.findFirst({ where, select: { id: true } });
+  if (existing) return existing;
+  try {
+    return await prisma.conversation.create({ data, select: { id: true } });
+  } catch (error: any) {
+    if (error?.code === "P2002") {
+      const again = await prisma.conversation.findFirst({ where, select: { id: true } });
+      if (again) return again;
+    }
+    throw error;
+  }
+}
+
+interface ProductForMessaging {
+  id: string;
+  title: string;
+  slug: string;
+  vendorId: string | null;
+  store: { ownerEmail: string; vendorId: string | null } | null;
+}
+
+async function loadProduct(productId: string): Promise<ProductForMessaging> {
+  const product = await prisma.product.findUnique({
+    where: { id: productId },
+    select: {
+      id: true,
+      title: true,
+      slug: true,
+      vendorId: true,
+      store: { select: { ownerEmail: true, vendorId: true } },
     },
-    create: { courseId: course.id, learnerId: userId, instructorId },
-    update: { updatedAt: new Date() },
+  });
+  if (!product) throw new AppError(404, "PRODUCT_NOT_FOUND", "Produit introuvable.");
+  return product;
+}
+
+/** Vendeur responsable du produit (jamais choisi par le client). */
+export async function vendorOfProduct(product: ProductForMessaging): Promise<string | null> {
+  if (product.vendorId) return product.vendorId;
+  if (product.store?.vendorId) return product.store.vendorId;
+  const email = String(product.store?.ownerEmail || "").trim().toLowerCase();
+  if (!email) return null;
+  const owner = await prisma.user.findFirst({
+    where: { email },
     select: { id: true },
   });
+  return owner?.id || null;
+}
 
+/**
+ * Ouvre (ou retrouve) la conversation avec le VENDEUR d'un produit numérique
+ * (« Contacter le vendeur » depuis la fiche produit). Aucun achat requis.
+ */
+export async function ensureProductConversation(userId: string, productId: string) {
+  const product = await loadProduct(requireUuid(productId, "Produit invalide."));
+  await assertMessagingAllowed(userId);
+
+  const vendorId = await vendorOfProduct(product);
+  if (!vendorId) {
+    throw new AppError(409, "NO_VENDOR", "Ce produit n'a pas de vendeur joignable.");
+  }
+  if (vendorId === userId) {
+    throw new AppError(400, "SELF_CONVERSATION", "Vous ne pouvez pas vous écrire à vous-même.");
+  }
+
+  const conversation = await findOrCreateConversation(
+    { productId: product.id, learnerId: userId, instructorId: vendorId },
+    { productId: product.id, learnerId: userId, instructorId: vendorId }
+  );
+
+  await touchPresence(userId);
   return { conversationId: conversation.id };
 }
 
@@ -137,6 +235,7 @@ async function loadConversationForUser(userId: string, conversationId: string) {
     select: {
       id: true,
       courseId: true,
+      productId: true,
       learnerId: true,
       instructorId: true,
       learnerLastReadAt: true,
@@ -144,8 +243,9 @@ async function loadConversationForUser(userId: string, conversationId: string) {
       archivedByLearner: true,
       archivedByInstructor: true,
       course: { select: { id: true, title: true, slug: true, image: true } },
-      learner: { select: { id: true, name: true, avatar: true } },
-      instructor: { select: { id: true, name: true, avatar: true } },
+      product: { select: { id: true, title: true, slug: true, image: true } },
+      learner: { select: { id: true, name: true, avatar: true, lastActiveAt: true } },
+      instructor: { select: { id: true, name: true, avatar: true, lastActiveAt: true } },
     },
   });
   if (!conversation) throw new AppError(404, "CONVERSATION_NOT_FOUND", "Conversation introuvable.");
@@ -158,10 +258,36 @@ async function loadConversationForUser(userId: string, conversationId: string) {
   return { conversation, isLearner, isInstructor };
 }
 
+export type ConversationContextKind = "course" | "product";
+
+/** Ce dont parle le fil : une formation OU un produit numérique. */
+export interface ConversationContext {
+  kind: ConversationContextKind;
+  id: string;
+  title: string;
+  slug: string;
+  image: string;
+}
+
+export type ConversationRole = "learner" | "instructor" | "vendor";
+
+/** Un fil de formation est porté par le formateur, un fil produit par le vendeur. */
+function professionalRoleOf(row: { courseId: string | null }): "instructor" | "vendor" {
+  return row.courseId ? "instructor" : "vendor";
+}
+
 export interface ConversationListItem {
   id: string;
-  role: "learner" | "instructor";
-  other: { id: string; name: string; avatar: string; role: "learner" | "instructor" };
+  role: ConversationRole;
+  other: {
+    id: string;
+    name: string;
+    avatar: string;
+    role: ConversationRole;
+    presence: Presence;
+  };
+  context: ConversationContext;
+  /** Compatibilité : contexte projeté sur la forme « course » (titre du produit si produit). */
   course: { id: string; title: string; slug: string; image: string };
   lastMessageAt: string | null;
   lastMessagePreview: string;
@@ -169,16 +295,22 @@ export interface ConversationListItem {
   archived: boolean;
 }
 
-/** Conversations de l'utilisateur (apprenant et/ou formateur). */
+/**
+ * Conversations de l'utilisateur : en tant qu'apprenant ET en tant que
+ * professionnel (formateur de formations / vendeur de produits).
+ */
 export async function listConversations(
   userId: string,
-  options: { role?: "learner" | "instructor" | "all"; archived?: boolean } = {}
+  options: {
+    role?: "learner" | "instructor" | "vendor" | "professional" | "all";
+    archived?: boolean;
+  } = {}
 ): Promise<ConversationListItem[]> {
   const role = options.role || "all";
   const where =
     role === "learner"
       ? { learnerId: userId }
-      : role === "instructor"
+      : role === "instructor" || role === "vendor" || role === "professional"
         ? { instructorId: userId }
         : { OR: [{ learnerId: userId }, { instructorId: userId }] };
 
@@ -189,6 +321,7 @@ export async function listConversations(
     select: {
       id: true,
       courseId: true,
+      productId: true,
       learnerId: true,
       instructorId: true,
       lastMessageAt: true,
@@ -198,18 +331,19 @@ export async function listConversations(
       archivedByLearner: true,
       archivedByInstructor: true,
       course: { select: { id: true, title: true, slug: true, image: true } },
-      learner: { select: { id: true, name: true, avatar: true } },
-      instructor: { select: { id: true, name: true, avatar: true } },
+      product: { select: { id: true, title: true, slug: true, image: true } },
+      learner: { select: { id: true, name: true, avatar: true, lastActiveAt: true } },
+      instructor: { select: { id: true, name: true, avatar: true, lastActiveAt: true } },
     },
   });
 
   const items: ConversationListItem[] = [];
   for (const row of rows) {
-    const isInstructor = row.instructorId === userId;
-    const archived = isInstructor ? row.archivedByInstructor : row.archivedByLearner;
+    const isProfessional = row.instructorId === userId;
+    const archived = isProfessional ? row.archivedByInstructor : row.archivedByLearner;
     if (archived !== (options.archived ?? false)) continue;
 
-    const since = isInstructor ? row.instructorLastReadAt : row.learnerLastReadAt;
+    const since = isProfessional ? row.instructorLastReadAt : row.learnerLastReadAt;
     const unread = await prisma.message.count({
       where: {
         conversationId: row.id,
@@ -218,17 +352,36 @@ export async function listConversations(
       },
     });
 
-    const other = isInstructor ? row.learner : row.instructor;
+    const other = isProfessional ? row.learner : row.instructor;
+    const professionalRole = professionalRoleOf(row);
+    const context: ConversationContext = row.course
+      ? {
+          kind: "course",
+          id: row.course.id,
+          title: row.course.title,
+          slug: row.course.slug || "",
+          image: row.course.image || "",
+        }
+      : {
+          kind: "product",
+          id: row.product?.id || "",
+          title: row.product?.title || "Produit numérique",
+          slug: row.product?.slug || "",
+          image: row.product?.image || "",
+        };
+
     items.push({
       id: row.id,
-      role: isInstructor ? "instructor" : "learner",
+      role: isProfessional ? professionalRole : "learner",
       other: {
         id: other.id,
         name: other.name,
         avatar: other.avatar || "",
-        role: isInstructor ? "learner" : "instructor",
+        role: isProfessional ? "learner" : professionalRole,
+        presence: toPresence(other.lastActiveAt),
       },
-      course: row.course,
+      context,
+      course: { id: context.id, title: context.title, slug: context.slug, image: context.image },
       lastMessageAt: row.lastMessageAt ? row.lastMessageAt.toISOString() : null,
       lastMessagePreview: row.lastMessagePreview || "",
       unread,
@@ -245,23 +398,44 @@ export async function listConversations(
   return items;
 }
 
-/** Détail d'une conversation (participants + infos d'affichage). */
+/** Détail d'une conversation (participants, contexte, présence). */
 export async function getConversationDetail(userId: string, conversationId: string) {
   const { conversation, isLearner, isInstructor } = await loadConversationForUser(
     userId,
     conversationId
   );
   const other = isLearner ? conversation.instructor : conversation.learner;
+  const professionalRole = professionalRoleOf(conversation);
+  const context: ConversationContext = conversation.course
+    ? {
+        kind: "course",
+        id: conversation.course.id,
+        title: conversation.course.title,
+        slug: conversation.course.slug || "",
+        image: conversation.course.image || "",
+      }
+    : {
+        kind: "product",
+        id: conversation.product?.id || "",
+        title: conversation.product?.title || "Produit numérique",
+        slug: conversation.product?.slug || "",
+        image: conversation.product?.image || "",
+      };
+
+  await touchPresence(userId);
+
   return {
     id: conversation.id,
-    role: (isInstructor ? "instructor" : "learner") as "learner" | "instructor",
+    role: (isInstructor ? professionalRole : "learner") as ConversationRole,
     other: {
       id: other.id,
       name: other.name,
       avatar: other.avatar || "",
-      role: (isInstructor ? "learner" : "instructor") as "learner" | "instructor",
+      role: (isInstructor ? "learner" : professionalRole) as ConversationRole,
+      presence: toPresence(other.lastActiveAt),
     },
-    course: conversation.course,
+    context,
+    course: { id: context.id, title: context.title, slug: context.slug, image: context.image },
     lastReadAt:
       (isInstructor
         ? conversation.instructorLastReadAt
@@ -349,18 +523,8 @@ export async function sendMessage(
     conversationId
   );
   await assertMessagingAllowed(userId);
+  await touchPresence(userId);
 
-  // L'apprenant doit toujours disposer d'un droit d'accès valide pour écrire.
-  if (isLearner) {
-    const allowed = await hasCourseAccess(userId, conversation.courseId);
-    if (!allowed) {
-      throw new AppError(
-        403,
-        "COURSE_ACCESS_REVOKED",
-        "Votre accès à cette formation n'est plus actif : messagerie en lecture seule."
-      );
-    }
-  }
   if (!isLearner && !isInstructor) {
     throw new AppError(403, "CONVERSATION_FORBIDDEN", "Cette conversation ne vous appartient pas.");
   }
@@ -411,11 +575,17 @@ export async function sendMessage(
       select: { id: true },
     });
     if (!recent) {
+      const contextLabel = conversation.course
+        ? conversation.course.title
+        : conversation.product?.title || "Produit numérique";
+      const isVendorThread = !conversation.courseId;
       await notifyUser(recipientId, {
         title: isInstructor
-          ? "Nouveau message d'un apprenant"
-          : "Nouveau message de votre formateur",
-        message: `${conversation.course.title} — ${body.slice(0, 120)}`,
+          ? "Nouveau message d'un membre"
+          : isVendorThread
+            ? "Nouveau message de votre vendeur"
+            : "Nouveau message de votre formateur",
+        message: `${contextLabel} — ${body.slice(0, 120)}`,
         type: "info",
         linkTab,
       });
@@ -467,12 +637,28 @@ export async function setConversationArchived(
   return { success: true, archived: !!archived };
 }
 
-/** Total des messages non lus (badge). */
+/** Total des messages non lus (badge) + répartition par rôle. */
 export async function unreadSummary(userId: string) {
   const conversations = await listConversations(userId, { role: "all" });
   const total = conversations.reduce((sum, item) => sum + item.unread, 0);
+  const asLearner = conversations
+    .filter((item) => item.role === "learner")
+    .reduce((sum, item) => sum + item.unread, 0);
+  const asInstructor = conversations
+    .filter((item) => item.role === "instructor")
+    .reduce((sum, item) => sum + item.unread, 0);
+  const asVendor = conversations
+    .filter((item) => item.role === "vendor")
+    .reduce((sum, item) => sum + item.unread, 0);
+
+  await touchPresence(userId);
+
   return {
     total,
+    asLearner,
+    asInstructor,
+    asVendor,
+    asProfessional: asInstructor + asVendor,
     byConversation: conversations
       .filter((item) => item.unread > 0)
       .map((item) => ({ conversationId: item.id, unread: item.unread })),
