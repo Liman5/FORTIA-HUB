@@ -4,10 +4,13 @@ import React, { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Search, BadgeCheck, Star, MapPin } from "lucide-react";
 import { useMarketplace } from "@/lib/store/domains/contexts";
+import { useAppStore } from "@/lib/store/AppStore";
+import { DirectoryLoading } from "./DirectoryLoading";
 
 export function FreelancesDirectory() {
   const router = useRouter();
   const { freelances } = useMarketplace();
+  const { platformLoaded } = useAppStore();
   const [query, setQuery] = useState("");
 
   const profiles = useMemo(() => {
@@ -18,6 +21,10 @@ export function FreelancesDirectory() {
       return `${profile.name || ""} ${profile.title || ""} ${profile.category || ""} ${(profile.skills || []).join(" ")}`.toLowerCase().includes(q);
     });
   }, [freelances, query]);
+
+  // Tant que la plateforme charge, on affiche un chargement — jamais
+  // « aucun freelance disponible » avant d'avoir les données.
+  if (!platformLoaded) return <DirectoryLoading label="Chargement des professionnels…" />;
 
   return (
     <div className="ibx-ui min-h-screen px-4 py-8 sm:px-6 lg:px-8">

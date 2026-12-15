@@ -24,7 +24,7 @@ export const GET = withApiRoute(async (req: NextRequest) => {
       },
       orderBy: { createdAt: "desc" },
       take: 50,
-      select: { id: true, title: true, price: true },
+      select: { id: true, title: true, price: true, image: true },
     }),
     prisma.product.findMany({
       where: {
@@ -37,7 +37,7 @@ export const GET = withApiRoute(async (req: NextRequest) => {
       },
       orderBy: { createdAt: "desc" },
       take: 50,
-      select: { id: true, title: true, price: true },
+      select: { id: true, title: true, price: true, image: true },
     }),
   ]);
 
@@ -48,11 +48,13 @@ export const GET = withApiRoute(async (req: NextRequest) => {
         id: c.id,
         title: c.title,
         priceUsd: Number(c.price || 0),
+        image: c.image || "",
       })),
       products: products.map((p) => ({
         id: p.id,
         title: p.title,
         priceUsd: Number(p.price || 0),
+        image: p.image || "",
       })),
     },
   });

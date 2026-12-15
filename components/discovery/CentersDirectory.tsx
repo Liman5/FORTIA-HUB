@@ -4,10 +4,13 @@ import React, { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Search, MapPin, BadgeCheck, BookOpen } from "lucide-react";
 import { useCatalog } from "@/lib/store/domains/contexts";
+import { useAppStore } from "@/lib/store/AppStore";
+import { DirectoryLoading } from "./DirectoryLoading";
 
 export function CentersDirectory() {
   const router = useRouter();
   const { trainingCenters, courses } = useCatalog();
+  const { platformLoaded } = useAppStore();
   const [query, setQuery] = useState("");
 
   const centers = useMemo(() => {
@@ -20,6 +23,9 @@ export function CentersDirectory() {
         courseCount: (courses || []).filter((course: any) => course.centerId === center.id).length,
       }));
   }, [trainingCenters, courses, query]);
+
+  // Chargement avant tout état vide (pas de « aucun centre » prématuré).
+  if (!platformLoaded) return <DirectoryLoading label="Chargement des centres de formation…" />;
 
   return (
     <div className="ibx-ui min-h-screen px-4 py-8 sm:px-6 lg:px-8">
