@@ -1740,6 +1740,7 @@ model Conversation {
   instructor User      @relation("InstructorConversations", fields: [instructorId], references: [id], onDelete: Cascade)
   messages   Message[]
   quotes     ChatQuote[]
+  contexts   ConversationContext[]
 
   @@unique([courseId, learnerId, instructorId])
   @@unique([productId, learnerId, instructorId])
@@ -1747,6 +1748,25 @@ model Conversation {
   @@index([instructorId, lastMessageAt])
   @@index([productId])
   @@map("conversations")
+}
+
+/// Sujets rattachés à UNE conversation (client ↔ professionnel) : les
+/// formations et produits sur lesquels porte l'échange. Un même chat peut
+/// ainsi couvrir plusieurs achats du même professionnel.
+model ConversationContext {
+  id             String   @id @default(uuid())
+  conversationId String   @map("conversation_id")
+  /** course | product */
+  kind           String
+  targetId       String   @map("target_id")
+  title          String   @default("")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, kind, targetId])
+  @@index([conversationId])
+  @@map("conversation_contexts")
 }
 
 model Message {

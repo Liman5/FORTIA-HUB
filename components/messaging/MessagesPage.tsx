@@ -26,7 +26,7 @@ import {
   type ChatAttachmentItem, type ChatMessageItem, type ChatPresence, type ChatPurchaseItem,
   type ConversationDetail, type ConversationListEntry,
 } from "@/lib/services/messagingClient";
-import { playNotificationSound } from "@/lib/services/appNotifications";
+import { playChatPopSound } from "@/lib/services/appNotifications";
 import { uploadFileToR2 } from "@/lib/services/clientUpload";
 
 interface LocalMessage extends ChatMessageItem {
@@ -93,7 +93,12 @@ export function MessagesPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // ---- Achat / accès au contenu (bandeau épinglé) ----
-  const [purchase, setPurchase] = useState<ChatPurchaseItem | null>(null);
+  const [purchases, setPurchases] = useState<ChatPurchaseItem[]>([]);
+  const [purchasesOpen, setPurchasesOpen] = useState(false);
+  const purchase = purchases[0] || null;
+
+  // ---- Visionneuse d'image (jamais de lien public affiché) ----
+  const [lightbox, setLightbox] = useState<string | null>(null);
 
   // ---- Avertissement de sécurité (1re visite) ----
   const [safetyOpen, setSafetyOpen] = useState(false);
@@ -219,7 +224,7 @@ export function MessagesPage() {
     setNotice(
       `Signalement envoyé (dossier ${result.reference || ""}). Un e-mail de confirmation vous a été adressé.`
     );
-    playNotificationSound();
+    playChatPopSound();
   };
 
   // ---- Devis : ouverture + envoi ------------------------------------------
@@ -359,7 +364,7 @@ export function MessagesPage() {
       }
       setThreadError("");
       setDetail(detailRes.conversation || null);
-      setPurchase(detailRes.purchase || null);
+      setPurchases(detailRes.purchases || (detailRes.purchase ? [detailRes.purchase] : []));
       setMessages((current) => {
         const pending = current.filter((m) => m.pending || m.failed);
         const server = messagesRes.messages;
@@ -371,7 +376,7 @@ export function MessagesPage() {
       const lastIncoming = [...messagesRes.messages].reverse().find((m) => !m.mine);
       if (lastIncoming) {
         if (lastIncomingIdRef.current && lastIncomingIdRef.current !== lastIncoming.id) {
-          playNotificationSound();
+          playChatPopSound();
         }
         lastIncomingIdRef.current = lastIncoming.id;
       }
@@ -467,7 +472,7 @@ export function MessagesPage() {
       )
     );
     if (result.success) {
-      playNotificationSound(); // petit son « message envoyé »
+      playChatPopSound(); // petit « pop » discret d'envoi
       loadConversations();
     }
   };
@@ -643,7 +648,7 @@ export function MessagesPage() {
           </p>
         )}
 
-        <div className="flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-2">
+        <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none px-3 py-3 space-y-2">
           {listLoading ? (
             <div className="py-8 text-center text-xs text-slate-400 inline-flex items-center gap-2 w-full justify-center">
               <Loader2 className="w-4 h-4 animate-spin text-[#D69E25]" /> Chargement…
@@ -868,40 +873,88 @@ export function MessagesPage() {
                 )}
               </div>
             </header>
-            {/* Bandeau épinglé : contenu acheté (devis réglé ou achat existant) */}
+            {/* Bandeau épinglé : contenus achetés (devis réglés ou achats existants) */}
             {purchase && (
-              <div className="shrink-0 flex items-center gap-3 px-3 sm:px-5 py-2.5 bg-emerald-500/10 border-b border-emerald-500/30">
-                <span className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center shrink-0">
-                  {purchase.targetType === "product" ? (
-                    <Package className="w-4 h-4 text-emerald-400" />
-                  ) : (
-                    <BookOpen className="w-4 h-4 text-emerald-400" />
+              <div className="shrink-0 px-3 sm:px-5 py-2.5 bg-emerald-500/10 border-b border-emerald-500/30 space-y-2">
+                <div className="flex items-center gap-3">
+                  <span className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center shrink-0">
+                    {purchase.targetType === "product" ? (
+                      <Package className="w-4 h-4 text-emerald-400" />
+                    ) : (
+                      <BookOpen className="w-4 h-4 text-emerald-400" />
+                    )}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[11px] font-black text-emerald-300 truncate">
+                      Achat confirmé — {purchase.title}
+                    </p>
+                    <p className="text-[10px] text-emerald-200/70 font-semibold truncate">
+                      Vous avez accès à ce contenu sur la plateforme.
+                      {purchase.paidMinor
+                        ? ` Payé ${(purchase.paidMinor / 100).toFixed(2)} ${purchase.currency}.`
+                        : ""}
+                    </p>
+                  </div>
+                  {purchase.slug && (
+                    <a
+                      href={`/${purchase.targetType === "product" ? "product" : "course"}/${encodeURIComponent(purchase.slug)}`}
+                      className="shrink-0 px-3 py-2 rounded-xl bg-emerald-500 text-[#021231] text-[10px] font-black hover:bg-emerald-400 transition"
+                    >
+                      Ouvrir
+                    </a>
                   )}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="text-[11px] font-black text-emerald-300 truncate">
-                    Achat confirmé — {purchase.title}
-                  </p>
-                  <p className="text-[10px] text-emerald-200/70 font-semibold">
-                    Vous avez accès à ce contenu sur la plateforme.
-                    {purchase.paidMinor
-                      ? ` Payé ${(purchase.paidMinor / 100).toFixed(2)} ${purchase.currency}.`
-                      : ""}
-                  </p>
                 </div>
-                {purchase.slug && (
-                  <a
-                    href={`/${purchase.targetType === "product" ? "product" : "course"}/${encodeURIComponent(purchase.slug)}`}
-                    className="shrink-0 px-3 py-2 rounded-xl bg-emerald-500 text-[#021231] text-[10px] font-black hover:bg-emerald-400 transition"
-                  >
-                    Ouvrir
-                  </a>
+
+                {purchases.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setPurchasesOpen((open) => !open)}
+                      className="w-full text-left text-[10px] font-black text-emerald-300 hover:underline"
+                    >
+                      {purchasesOpen
+                        ? "Masquer les autres achats"
+                        : `Voir les ${purchases.length - 1} autre${purchases.length > 2 ? "s" : ""} achat${purchases.length > 2 ? "s" : ""} de cette conversation`}
+                    </button>
+                    {purchasesOpen && (
+                      <div className="space-y-1.5">
+                        {purchases.map((item) => (
+                          <div
+                            key={`${item.targetType}:${item.targetId}`}
+                            className="flex items-center gap-2 rounded-xl bg-[#011D46]/60 border border-emerald-500/20 px-2.5 py-2"
+                          >
+                            {item.targetType === "product" ? (
+                              <Package className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                            ) : (
+                              <BookOpen className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                            )}
+                            <span className="min-w-0 flex-1 text-[10px] font-bold text-emerald-100 truncate">
+                              {item.title}
+                            </span>
+                            {item.paidMinor ? (
+                              <span className="shrink-0 text-[9px] font-black text-emerald-300">
+                                {(item.paidMinor / 100).toFixed(2)} {item.currency}
+                              </span>
+                            ) : null}
+                            {item.slug && (
+                              <a
+                                href={`/${item.targetType === "product" ? "product" : "course"}/${encodeURIComponent(item.slug)}`}
+                                className="shrink-0 px-2 py-1 rounded-lg bg-emerald-500 text-[#021231] text-[9px] font-black hover:bg-emerald-400 transition"
+                              >
+                                Ouvrir
+                              </a>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             )}
 
-            {/* Zone des messages : SEULE partie qui défile */}
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 sm:px-5 py-4 space-y-1.5">
+            {/* Zone des messages : SEULE partie qui défile (barre de défilement masquée) */}
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none px-3 sm:px-5 py-4 space-y-1.5">
               {hasMore && (
                 <div className="text-center pb-2">
                   <button
@@ -1019,14 +1072,14 @@ export function MessagesPage() {
                             : "bg-[#011D46] border border-slate-700/70 text-slate-100 rounded-bl-md"
                         } ${message.failed ? "opacity-70 ring-1 ring-red-500/60" : ""}`}
                       >
-                        {/* Pièce jointe : image affichée, PDF en lien */}
+                        {/* Pièce jointe : image (visionneuse interne), PDF (téléchargement) */}
                         {message.attachment &&
                           (message.attachment.type.startsWith("image/") ? (
-                            <a
-                              href={message.attachment.url}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="block mb-1.5"
+                            <button
+                              type="button"
+                              onClick={() => setLightbox(message.attachment!.url)}
+                              className="block mb-1.5 cursor-zoom-in"
+                              title="Agrandir l'image"
                             >
                               <img
                                 src={message.attachment.url}
@@ -1034,12 +1087,13 @@ export function MessagesPage() {
                                 className="max-h-56 w-auto rounded-xl border border-black/10 object-cover"
                                 loading="lazy"
                               />
-                            </a>
+                            </button>
                           ) : (
                             <a
                               href={message.attachment.url}
                               target="_blank"
                               rel="noreferrer"
+                              download={message.attachment.name}
                               className={`mb-1.5 flex items-center gap-2 rounded-xl px-2.5 py-2 text-[10px] font-bold ${
                                 message.mine
                                   ? "bg-[#021231]/10 text-[#021231]"
@@ -1073,7 +1127,7 @@ export function MessagesPage() {
                           {/* Accusé de lecture : double coche BLEUE si vu, simple si envoyé */}
                           {message.mine && !message.pending && !message.failed && (
                             message.readAt ? (
-                              <CheckCheck className="w-3.5 h-3.5 text-blue-600" />
+                              <CheckCheck className="w-4 h-4 text-sky-400 drop-shadow-[0_0_2px_rgba(56,189,248,0.9)]" />
                             ) : (
                               <Check className="w-3 h-3 opacity-60" />
                             )
@@ -1442,6 +1496,31 @@ export function MessagesPage() {
         )}
       </section>
 
+      {/* ===== Visionneuse d'image (aucun lien / URL affiché) ===== */}
+      {lightbox && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/90 backdrop-blur-sm"
+          onClick={() => setLightbox(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Aperçu de l'image"
+        >
+          <button
+            type="button"
+            onClick={() => setLightbox(null)}
+            className="absolute top-4 right-4 p-2 rounded-full bg-white/10 text-white hover:bg-white/20 transition"
+            aria-label="Fermer l'aperçu"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <img
+            src={lightbox}
+            alt="Aperçu"
+            className="max-h-[88vh] max-w-[92vw] rounded-2xl object-contain shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          />
+        </div>
+      )}
     </div>
   );
 }

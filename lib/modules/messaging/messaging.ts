@@ -136,35 +136,73 @@ export async function ensureLearnerConversation(userId: string, courseId: string
     throw new AppError(400, "SELF_CONVERSATION", "Vous ne pouvez pas vous écrire à vous-même.");
   }
 
-  const conversation = await findOrCreateConversation(
-    { courseId: course.id, learnerId: userId, instructorId },
-    { courseId: course.id, learnerId: userId, instructorId }
-  );
+  const conversation = await findOrCreateConversation({
+    learnerId: userId,
+    instructorId,
+    kind: "course",
+    targetId: course.id,
+    title: course.title,
+  });
 
   await touchPresence(userId);
   return { conversationId: conversation.id };
 }
 
 /**
- * Retrouve une conversation unique par (contexte, apprenant, professionnel).
- * Aucun doublon possible : la contrainte d'unicité en base tranche en cas de
- * création simultanée (P2002) et on relit la ligne existante.
+ * UN SEUL chat par binôme (client ↔ professionnel).
+ * Le contenu (formation / produit) est rattaché au chat comme sujet : si le
+ * client écrit pour un autre achat du même professionnel, il retrouve le
+ * même fil et le nouveau contenu vient s'y ajouter.
  */
-async function findOrCreateConversation(
-  where: { courseId?: string; productId?: string; learnerId: string; instructorId: string },
-  data: { courseId?: string; productId?: string; learnerId: string; instructorId: string }
-): Promise<{ id: string }> {
-  const existing = await prisma.conversation.findFirst({ where, select: { id: true } });
-  if (existing) return existing;
-  try {
-    return await prisma.conversation.create({ data, select: { id: true } });
-  } catch (error: any) {
-    if (error?.code === "P2002") {
-      const again = await prisma.conversation.findFirst({ where, select: { id: true } });
-      if (again) return again;
-    }
-    throw error;
+async function findOrCreateConversation(params: {
+  learnerId: string;
+  instructorId: string;
+  kind: "course" | "product";
+  targetId: string;
+  title: string;
+}): Promise<{ id: string }> {
+  const existing = await prisma.conversation.findFirst({
+    where: { learnerId: params.learnerId, instructorId: params.instructorId },
+    orderBy: { createdAt: "asc" },
+    select: { id: true },
+  });
+
+  let conversationId = existing?.id || "";
+  if (!conversationId) {
+    const created = await prisma.conversation.create({
+      data: {
+        learnerId: params.learnerId,
+        instructorId: params.instructorId,
+        ...(params.kind === "course"
+          ? { courseId: params.targetId }
+          : { productId: params.targetId }),
+      },
+      select: { id: true },
+    });
+    conversationId = created.id;
   }
+
+  // Sujet rattaché au fil (idempotent : jamais deux fois le même contenu).
+  await prisma.conversationContext
+    .upsert({
+      where: {
+        conversationId_kind_targetId: {
+          conversationId,
+          kind: params.kind,
+          targetId: params.targetId,
+        },
+      },
+      create: {
+        conversationId,
+        kind: params.kind,
+        targetId: params.targetId,
+        title: params.title.slice(0, 200),
+      },
+      update: { title: params.title.slice(0, 200) },
+    })
+    .catch(() => null);
+
+  return { id: conversationId };
 }
 
 interface ProductForMessaging {
@@ -219,10 +257,13 @@ export async function ensureProductConversation(userId: string, productId: strin
     throw new AppError(400, "SELF_CONVERSATION", "Vous ne pouvez pas vous écrire à vous-même.");
   }
 
-  const conversation = await findOrCreateConversation(
-    { productId: product.id, learnerId: userId, instructorId: vendorId },
-    { productId: product.id, learnerId: userId, instructorId: vendorId }
-  );
+  const conversation = await findOrCreateConversation({
+    learnerId: userId,
+    instructorId: vendorId,
+    kind: "product",
+    targetId: product.id,
+    title: product.title,
+  });
 
   await touchPresence(userId);
   return { conversationId: conversation.id };
@@ -425,6 +466,34 @@ export async function getConversationDetail(userId: string, conversationId: stri
 
   await touchPresence(userId);
 
+  // Sujets rattachés au fil (le chat peut couvrir plusieurs achats).
+  const subjectRows = await prisma.conversationContext.findMany({
+    where: { conversationId: conversation.id },
+    orderBy: { createdAt: "asc" },
+    select: { kind: true, targetId: true, title: true },
+  });
+  const courseIds = subjectRows.filter((s) => s.kind !== "product").map((s) => s.targetId);
+  const productIds = subjectRows.filter((s) => s.kind === "product").map((s) => s.targetId);
+  const [courseSlugs, productSlugs] = await Promise.all([
+    courseIds.length
+      ? prisma.course.findMany({ where: { id: { in: courseIds } }, select: { id: true, slug: true } })
+      : Promise.resolve([] as Array<{ id: string; slug: string }>),
+    productIds.length
+      ? prisma.product.findMany({ where: { id: { in: productIds } }, select: { id: true, slug: true } })
+      : Promise.resolve([] as Array<{ id: string; slug: string }>),
+  ]);
+  const contexts = subjectRows.map((subject) => {
+    const kind: "course" | "product" = subject.kind === "product" ? "product" : "course";
+    const slug =
+      kind === "product"
+        ? productSlugs.find((p) => p.id === subject.targetId)?.slug || ""
+        : courseSlugs.find((c) => c.id === subject.targetId)?.slug || "";
+    return { kind, id: subject.targetId, title: subject.title, slug };
+  });
+  if (contexts.length === 0) {
+    contexts.push({ kind: context.kind, id: context.id, title: context.title, slug: context.slug });
+  }
+
   return {
     id: conversation.id,
     role: (isInstructor ? professionalRole : "learner") as ConversationRole,
@@ -436,6 +505,7 @@ export async function getConversationDetail(userId: string, conversationId: stri
       presence: toPresence(other.lastActiveAt),
     },
     context,
+    contexts,
     course: { id: context.id, title: context.title, slug: context.slug, image: context.image },
     lastReadAt:
       (isInstructor
@@ -1058,48 +1128,107 @@ export interface ChatPurchase {
 }
 
 /**
- * Le contenu de la conversation a-t-il été acheté par ce membre ?
- * (devis payé dans le fil OU droit d'accès actif).
+ * Tous les contenus achetés dans cette conversation (devis payés OU droits
+ * d'accès actifs). Un même chat peut ainsi porter plusieurs achats.
  */
-export async function getConversationPurchase(
+export async function getConversationPurchases(
   userId: string,
   conversationId: string
-): Promise<ChatPurchase | null> {
+): Promise<ChatPurchase[]> {
   const { conversation } = await loadConversationForUser(userId, conversationId);
+  // Le bandeau « achat » concernce le client (pas le professionnel).
+  if (conversation.learnerId !== userId) return [];
 
-  const paidQuote = await prisma.chatQuote.findFirst({
+  const subjectRows = await prisma.conversationContext.findMany({
+    where: { conversationId: conversation.id },
+    orderBy: { createdAt: "asc" },
+    select: { kind: true, targetId: true, title: true },
+  });
+  const subjects: Array<{ kind: string; targetId: string; title: string }> = [...subjectRows];
+  if (subjects.length === 0) {
+    const kind = conversation.courseId ? "course" : "product";
+    const targetId = conversation.course?.id || conversation.product?.id || "";
+    if (targetId) {
+      subjects.push({
+        kind,
+        targetId,
+        title: conversation.course?.title || conversation.product?.title || "",
+      });
+    }
+  }
+
+  const paidQuotes = await prisma.chatQuote.findMany({
     where: { conversationId: conversation.id, status: "paid" },
     orderBy: { paidAt: "desc" },
   });
 
-  const targetType: "course" | "product" = conversation.courseId ? "course" : "product";
-  const targetId = conversation.course?.id || conversation.product?.id || "";
-  if (!targetId) return null;
+  const courseIds = subjects.filter((s) => s.kind !== "product").map((s) => s.targetId);
+  const productIds = subjects.filter((s) => s.kind === "product").map((s) => s.targetId);
+  const [courseRows, productRows] = await Promise.all([
+    courseIds.length
+      ? prisma.course.findMany({ where: { id: { in: courseIds } }, select: { id: true, slug: true } })
+      : Promise.resolve([] as Array<{ id: string; slug: string }>),
+    productIds.length
+      ? prisma.product.findMany({ where: { id: { in: productIds } }, select: { id: true, slug: true } })
+      : Promise.resolve([] as Array<{ id: string; slug: string }>),
+  ]);
+  const slugOf = (kind: "course" | "product", id: string) =>
+    kind === "product"
+      ? productRows.find((p) => p.id === id)?.slug || ""
+      : courseRows.find((c) => c.id === id)?.slug || "";
 
-  if (paidQuote) {
-    return {
-      targetType: paidQuote.targetType === "product" ? "product" : "course",
-      targetId: paidQuote.targetId,
-      title: paidQuote.title,
-      slug: conversation.course?.slug || conversation.product?.slug || "",
-      paidMinor: paidQuote.finalMinor,
-      currency: paidQuote.currency,
-      paidAt: paidQuote.paidAt ? paidQuote.paidAt.toISOString() : null,
-    };
+  const results: ChatPurchase[] = [];
+  const seen = new Set<string>();
+
+  const push = (
+    kind: "course" | "product",
+    targetId: string,
+    title: string,
+    quote?: (typeof paidQuotes)[number]
+  ) => {
+    const key = `${kind}:${targetId}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    results.push({
+      targetType: kind,
+      targetId,
+      title: quote?.title || title,
+      slug: slugOf(kind, targetId),
+      paidMinor: quote ? quote.finalMinor : null,
+      currency: quote?.currency || "USD",
+      paidAt: quote?.paidAt ? quote.paidAt.toISOString() : null,
+    });
+  };
+
+  for (const subject of subjects) {
+    const kind: "course" | "product" = subject.kind === "product" ? "product" : "course";
+    const quote = paidQuotes.find(
+      (q) => (q.targetType === "product" ? "product" : "course") === kind && q.targetId === subject.targetId
+    );
+    if (quote) {
+      push(kind, subject.targetId, subject.title, quote);
+      continue;
+    }
+    const entitled = await hasEntitlement(userId, kind, subject.targetId).catch(() => false);
+    if (entitled) push(kind, subject.targetId, subject.title);
   }
 
-  const entitled = await hasEntitlement(userId, targetType, targetId).catch(() => false);
-  if (!entitled) return null;
+  // Devis payés sur un contenu qui n'est plus dans les sujets (cas ancien).
+  for (const quote of paidQuotes) {
+    push(quote.targetType === "product" ? "product" : "course", quote.targetId, quote.title, quote);
+  }
 
-  return {
-    targetType,
-    targetId,
-    title: conversation.course?.title || conversation.product?.title || "",
-    slug: conversation.course?.slug || conversation.product?.slug || "",
-    paidMinor: null,
-    currency: "USD",
-    paidAt: null,
-  };
+  results.sort((a, b) => Date.parse(b.paidAt || "0") - Date.parse(a.paidAt || "0"));
+  return results;
+}
+
+/** Premier achat de la conversation (compatibilité). */
+export async function getConversationPurchase(
+  userId: string,
+  conversationId: string
+): Promise<ChatPurchase | null> {
+  const list = await getConversationPurchases(userId, conversationId);
+  return list[0] || null;
 }
 
 // ============================================================
