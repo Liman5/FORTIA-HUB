@@ -39,6 +39,12 @@ export const RATE_LIMITS = {
   kyc: { limit: 5, windowMs: 10 * 60_000 },
   academyProgress: { limit: 120, windowMs: 60_000 },
   certificate: { limit: 10, windowMs: 60_000 },
+  /** Messagerie pédagogique : 25 envois / minute par utilisateur (anti-rafale). */
+  messaging: { limit: 25, windowMs: 60_000 },
+  /** Avis : 12 écritures / minute par membre. */
+  reviewWrite: { limit: 12, windowMs: 60_000 },
+  /** Signalements d'avis / de messages : 6 / 10 minutes. */
+  reviewReport: { limit: 6, windowMs: 10 * 60_000 },
 } as const;
 
 export type RateLimitScope = keyof typeof RATE_LIMITS;

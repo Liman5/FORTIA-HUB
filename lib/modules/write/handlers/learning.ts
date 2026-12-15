@@ -5,6 +5,7 @@
 // ============================================================
 
 import { NextResponse } from "next/server";
+import { hasPurchasedTarget } from "@/lib/modules/reviews/reviews";
 import { prisma } from "@/lib/prisma";
 
 import { assertCenterAccess, requireActorUser, resolveTargetUserId } from "@/lib/server/writeAuthorization";
@@ -180,6 +181,13 @@ export async function handleLearningAction(
           return NextResponse.json({ error: "Note invalide (1 à 5)." }, { status: 400 });
         }
 
+        // Avis réservé aux acheteurs vérifiés (même règle que /api/reviews).
+        if (!(await hasPurchasedTarget(userId, "product", productId))) {
+          return NextResponse.json(
+            { error: "Seuls les acheteurs vérifiés peuvent noter ce produit." },
+            { status: 403 }
+          );
+        }
         const existing = await prisma.productReview.findFirst({
           where: { productId, userId },
         });
@@ -238,6 +246,13 @@ export async function handleLearningAction(
 
         const clampedRating = Math.max(1, Math.min(5, Math.round(Number(rating))));
 
+        // Avis réservé aux acheteurs vérifiés (même règle que /api/reviews).
+        if (!(await hasPurchasedTarget(userId, "course", String(courseId)))) {
+          return NextResponse.json(
+            { error: "Seuls les acheteurs vérifiés peuvent noter cette formation." },
+            { status: 403 }
+          );
+        }
         const existingReview = await prisma.courseReview.findUnique({
           where: {
             courseId_userId: { courseId, userId },

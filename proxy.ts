@@ -14,7 +14,7 @@ import { jwtVerify } from "jose";
 const SESSION_COOKIE_NAME = "fh_session";
 
 export const config = {
-  matcher: ["/member/:path*", "/settings/:path*", "/notifications/:path*"],
+  matcher: ["/member/:path*", "/settings/:path*", "/notifications/:path*", "/messages/:path*"],
 };
 
 export async function proxy(req: NextRequest) {
