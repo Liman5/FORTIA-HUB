@@ -16,12 +16,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useSearchParams, useRouter } from "next/navigation";
 import {
   ArrowLeft, Send, Loader2, MessageSquare, RefreshCw, MoreVertical,
-  Archive, ArchiveRestore, CheckCheck, ExternalLink, Link2, Flag,
+  Archive, ArchiveRestore, CheckCheck, ExternalLink, Link2, Flag, BookOpen, Package,
 } from "lucide-react";
 import {
   archiveConversationApi, fetchConversationDetail, fetchConversations, fetchMessages,
-  markConversationReadApi, reportChatMessage, sendChatMessage,
-  type ChatMessageItem, type ConversationDetail, type ConversationListEntry,
+  markConversationReadApi, pingPresence, reportChatMessage, sendChatMessage,
+  type ChatMessageItem, type ChatPresence, type ConversationDetail,
+  type ConversationListEntry,
 } from "@/lib/services/messagingClient";
 
 interface LocalMessage extends ChatMessageItem {
@@ -44,6 +45,21 @@ function sameDay(a: string, b: string): boolean {
   return new Date(a).toDateString() === new Date(b).toDateString();
 }
 
+/** « en ligne » / « vu à 14:32 » / « vu hier à 09:10 » / « vu le 12/12 à 08:00 ». */
+function formatPresence(presence?: ChatPresence): string {
+  if (!presence) return "";
+  if (presence.online) return "en ligne";
+  if (!presence.lastSeenAt) return "hors ligne";
+  const date = new Date(presence.lastSeenAt);
+  const time = date.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  const today = new Date();
+  if (date.toDateString() === today.toDateString()) return `vu à ${time}`;
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  if (date.toDateString() === yesterday.toDateString()) return `vu hier à ${time}`;
+  return `vu le ${date.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" })} à ${time}`;
+}
+
 export function MessagesPage() {
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -54,6 +70,7 @@ export function MessagesPage() {
   const [listError, setListError] = useState("");
   const [onlyUnread, setOnlyUnread] = useState(false);
   const [archivedView, setArchivedView] = useState(false);
+  const [roleFilter, setRoleFilter] = useState<"all" | "learner" | "professional">("all");
 
   const [activeId, setActiveId] = useState(initialConversation);
   const [detail, setDetail] = useState<ConversationDetail | null>(null);
@@ -70,7 +87,7 @@ export function MessagesPage() {
   const menuRef = useRef<HTMLDivElement>(null);
 
   const loadConversations = useCallback(async () => {
-    const result = await fetchConversations({ role: "all", archived: archivedView });
+    const result = await fetchConversations({ role: roleFilter, archived: archivedView });
     setListLoading(false);
     if (!result.success) {
       setListError(result.error || "Conversations indisponibles.");
@@ -78,11 +95,28 @@ export function MessagesPage() {
     }
     setListError("");
     setConversations(result.conversations);
-  }, [archivedView]);
+  }, [archivedView, roleFilter]);
 
   useEffect(() => {
     loadConversations();
+    // La liste se rafraîchit seule : nouveaux messages, compteurs non lus
+    // et présence (« en ligne / vu à … ») sans action de l'utilisateur.
+    const timer = setInterval(() => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") {
+        loadConversations();
+      }
+    }, 15_000);
+    return () => clearInterval(timer);
   }, [loadConversations]);
+
+  // ---- Présence : « en ligne » tant que l'onglet est ouvert ---------------
+  useEffect(() => {
+    pingPresence();
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") pingPresence();
+    }, 45_000);
+    return () => clearInterval(timer);
+  }, []);
 
   // ---- Historique : ouvrir une conversation = état empilé ----------------
   useEffect(() => {
@@ -312,8 +346,11 @@ export function MessagesPage() {
 
   const openCoursePage = () => {
     setMenuOpen(false);
-    const slug = detail?.course.slug;
-    if (slug) router.push(`/course/${encodeURIComponent(slug)}`);
+    const context = detail?.context;
+    const slug = context?.slug || detail?.course.slug;
+    if (!slug) return;
+    const kind = context?.kind || "course";
+    router.push(`/${kind === "product" ? "product" : "course"}/${encodeURIComponent(slug)}`);
   };
 
   const visibleConversations = useMemo(
@@ -352,6 +389,29 @@ export function MessagesPage() {
             <RefreshCw className="w-4 h-4" />
           </button>
         </header>
+
+        <div className="shrink-0 flex items-center gap-2 px-3 pt-2.5 border-b border-slate-800/70">
+          {(
+            [
+              ["all", "Tous"],
+              ["learner", "Mes échanges"],
+              ["professional", "Mes clients"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setRoleFilter(key)}
+              className={`px-2.5 py-1.5 rounded-lg border text-[10px] font-bold transition ${
+                roleFilter === key
+                  ? "bg-[#D69E25]/15 border-[#D69E25] text-[#D69E25]"
+                  : "bg-[#011D46] border-slate-700 text-slate-300"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
 
         <div className="shrink-0 flex items-center gap-2 px-3 py-2.5 border-b border-slate-800/70">
           <button
@@ -393,7 +453,8 @@ export function MessagesPage() {
             <div className="rounded-2xl bg-[#011D46] border border-slate-700/60 p-6 text-center space-y-1.5">
               <p className="text-xs font-black text-white">Aucune conversation</p>
               <p className="text-[11px] text-slate-400 leading-relaxed">
-                Depuis une formation achetée (Bibliothèque), cliquez sur « Formateur ».
+                Depuis une formation ou un produit, cliquez sur « Contacter le formateur » ou
+                « Contacter le vendeur » pour ouvrir un échange privé.
               </p>
             </div>
           ) : (
@@ -408,13 +469,18 @@ export function MessagesPage() {
                     : "bg-[#011D46] border-slate-700/60 hover:border-[#D69E25]/50"
                 }`}
               >
-                {item.other.avatar ? (
-                  <img src={item.other.avatar} alt="" className="w-10 h-10 rounded-full object-cover border border-slate-700 shrink-0" />
-                ) : (
-                  <span className="w-10 h-10 rounded-full bg-[#D69E25]/15 border border-[#D69E25]/40 text-[#D69E25] flex items-center justify-center text-xs font-black shrink-0">
-                    {(item.other.name || "M").slice(0, 1).toUpperCase()}
-                  </span>
-                )}
+                <span className="relative shrink-0">
+                  {item.other.avatar ? (
+                    <img src={item.other.avatar} alt="" className="w-10 h-10 rounded-full object-cover border border-slate-700" />
+                  ) : (
+                    <span className="w-10 h-10 rounded-full bg-[#D69E25]/15 border border-[#D69E25]/40 text-[#D69E25] flex items-center justify-center text-xs font-black">
+                      {(item.other.name || "M").slice(0, 1).toUpperCase()}
+                    </span>
+                  )}
+                  {item.other.presence?.online && (
+                    <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-400 border-2 border-[#021231]" />
+                  )}
+                </span>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-black text-white truncate">{item.other.name}</span>
@@ -424,7 +490,21 @@ export function MessagesPage() {
                       </span>
                     )}
                   </div>
-                  <p className="text-[10px] text-[#D69E25] font-bold truncate mt-0.5">{item.course.title}</p>
+                  <p className="text-[10px] font-semibold truncate mt-0.5">
+                    {item.other.presence?.online ? (
+                      <span className="text-emerald-400">en ligne</span>
+                    ) : (
+                      <span className="text-slate-500">{formatPresence(item.other.presence) || "hors ligne"}</span>
+                    )}
+                  </p>
+                  <p className="text-[10px] text-[#D69E25] font-bold truncate mt-0.5 flex items-center gap-1">
+                    {(item.context?.kind || "course") === "product" ? (
+                      <Package className="w-3 h-3 shrink-0" />
+                    ) : (
+                      <BookOpen className="w-3 h-3 shrink-0" />
+                    )}
+                    <span className="truncate">{item.context?.title || item.course.title}</span>
+                  </p>
                   <p className="text-[10px] text-slate-400 truncate mt-0.5">
                     {item.lastMessagePreview || "Aucun message — lancez la discussion."}
                   </p>
@@ -484,8 +564,24 @@ export function MessagesPage() {
                 <p className="text-xs sm:text-sm font-black text-white truncate">
                   {detail?.other.name || "Conversation"}
                 </p>
-                <p className="text-[10px] text-[#D69E25] font-bold truncate">
-                  {detail?.course.title || ""}
+                <p className="text-[10px] font-semibold truncate">
+                  {detail?.other.presence?.online ? (
+                    <span className="text-emerald-400">en ligne</span>
+                  ) : (
+                    <span className="text-slate-500">
+                      {formatPresence(detail?.other.presence) || "hors ligne"}
+                    </span>
+                  )}
+                </p>
+                <p className="text-[10px] text-[#D69E25] font-bold truncate flex items-center gap-1 mt-0.5">
+                  {(detail?.context?.kind || "course") === "product" ? (
+                    <Package className="w-3 h-3 shrink-0" />
+                  ) : (
+                    <BookOpen className="w-3 h-3 shrink-0" />
+                  )}
+                  <span className="truncate">
+                    {detail?.context?.title || detail?.course.title || ""}
+                  </span>
                 </p>
               </div>
 
@@ -531,11 +627,11 @@ export function MessagesPage() {
                       type="button"
                       role="menuitem"
                       onClick={openCoursePage}
-                      disabled={!detail?.course.slug}
+                      disabled={!(detail?.context?.slug || detail?.course.slug)}
                       className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-[11px] font-bold text-slate-200 hover:bg-white/5 transition text-left disabled:opacity-40"
                     >
                       <ExternalLink className="w-3.5 h-3.5 text-[#D69E25]" />
-                      Voir la formation
+                      {(detail?.context?.kind || "course") === "product" ? "Voir le produit" : "Voir la formation"}
                     </button>
                     <button
                       type="button"

@@ -2,12 +2,16 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/services/authSession";
 import { unauthorizedError, withApiRoute } from "@/lib/server/errors";
 import { enforceRateLimit } from "@/lib/server/rateLimits";
-import { ensureLearnerConversation, listConversations } from "@/lib/modules/messaging/messaging";
+import {
+  ensureLearnerConversation,
+  ensureProductConversation,
+  listConversations,
+} from "@/lib/modules/messaging/messaging";
 
 export const dynamic = "force-dynamic";
 
 /**
- * GET /api/messages/conversations?role=learner|instructor|all&archived=1
+ * GET /api/messages/conversations?role=learner|instructor|vendor|all&archived=1
  * Conversations privées du membre connecté (jamais celles d'un autre).
  */
 export const GET = withApiRoute(async (req: NextRequest) => {
@@ -15,7 +19,10 @@ export const GET = withApiRoute(async (req: NextRequest) => {
   if (!user) throw unauthorizedError();
 
   const roleParam = req.nextUrl.searchParams.get("role");
-  const role = roleParam === "instructor" || roleParam === "learner" ? roleParam : "all";
+  const role =
+    roleParam === "instructor" || roleParam === "vendor" || roleParam === "professional" || roleParam === "learner"
+      ? roleParam
+      : "all";
   const archived = req.nextUrl.searchParams.get("archived") === "1";
 
   const conversations = await listConversations(user.id, { role, archived });
@@ -23,9 +30,11 @@ export const GET = withApiRoute(async (req: NextRequest) => {
 });
 
 /**
- * POST /api/messages/conversations  { courseId }
- * Ouvre (ou retrouve) la conversation apprenant ↔ formateur de la formation.
- * Refusé si l'apprenant n'a pas de droit d'accès valide.
+ * POST /api/messages/conversations  { courseId }  OU  { productId }
+ * Ouvre (ou retrouve) la conversation privée :
+ *   • courseId  → avec le formateur propriétaire de la formation
+ *   • productId → avec le vendeur propriétaire du produit numérique
+ * Ouvert à tout membre connecté (question avant achat comprise).
  */
 export const POST = withApiRoute(async (req: NextRequest) => {
   const user = await getCurrentUser(req).catch(() => null);
@@ -33,6 +42,10 @@ export const POST = withApiRoute(async (req: NextRequest) => {
   await enforceRateLimit("messaging", req, user.id);
 
   const body = await req.json().catch(() => null);
+  if (body?.productId) {
+    const result = await ensureProductConversation(user.id, String(body.productId));
+    return NextResponse.json({ success: true, conversationId: result.conversationId });
+  }
   const result = await ensureLearnerConversation(user.id, String(body?.courseId || ""));
   return NextResponse.json({ success: true, conversationId: result.conversationId });
 });

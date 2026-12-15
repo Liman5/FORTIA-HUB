@@ -222,6 +222,8 @@ model User {
   paymentHistory        Json     @default("[]") @map("payment_history")
   deletionRequestedAt   DateTime? @map("deletion_requested_at")
   deletionScheduledFor  DateTime? @map("deletion_scheduled_for")
+  /** Dernière activité (présence « en ligne / vu à … » de la messagerie). */
+  lastActiveAt          DateTime? @map("last_active_at")
   createdAt             DateTime @default(now()) @map("created_at")
   updatedAt             DateTime @updatedAt @map("updated_at")
 
@@ -787,6 +789,7 @@ model Product {
   files           ProductFile[]
   reviews         ProductReview[]
   orders          MarketplaceOrder[]
+  conversations   Conversation[]
 
   @@index([storeId])
   @@index([vendorId])
@@ -1716,8 +1719,11 @@ model DataArchive {
 // ============================================================
 model Conversation {
   id                   String    @id @default(uuid())
-  courseId             String    @map("course_id")
+  /** Contexte : formation (cours) OU produit numérique. L'un des deux est renseigné. */
+  courseId             String?   @map("course_id")
+  productId            String?   @map("product_id")
   learnerId            String    @map("learner_id")
+  /** Professionnel du fil : formateur (formation) ou vendeur (produit). */
   instructorId         String    @map("instructor_id")
   lastMessageAt        DateTime? @map("last_message_at")
   lastMessagePreview   String    @default("") @map("last_message_preview")
@@ -1728,14 +1734,17 @@ model Conversation {
   createdAt            DateTime  @default(now()) @map("created_at")
   updatedAt            DateTime  @updatedAt @map("updated_at")
 
-  course     Course    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  course     Course?   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  product    Product?  @relation(fields: [productId], references: [id], onDelete: Cascade)
   learner    User      @relation("LearnerConversations", fields: [learnerId], references: [id], onDelete: Cascade)
   instructor User      @relation("InstructorConversations", fields: [instructorId], references: [id], onDelete: Cascade)
   messages   Message[]
 
   @@unique([courseId, learnerId, instructorId])
+  @@unique([productId, learnerId, instructorId])
   @@index([learnerId, lastMessageAt])
   @@index([instructorId, lastMessageAt])
+  @@index([productId])
   @@map("conversations")
 }
 

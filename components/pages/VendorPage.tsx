@@ -6,6 +6,7 @@ import { useAuth, useMarketplace } from "@/lib/store/domains/contexts";
 import { useActiveSection } from "@/lib/store/useActiveSection";
 import { VendorDashboard } from "@/components/VendorDashboard";
 import { ReviewsManagerPanel } from "@/components/reviews/ReviewsManagerPanel";
+import { fetchUnreadSummary } from "@/lib/services/messagingClient";
 import { Lock } from "lucide-react";
 
 function getStoreSlug(store: { slug?: string; name?: string }): string {
@@ -17,6 +18,25 @@ export function VendorPage() {
   const { isUserLoggedIn, userProfile } = useAuth();
   const { stores, marketplaceProducts, marketplaceOrders, payoutRequests, addProduct, updateProduct, deleteProduct, updateStore, requestPayout, openStore } = useMarketplace();
   const [spaceTab, setSpaceTab] = React.useState<"dashboard" | "reviews">("dashboard");
+
+  // Messages reçus en tant que vendeur (badge numéroté sur l'onglet).
+  const [chatUnread, setChatUnread] = React.useState(0);
+  React.useEffect(() => {
+    if (!isUserLoggedIn) return;
+    let mounted = true;
+    const load = async () => {
+      const summary = await fetchUnreadSummary();
+      if (mounted) setChatUnread(summary.asVendor);
+    };
+    load();
+    const timer = setInterval(() => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") load();
+    }, 20000);
+    return () => {
+      mounted = false;
+      clearInterval(timer);
+    };
+  }, [isUserLoggedIn]);
 
   const { setActiveTab } = useActiveSection();
   const router = useRouter();
@@ -125,20 +145,33 @@ export function VendorPage() {
           {(
             [
               ["dashboard", "Ma boutique"],
+              ["messages", "Messages des clients"],
               ["reviews", "Avis de mes produits"],
             ] as const
           ).map(([key, label]) => (
             <button
               key={key}
               type="button"
-              onClick={() => setSpaceTab(key)}
-              className={`px-4 py-2.5 rounded-xl border text-[11px] font-black transition ${
+              onClick={() => {
+                // Chat universel : page dédiée plein écran (/messages).
+                if (key === "messages") {
+                  router.push("/messages");
+                  return;
+                }
+                setSpaceTab(key as "dashboard" | "reviews");
+              }}
+              className={`relative px-4 py-2.5 rounded-xl border text-[11px] font-black transition ${
                 spaceTab === key
                   ? "bg-[#D69E25]/15 border-[#D69E25] text-[#D69E25]"
                   : "bg-[#011D46] border-slate-700 text-slate-300 hover:border-[#D69E25]/50"
               }`}
             >
               {label}
+              {key === "messages" && chatUnread > 0 && (
+                <span className="absolute -top-1.5 -right-1.5 min-w-[18px] text-center text-[9px] font-black bg-[#D69E25] text-[#021231] rounded-full px-1.5 py-0.5">
+                  {chatUnread > 99 ? "99+" : chatUnread}
+                </span>
+              )}
             </button>
           ))}
         </div>

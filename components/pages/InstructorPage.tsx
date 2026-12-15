@@ -12,14 +12,33 @@ import { useAppStore } from "@/lib/store/AppStore";
 import { clearCache } from "@/lib/services/api/http";
 import { useAuth, useCatalog } from "@/lib/store/domains/contexts";
 import { InstructorDashboard } from "@/components/InstructorDashboard";
-import { InstructorMessagesPanel } from "@/components/messaging/InstructorMessagesPanel";
 import { ReviewsManagerPanel } from "@/components/reviews/ReviewsManagerPanel";
+import { fetchUnreadSummary } from "@/lib/services/messagingClient";
 import type { TrainingCenter } from "@/lib/types";
 
 export function InstructorPage() {
   const router = useRouter();
   const { isUserLoggedIn, userProfile, sessionChecking } = useAuth();
-  const [spaceTab, setSpaceTab] = React.useState<"dashboard" | "messages" | "reviews">("dashboard");
+  const [spaceTab, setSpaceTab] = React.useState<"dashboard" | "reviews">("dashboard");
+
+  // Messages reçus en tant que formateur (badge numéroté sur l'onglet).
+  const [chatUnread, setChatUnread] = React.useState(0);
+  React.useEffect(() => {
+    if (!isUserLoggedIn) return;
+    let mounted = true;
+    const load = async () => {
+      const summary = await fetchUnreadSummary();
+      if (mounted) setChatUnread(summary.asInstructor);
+    };
+    load();
+    const timer = setInterval(() => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") load();
+    }, 20000);
+    return () => {
+      mounted = false;
+      clearInterval(timer);
+    };
+  }, [isUserLoggedIn]);
   const { courses, trainingCenters, instructorCommissions, instructorStoragePurchases, instructorCenter, createTrainingCenter, addInstructorCourse, updateInstructorCourse, suspendInstructorCourse, deleteInstructorCourse, loadAllCourses } = useCatalog();
   const { platformLoaded, refreshPlatformData } = useAppStore();
 
@@ -155,14 +174,27 @@ export function InstructorPage() {
             <button
               key={key}
               type="button"
-              onClick={() => setSpaceTab(key)}
-              className={`px-4 py-2.5 rounded-xl border text-[11px] font-black transition ${
+              onClick={() => {
+                // La messagerie est une page dédiée plein écran (/messages) :
+                // même chat pour les apprenants, les formateurs et les vendeurs.
+                if (key === "messages") {
+                  router.push("/messages");
+                  return;
+                }
+                setSpaceTab(key as "dashboard" | "reviews");
+              }}
+              className={`relative px-4 py-2.5 rounded-xl border text-[11px] font-black transition ${
                 spaceTab === key
                   ? "bg-[#D69E25]/15 border-[#D69E25] text-[#D69E25]"
                   : "bg-[#011D46] border-slate-700 text-slate-300 hover:border-[#D69E25]/50"
               }`}
             >
               {label}
+              {key === "messages" && chatUnread > 0 && (
+                <span className="absolute -top-1.5 -right-1.5 min-w-[18px] text-center text-[9px] font-black bg-[#D69E25] text-[#021231] rounded-full px-1.5 py-0.5">
+                  {chatUnread > 99 ? "99+" : chatUnread}
+                </span>
+              )}
             </button>
           ))}
         </div>
@@ -188,11 +220,7 @@ export function InstructorPage() {
     />
       ) : (
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5">
-          {spaceTab === "messages" ? (
-            <InstructorMessagesPanel />
-          ) : (
-            <ReviewsManagerPanel type="course" />
-          )}
+          <ReviewsManagerPanel type="course" />
         </div>
       )}
     </div>

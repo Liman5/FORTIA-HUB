@@ -39,11 +39,20 @@ export function MemberPage({ initialTab }: { initialTab?: "settings" | "payments
 
   // Dernière demande KYC de l'utilisateur connecté (source serveur /api/me d'abord)
   const kycSource = myKycSubmissions && myKycSubmissions.length > 0 ? myKycSubmissions : kycSubmissions || [];
-  const myKyc = kycSource.find(
+  const myKycList = kycSource.filter(
     (k) =>
       (k.applicantId && userProfile?.id && k.applicantId === userProfile.id) ||
       (userProfile?.email && k.email && k.email.toLowerCase() === userProfile.email.toLowerCase())
   );
+  // Un dossier déjà approuvé prime sur une demande plus récente en attente.
+  const myKyc =
+    myKycList.find((k) =>
+      String(k.status || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .startsWith("approuv")
+    ) || myKycList[0];
   const kycStatus = String(myKyc?.status || "");
   const kycPending = !!myKyc && (kycStatus === "En attente" || kycStatus === "En_attente");
   const kycApproved = isProviderApproved || (!!myKyc && (kycStatus === "Approuvé" || kycStatus === "Approuve"));

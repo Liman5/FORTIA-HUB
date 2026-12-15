@@ -137,12 +137,13 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
     <AppShell>
       <CourseDetail course={serialized} hasAccess={hasAccess} isLoggedIn={!!viewer} />
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pb-12 space-y-4">
-        {hasAccess && viewer?.id && course.instructorId && course.instructorId !== viewer.id && (
+        {(course.instructorId || course.centerId) && course.instructorId !== viewer?.id && (
           <div className="rounded-2xl bg-[#011D46] border border-slate-700/60 p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-xs font-black text-white">Une question sur cette formation ?</p>
               <p className="text-[11px] text-slate-400 font-medium">
-                Messagerie privée avec {serialized.instructorName || "votre formateur"} — échanges liés à cette formation.
+                Messagerie privée avec {serialized.instructorName || "le formateur"} — échanges liés à cette formation.
+                Aucun achat requis pour poser une question.
               </p>
             </div>
             <ContactInstructorButton courseId={serialized.id} />

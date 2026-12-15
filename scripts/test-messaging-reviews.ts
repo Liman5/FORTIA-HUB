@@ -89,12 +89,7 @@ await prisma.entitlement.createMany({
   ],
 });
 
-console.log("\n=== A. Messagerie pédagogique ===");
-
-check(
-  "non-acheteur refusé (COURSE_NOT_OWNED)",
-  await expectError(() => messaging.ensureLearnerConversation(outsider.id, courseId), "COURSE_NOT_OWNED")
-);
+console.log("\n=== A. Messagerie (chat universel) ===");
 
 const convA = await messaging.ensureLearnerConversation(learnerA.id, courseId);
 const convB = await messaging.ensureLearnerConversation(learnerB.id, courseId);
@@ -102,6 +97,26 @@ check("conversations distinctes par apprenant", convA.conversationId !== convB.c
 
 const convAgain = await messaging.ensureLearnerConversation(learnerA.id, courseId);
 check("aucune conversation en double", convAgain.conversationId === convA.conversationId);
+
+// Ouvert à tout membre connecté : un non-acheteur peut poser une question.
+const convOutsider = await messaging.ensureLearnerConversation(outsider.id, courseId);
+check("non-acheteur peut écrire au formateur (avant achat)", !!convOutsider.conversationId);
+check(
+  "conversation du non-acheteur distincte de celles des acheteurs",
+  convOutsider.conversationId !== convA.conversationId &&
+    convOutsider.conversationId !== convB.conversationId
+);
+
+// Contexte (formation OU produit) + présence exposés dans le fil.
+const detailA = await messaging.getConversationDetail(learnerA.id, convA.conversationId);
+check(
+  "contexte formation exposé dans la conversation",
+  detailA.context.kind === "course" && detailA.context.id === courseId
+);
+check(
+  "présence exposée (en ligne / vu à …)",
+  typeof detailA.other.presence.online === "boolean"
+);
 
 check(
   "apprenant A bloqué sur la conversation de B",
@@ -133,20 +148,16 @@ check("apprenant notifié (1 non lu)", learnerUnread.total === 1);
 const report = await messaging.reportMessage(learnerA.id, reply.id, { reason: "spam", details: "test" });
 check("signalement de message créé", report.success === true);
 
-// 10. Droit révoqué → lecture seule (l'historique reste consultable).
+// 10. Chat ouvert : un droit révoqué ne coupe pas la conversation
+//     (l'historique reste consultable et l'échange se poursuit).
 await prisma.entitlement.updateMany({
   where: { userId: learnerA.id, resourceType: "course", resourceId: courseId },
   data: { status: "revoked", revokedAt: new Date() },
 });
-check(
-  "droit révoqué → envoi refusé",
-  await expectError(
-    () => messaging.sendMessage(learnerA.id, convA.conversationId, "Message après révocation"),
-    "COURSE_ACCESS_REVOKED"
-  )
-);
+const afterRevoke = await messaging.sendMessage(learnerA.id, convA.conversationId, "Message après révocation");
+check("chat ouvert : envoi toujours possible après révocation", !!afterRevoke.id);
 const historyAfterRevoke = await messaging.listMessages(learnerA.id, convA.conversationId);
-check("historique conservé après révocation", historyAfterRevoke.messages.length >= 2);
+check("historique conservé", historyAfterRevoke.messages.length >= 2);
 await prisma.entitlement.updateMany({
   where: { userId: learnerA.id, resourceType: "course", resourceId: courseId },
   data: { status: "active", revokedAt: null },
@@ -157,6 +168,26 @@ check(
   "intrus bloqué en lecture",
   await expectError(() => messaging.listMessages(outsider.id, convA.conversationId), "CONVERSATION_FORBIDDEN")
 );
+
+// 12. Conversation rattachée à un PRODUIT numérique (vendeur).
+const convProduct = await messaging.ensureProductConversation(learnerB.id, productId);
+check("conversation produit créée avec le vendeur", !!convProduct.conversationId);
+const convProductAgain = await messaging.ensureProductConversation(learnerB.id, productId);
+check("aucune conversation produit en double", convProductAgain.conversationId === convProduct.conversationId);
+const productDetail = await messaging.getConversationDetail(learnerB.id, convProduct.conversationId);
+check(
+  "contexte produit exposé dans la conversation",
+  productDetail.context.kind === "product" && productDetail.context.id === productId
+);
+await messaging.sendMessage(learnerB.id, convProduct.conversationId, "Bonjour, ce produit contient-il un modèle ?");
+const vendorList = await messaging.listConversations(vendor.id, { role: "vendor" });
+const vendorThread = vendorList.find((c) => c.id === convProduct.conversationId);
+check(
+  "vendeur voit la conversation produit (contexte + non lu)",
+  !!vendorThread && vendorThread.context.kind === "product" && vendorThread.unread === 1 && vendorThread.role === "vendor"
+);
+const vendorUnread = await messaging.unreadSummary(vendor.id);
+check("compteur vendeur (asVendor) correct", vendorUnread.asVendor === 1 && vendorUnread.asProfessional >= 1);
 
 console.log("\n=== B. Avis vérifiés — formation ===");
 
@@ -273,6 +304,7 @@ await prisma.notification.deleteMany({ where: { userId: { in: createdUserIds } }
 await prisma.courseReview.deleteMany({ where: { courseId } });
 await prisma.productReview.deleteMany({ where: { productId } });
 await prisma.conversation.deleteMany({ where: { courseId } });
+await prisma.conversation.deleteMany({ where: { productId } });
 await prisma.entitlement.deleteMany({ where: { userId: { in: createdUserIds } } });
 await prisma.course.deleteMany({ where: { id: courseId } });
 await prisma.product.deleteMany({ where: { id: productId } });

@@ -50,7 +50,9 @@ import {
   Check,
   Library,
   Heart,
+  MessageSquare,
 } from 'lucide-react';
+import { fetchUnreadSummary } from '@/lib/services/messagingClient';
 import { ProfileHeader } from '@/components/member/ProfileHeader';
 import { useFavorites } from '@/lib/store/favoritesStore';
 import { ProfilePersonalCard } from '@/components/member/ProfilePersonalCard';
@@ -130,6 +132,24 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
   React.useEffect(() => {
     setNotifSettings(getNotifSettings());
     setNotifPermission(getNotificationPermission());
+  }, []);
+
+  // ===== Messagerie : compteur de messages non lus (badge numéroté) =====
+  const [chatUnread, setChatUnread] = useState(0);
+  React.useEffect(() => {
+    let mounted = true;
+    const load = async () => {
+      const summary = await fetchUnreadSummary();
+      if (mounted) setChatUnread(summary.total);
+    };
+    load();
+    const timer = setInterval(() => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") load();
+    }, 25000);
+    return () => {
+      mounted = false;
+      clearInterval(timer);
+    };
   }, []);
 
   // ===== Sécurité : 2FA =====
@@ -528,6 +548,21 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
               )}
             </button>
           </div>
+
+          {/* ---- Messagerie : accessible à TOUS (écrire au formateur ou au vendeur) ---- */}
+          <button
+            type="button"
+            onClick={() => router.push('/messages')}
+            className="mt-2 sm:mt-3 w-full relative flex items-center justify-center gap-2 rounded-xl border border-[#D69E25]/40 bg-[#D69E25]/10 px-4 py-3 text-[11px] font-black text-[#D69E25] hover:bg-[#D69E25]/20 active:scale-[0.99] transition"
+          >
+            <MessageSquare className="w-4 h-4 shrink-0" />
+            <span>Messages</span>
+            {chatUnread > 0 && (
+              <span className="absolute top-1.5 right-2 min-w-[20px] text-center text-[10px] font-black bg-[#D69E25] text-[#021231] rounded-full px-1.5 py-0.5 shadow">
+                {chatUnread > 99 ? '99+' : chatUnread}
+              </span>
+            )}
+          </button>
 
           {/* Aide contextuelle selon les espaces encore verrouillés */}
           {!isProviderApproved && (

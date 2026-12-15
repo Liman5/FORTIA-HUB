@@ -14,6 +14,7 @@ import { KYC_BLOCK_MINUTES, KYC_DOC_SLOTS, KYC_MAX_ATTEMPTS, hashKycCode, normal
 import { UUID_PATTERN, uuidOrNull } from "@/lib/validation/common";
 import { deleteFromR2, r2KeyFromValue } from "@/lib/services/r2Storage";
 import {
+  applyKycApprovalToUser,
   approveKycSubmissionById,
   submitKycSubmission,
 } from "@/lib/modules/kyc/submissions";
@@ -38,6 +39,23 @@ export async function handleKycAction(
 
     case "approve-kyc": {
         const id = await approveKycSubmissionById(String(data.id));
+        // Le compte doit refléter l'approbation (users.kyc_status + badge),
+        // sinon le membre voit encore « KYC non validé » dans son profil.
+        const sub = await prisma.kycSubmission.findUnique({
+          where: { id },
+          select: { applicantId: true, applicantType: true, email: true },
+        });
+        if (sub) {
+          let targetId = sub.applicantId;
+          if (!targetId && sub.email) {
+            const owner = await prisma.user.findFirst({
+              where: { email: sub.email.toLowerCase() },
+              select: { id: true },
+            });
+            targetId = owner?.id || null;
+          }
+          if (targetId) await applyKycApprovalToUser(targetId, sub.applicantType);
+        }
         return NextResponse.json({ success: true, id });
       }
 
@@ -409,7 +427,12 @@ export async function handleKycAction(
           badgeLabel = freelance.badgeLabel;
         }
 
-        // 3. Notifier l'utilisateur
+        // 3. Répercuter l'approbation sur le compte (profil : KYC vérifié)
+        if (userId) {
+          await applyKycApprovalToUser(userId, sub.applicantType);
+        }
+
+        // 4. Notifier l'utilisateur
         if (userId) {
           await notifyUser(userId, {
             title: sub.applicantType === "enterprise" ? "Entreprise certifiée Badge Doré" : "Profil Freelance approuvé",

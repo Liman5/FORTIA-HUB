@@ -7,10 +7,32 @@
 // que transporter les requêtes de l'interface.
 // ============================================================
 
+export type ConversationRole = "learner" | "instructor" | "vendor";
+
+export interface ChatPresence {
+  online: boolean;
+  lastSeenAt: string | null;
+}
+
+export interface ConversationContext {
+  kind: "course" | "product";
+  id: string;
+  title: string;
+  slug: string;
+  image: string;
+}
+
 export interface ConversationListEntry {
   id: string;
-  role: "learner" | "instructor";
-  other: { id: string; name: string; avatar: string; role: "learner" | "instructor" };
+  role: ConversationRole;
+  other: {
+    id: string;
+    name: string;
+    avatar: string;
+    role: ConversationRole;
+    presence?: ChatPresence;
+  };
+  context?: ConversationContext;
   course: { id: string; title: string; slug: string; image: string };
   lastMessageAt: string | null;
   lastMessagePreview: string;
@@ -20,8 +42,15 @@ export interface ConversationListEntry {
 
 export interface ConversationDetail {
   id: string;
-  role: "learner" | "instructor";
-  other: { id: string; name: string; avatar: string; role: "learner" | "instructor" };
+  role: ConversationRole;
+  other: {
+    id: string;
+    name: string;
+    avatar: string;
+    role: ConversationRole;
+    presence?: ChatPresence;
+  };
+  context?: ConversationContext;
   course: { id: string; title: string; slug: string; image: string };
   lastReadAt: string | null;
 }
@@ -45,7 +74,7 @@ function errorOf(json: Record<string, any> | null, fallback: string): string {
 }
 
 export async function fetchConversations(options: {
-  role?: "learner" | "instructor" | "all";
+  role?: ConversationRole | "professional" | "all";
   archived?: boolean;
 } = {}): Promise<{ success: boolean; conversations: ConversationListEntry[]; error?: string }> {
   try {
@@ -83,6 +112,31 @@ export async function openCourseConversation(
   } catch {
     return { success: false, error: "Connexion impossible." };
   }
+}
+
+/** Ouvre (ou retrouve) la conversation avec le vendeur d'un produit numérique. */
+export async function openProductConversation(
+  productId: string
+): Promise<{ success: boolean; conversationId?: string; error?: string }> {
+  try {
+    const response = await fetch("/api/messages/conversations", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ productId }),
+    });
+    const json = await readJson(response);
+    if (!response.ok || !json?.success) {
+      return { success: false, error: errorOf(json, "Messagerie indisponible.") };
+    }
+    return { success: true, conversationId: String(json.conversationId || "") };
+  } catch {
+    return { success: false, error: "Connexion impossible." };
+  }
+}
+
+/** Battement de cœur de présence (« en ligne » dans la messagerie). */
+export async function pingPresence(): Promise<void> {
+  await fetch("/api/presence", { method: "POST" }).catch(() => null);
 }
 
 export async function fetchConversationDetail(
@@ -181,18 +235,35 @@ export async function archiveConversationApi(
 
 export async function fetchUnreadSummary(): Promise<{
   total: number;
+  asLearner: number;
+  asInstructor: number;
+  asVendor: number;
+  asProfessional: number;
   byConversation: Array<{ conversationId: string; unread: number }>;
 }> {
+  const empty = {
+    total: 0,
+    asLearner: 0,
+    asInstructor: 0,
+    asVendor: 0,
+    asProfessional: 0,
+    byConversation: [] as Array<{ conversationId: string; unread: number }>,
+  };
   try {
     const response = await fetch("/api/messages/unread", { cache: "no-store" });
     const json = await readJson(response);
-    if (!response.ok || !json?.success) return { total: 0, byConversation: [] };
+    if (!response.ok || !json?.success) return empty;
+    const data = json?.data || {};
     return {
-      total: Number(json?.data?.total || 0),
-      byConversation: Array.isArray(json?.data?.byConversation) ? json.data.byConversation : [],
+      total: Number(data.total || 0),
+      asLearner: Number(data.asLearner || 0),
+      asInstructor: Number(data.asInstructor || 0),
+      asVendor: Number(data.asVendor || 0),
+      asProfessional: Number(data.asProfessional || 0),
+      byConversation: Array.isArray(data.byConversation) ? data.byConversation : [],
     };
   } catch {
-    return { total: 0, byConversation: [] };
+    return empty;
   }
 }
 
