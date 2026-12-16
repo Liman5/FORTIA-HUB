@@ -183,11 +183,10 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
     const permission = await requestNotificationPermission();
     setNotifPermission(permission);
     if (permission === 'granted') {
-      // Enregistre le PushSubscription (Web Push) pour recevoir les notifications
-      // même lorsque l'application est fermée.
-      await subscribeToPush();
-      // … et le jeton Firebase Cloud Messaging (second canal push).
-      await registerFcmToken();
+      // Un seul canal par appareil (evite les doublons) : Firebase Cloud
+      // Messaging en priorite, repli sur le Web Push VAPID s'il n'est pas dispo.
+      const fcmOk = await registerFcmToken();
+      if (!fcmOk) await subscribeToPush();
     }
     setNotifSettings(getNotifSettings());
     setNotifBusy(false);
