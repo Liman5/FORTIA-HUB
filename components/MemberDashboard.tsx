@@ -227,10 +227,9 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
     const permission = await requestNotificationPermission();
     setNotifPermission(permission);
     if (permission === 'granted') {
-      // Un seul canal par appareil (evite les doublons) : Firebase Cloud
-      // Messaging en priorite, repli sur le Web Push VAPID s'il n'est pas dispo.
-      const fcmOk = await registerFcmToken();
-      if (!fcmOk) await subscribeToPush();
+      // Canal principal : Web Push VAPID. FCM en appoint si VAPID échoue.
+      const pushOk = await subscribeToPush();
+      if (!pushOk) await registerFcmToken();
       refreshPushStatus();
     }
     setNotifSettings(getNotifSettings());
