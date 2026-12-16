@@ -13,24 +13,66 @@
 // visible dans le bundle). Surchargeable par variables NEXT_PUBLIC_FIREBASE_*.
 // ============================================================
 
-const FIREBASE_CONFIG = {
-  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY || "AIzaSyAr4u1tO8b20ioRXcGC9CSG1y6_3d1gFXo",
-  authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || "fortia-hub.firebaseapp.com",
-  projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || "fortia-hub",
-  storageBucket:
-    process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || "fortia-hub.firebasestorage.app",
-  messagingSenderId:
-    process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID ||
-    process.env.NEXT_PUBLIC_FIREBASE_SENDER_ID ||
-    "291275202129",
-  appId:
-    process.env.NEXT_PUBLIC_FIREBASE_APP_ID ||
-    "1:291275202129:web:a0aac8f870f8af5a5ba270",
-  measurementId: process.env.NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID || "G-ME06MYQG21",
+/** Valeurs officielles du projet FORTIA HUB (repli si l'env est absente/incorrecte). */
+const DEFAULTS = {
+  apiKey: "AIzaSyAr4u1tO8b20ioRXcGC9CSG1y6_3d1gFXo",
+  authDomain: "fortia-hub.firebaseapp.com",
+  projectId: "fortia-hub",
+  storageBucket: "fortia-hub.firebasestorage.app",
+  messagingSenderId: "291275202129",
+  appId: "1:291275202129:web:a0aac8f870f8af5a5ba270",
+  measurementId: "G-ME06MYQG21",
 };
 
+/**
+ * Nettoie une valeur d'environnement : espaces + guillemets parasites
+ * (copier-coller dans Vercel ajoute souvent "…" ou des espaces, ce qui rend
+ * l'appId invalide et provoque « 400 INVALID_ARGUMENT » côté Firebase).
+ */
+function cleanEnv(value: string | undefined, fallback: string): string {
+  const raw = String(value ?? "")
+    .trim()
+    .replace(/^["'`\s]+/, "")
+    .replace(/["'`\s]+$/, "")
+    .trim();
+  return raw || fallback;
+}
+
+const FIREBASE_CONFIG = (() => {
+  const apiKey = cleanEnv(process.env.NEXT_PUBLIC_FIREBASE_API_KEY, DEFAULTS.apiKey);
+  const authDomain = cleanEnv(process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN, DEFAULTS.authDomain);
+  const projectId = cleanEnv(process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID, DEFAULTS.projectId);
+  const storageBucket = cleanEnv(
+    process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET,
+    DEFAULTS.storageBucket
+  );
+  const senderId = cleanEnv(
+    process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID ||
+      process.env.NEXT_PUBLIC_FIREBASE_SENDER_ID,
+    DEFAULTS.messagingSenderId
+  );
+  const rawAppId = cleanEnv(process.env.NEXT_PUBLIC_FIREBASE_APP_ID, DEFAULTS.appId);
+  // Format attendu : 1:291275202129:web:a0aac8f870f8af5a5ba270
+  const appId = /^\d+:\d+:(web|android|ios):[0-9a-fA-F]+$/.test(rawAppId)
+    ? rawAppId
+    : DEFAULTS.appId;
+
+  return {
+    apiKey: /^AIza[0-9A-Za-z_-]{20,}$/.test(apiKey) ? apiKey : DEFAULTS.apiKey,
+    authDomain,
+    projectId: /^[a-z0-9-]+$/.test(projectId) ? projectId : DEFAULTS.projectId,
+    storageBucket,
+    messagingSenderId: /^\d+$/.test(senderId) ? senderId : DEFAULTS.messagingSenderId,
+    appId,
+    measurementId: cleanEnv(
+      process.env.NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID,
+      DEFAULTS.measurementId
+    ),
+  };
+})();
+
 /** Clé publique VAPID du projet Firebase (Console → Cloud Messaging → Web Push). */
-const FCM_VAPID_KEY = process.env.NEXT_PUBLIC_FIREBASE_VAPID_KEY || "";
+const FCM_VAPID_KEY = cleanEnv(process.env.NEXT_PUBLIC_FIREBASE_VAPID_KEY, "");
 
 const TOKEN_STORAGE_KEY = "fortia_fcm_token";
 const FCM_ERROR_KEY = "fortia_fcm_last_error";
@@ -97,6 +139,23 @@ export async function registerFcmToken(): Promise<boolean> {
 
     // Le service worker unique de l'application (/sw.js) reçoit les push.
     const registration = await navigator.serviceWorker.ready;
+
+    // Un abonnement Web Push (clé VAPID serveur) peut déjà exister (repli
+    // précédent). FCM exige un abonnement créé avec SA clé : on résilie l'ancien
+    // (et on le retire côté serveur) pour éviter l'erreur ET une double
+    // notification VAPID + FCM sur le même appareil.
+    try {
+      const existing = await registration.pushManager.getSubscription();
+      if (existing) {
+        const endpoint = existing.endpoint;
+        await existing.unsubscribe().catch(() => {});
+        await fetch(`/api/push?endpoint=${encodeURIComponent(endpoint)}`, {
+          method: "DELETE",
+        }).catch(() => null);
+      }
+    } catch {
+      // ignore
+    }
 
     const token = await getToken(messaging, {
       vapidKey: FCM_VAPID_KEY || undefined,
