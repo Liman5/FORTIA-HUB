@@ -19,7 +19,6 @@ import { notifyUser } from "@/lib/services/notifyUser";
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_MESSAGE_LENGTH = 2000;
 const DUPLICATE_WINDOW_MS = 10_000;
-const NOTIFY_COOLDOWN_MS = 120_000;
 /** Fenêtre pendant laquelle un membre est considéré « en ligne ». */
 const ONLINE_WINDOW_MS = 90_000;
 
@@ -713,7 +712,7 @@ export async function listMessages(
 /**
  * Envoie un message. Contrôles : participant, compte actif, droit d'accès
  * de l'apprenant, longueur, anti-doublon (même message < 10 s), notification
- * de l'autre participant (anti-rafale : 1 notification / 2 min / conversation).
+ * de l'autre participant (aucune limite : chaque message notifie).
  */
 export async function sendMessage(
   userId: string,
@@ -791,34 +790,26 @@ export async function sendMessage(
     },
   });
 
-  // ---- Notification de l'autre participant (anti-rafale) ----
+  // ---- Notification de l'autre participant ----
+  // Aucune limite : CHAQUE message notifie le destinataire (in-app + push).
+  // (Le doublon strict d'un même message < 10 s est déjà filtré plus haut.)
   const recipientId = isInstructor ? conversation.learnerId : conversation.instructorId;
   const linkTab = `messages:${conversation.id}`;
   try {
-    const recent = await prisma.notification.findFirst({
-      where: {
-        userId: recipientId,
-        linkTab,
-        createdAt: { gt: new Date(Date.now() - NOTIFY_COOLDOWN_MS) },
-      },
-      select: { id: true },
+    const contextLabel = conversation.course
+      ? conversation.course.title
+      : conversation.product?.title || "Produit numérique";
+    const isVendorThread = !conversation.courseId;
+    await notifyUser(recipientId, {
+      title: isInstructor
+        ? "Nouveau message d'un membre"
+        : isVendorThread
+          ? "Nouveau message de votre vendeur"
+          : "Nouveau message de votre formateur",
+      message: `${contextLabel} — ${(body || preview).slice(0, 120)}`,
+      type: "info",
+      linkTab,
     });
-    if (!recent) {
-      const contextLabel = conversation.course
-        ? conversation.course.title
-        : conversation.product?.title || "Produit numérique";
-      const isVendorThread = !conversation.courseId;
-      await notifyUser(recipientId, {
-        title: isInstructor
-          ? "Nouveau message d'un membre"
-          : isVendorThread
-            ? "Nouveau message de votre vendeur"
-            : "Nouveau message de votre formateur",
-        message: `${contextLabel} — ${(body || preview).slice(0, 120)}`,
-        type: "info",
-        linkTab,
-      });
-    }
   } catch {
     // Best-effort : un échec de notification ne bloque jamais l'envoi.
   }

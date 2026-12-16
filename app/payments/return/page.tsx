@@ -81,6 +81,23 @@ function ReturnContent() {
   const refunded = order?.paymentStatus === "refunded";
   const [receiptNotice, setReceiptNotice] = useState("");
   const [countdown, setCountdown] = useState(8);
+  // Session présente dans CE contexte ? (retour depuis SasPay : parfois un
+  // autre navigateur que l'application → pas de cookie de session.)
+  const [authed, setAuthed] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/auth/session", { cache: "no-store" })
+      .then((res) => {
+        if (!cancelled) setAuthed(res.ok);
+      })
+      .catch(() => {
+        if (!cancelled) setAuthed(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   /** Lien direct vers le premier produit/formation acheté. */
   const purchaseHref =
@@ -116,7 +133,10 @@ function ReturnContent() {
   // Après confirmation : redirection automatique vers l'achat (annulable en
   // restant sur la page — le compte à rebours est affiché).
   useEffect(() => {
-    if (!paid) return;
+    // Redirection automatique UNIQUEMENT si la session est présente dans ce
+    // contexte : sinon on atterrirait sur « Connectez-vous » (page d'accueil
+    // du navigateur externe) alors que le paiement est bien réussi.
+    if (!paid || authed !== true) return;
     setCountdown(8);
     const tick = setInterval(() => setCountdown((value) => Math.max(0, value - 1)), 1000);
     const redirect = setTimeout(() => {
@@ -126,7 +146,7 @@ function ReturnContent() {
       clearInterval(tick);
       clearTimeout(redirect);
     };
-  }, [paid, purchaseHref]);
+  }, [paid, authed, purchaseHref]);
 
   return (
     <main className="min-h-screen bg-[#021231] text-white flex items-center justify-center px-4 py-10">
@@ -176,6 +196,19 @@ function ReturnContent() {
           <p className="text-xs text-red-300 bg-red-500/10 border border-red-500/30 rounded-xl p-3">
             {message}
           </p>
+        )}
+
+        {paid && authed === false && (
+          <div className="space-y-2 rounded-2xl bg-[#021231] border border-emerald-500/30 p-4 text-left">
+            <p className="text-[11px] font-bold text-emerald-300">
+              Paiement réussi ✅ — revenez dans l&apos;application FORTIA HUB
+            </p>
+            <p className="text-[11px] text-slate-300 leading-relaxed">
+              Vous êtes actuellement dans le navigateur. Vos accès sont déjà actifs : ouvrez
+              l&apos;application (ou votre bibliothèque) pour profiter de votre achat. Aucun
+              nouveau paiement n&apos;est nécessaire.
+            </p>
+          </div>
         )}
 
         {needsLogin && orderId && (
@@ -250,20 +283,25 @@ function ReturnContent() {
             </button>
           )}
           <Link
-            href={paid ? purchaseHref : "/cart"}
+            href={paid ? (authed === false ? "/" : purchaseHref) : "/cart"}
             className="px-4 py-3 rounded-xl bg-[#D69E25] text-[#021231] font-black text-xs hover:bg-amber-400 transition"
           >
-            {paid ? "Accéder à mon achat" : "Retour au panier"}
+            {paid ? (authed === false ? "Ouvrir FORTIA HUB" : "Accéder à mon achat") : "Retour au panier"}
           </Link>
-          <Link
-            href="/"
-            className="px-4 py-3 rounded-xl border border-slate-700 text-slate-300 font-bold text-xs hover:border-slate-500 transition"
-          >
-            Accueil
-          </Link>
+          {/* Lien « Accueil » masqué quand la session n'est pas présente ici :
+              on ne renvoie pas l'utilisateur vers une page qui lui dirait
+              « connectez-vous » alors que son paiement est réussi. */}
+          {authed !== false && (
+            <Link
+              href="/"
+              className="px-4 py-3 rounded-xl border border-slate-700 text-slate-300 font-bold text-xs hover:border-slate-500 transition"
+            >
+              Accueil
+            </Link>
+          )}
         </div>
 
-        {paid && (
+        {paid && authed === true && (
           <p className="text-[11px] text-slate-400">
             Redirection automatique vers votre achat dans {countdown} s…
           </p>
