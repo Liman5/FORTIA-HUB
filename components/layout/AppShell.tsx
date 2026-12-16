@@ -23,7 +23,6 @@ import { registerServiceWorker } from "@/app/registerServiceWorker";
 import { initPwaStore } from "@/lib/pwa/pwaStore";
 import {
   showSystemNotification,
-  getNotifSettings,
   getNotificationPermission,
   requestNotificationPermission,
   subscribeToPush,
@@ -227,11 +226,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     registerServiceWorker();
   }, []);
 
-  // ===== Présence (« en ligne ») + abonnement Web Push automatique =====
-  // • Toutes les 45 s : signale l'activité pour la messagerie (en ligne / vu à …).
-  // • Si l'utilisateur a déjà autorisé les notifications, on enregistre
-  //   l'abonnement Push (nécessaire pour être prévenu d'un nouveau message
-  //   même application fermée).
+  // ===== Présence (« en ligne ») — toutes les 45 s =====
+  // (L'abonnement push de l'appareil est géré par l'effet « activation par
+  //  défaut » ci-dessous, qui couvre aussi les permissions déjà accordées.)
   React.useEffect(() => {
     if (typeof window === "undefined" || !isUserLoggedIn) return;
     const beat = () => {
@@ -239,59 +236,82 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     };
     beat();
     const timer = setInterval(beat, 45000);
-    try {
-      if (getNotifSettings().enabled && getNotificationPermission() === "granted") {
-        // Un seul canal par appareil (évite les notifications en double) :
-        // FCM en priorité, repli sur le Web Push VAPID s'il n'est pas disponible.
-        registerFcmToken()
-          .then((ok) => {
-            if (!ok) return subscribeToPush();
-            return true;
-          })
-          .catch(() => {});
-      }
-    } catch {
-      // Push non supporté : la notification in-app reste disponible.
-    }
     return () => clearInterval(timer);
   }, [isUserLoggedIn]);
 
-  // ===== Invitation à activer les notifications (permission non encore demandée) =====
+  // ===== Notifications : ACTIVATION PAR DÉFAUT sur chaque appareil =====
+  // 1) permission déjà accordée → (ré)enregistrement immédiat du jeton ;
+  // 2) permission « default » → demande immédiate, puis nouvel essai au premier
+  //    geste (les navigateurs exigent un clic pour afficher l'invite) ;
+  // 3) si le navigateur ignore la demande, un bandeau discret reste proposé.
   const [notifPrompt, setNotifPrompt] = React.useState(false);
   const [notifPromptBusy, setNotifPromptBusy] = React.useState(false);
 
+  const subscribeThisDevice = React.useCallback(async () => {
+    // Un seul canal par appareil : FCM prioritaire, repli Web Push VAPID.
+    const ok = await registerFcmToken();
+    if (!ok) await subscribeToPush();
+    return ok;
+  }, []);
+
   React.useEffect(() => {
     if (typeof window === "undefined" || !isUserLoggedIn) return;
-    try {
-      const dismissed = localStorage.getItem("fortia_notif_prompt") === "dismissed";
-      if (!dismissed && getNotificationPermission() === "default") setNotifPrompt(true);
-    } catch {
-      // Stockage indisponible : pas d'invitation.
+
+    const current = getNotificationPermission();
+    if (current === "granted") {
+      subscribeThisDevice().catch(() => {});
+      setNotifPrompt(false);
+      return;
     }
-  }, [isUserLoggedIn]);
+    // Refus explicite de l'utilisateur : on respecte son choix.
+    if (current !== "default") return;
+
+    let cancelled = false;
+
+    const askAndSubscribe = async () => {
+      try {
+        const permission = await requestNotificationPermission();
+        if (cancelled) return false;
+        if (permission === "granted") {
+          await subscribeThisDevice();
+          setNotifPrompt(false);
+          return true;
+        }
+        if (permission === "default") setNotifPrompt(true);
+      } catch {
+        setNotifPrompt(true);
+      }
+      return false;
+    };
+
+    // Tentative immédiate (PWA / navigateurs qui l'acceptent sans geste).
+    askAndSubscribe();
+
+    // Premier geste utilisateur : nouvelle tentative (exigée par Chrome/Safari).
+    const events: Array<keyof WindowEventMap> = ["pointerdown", "touchstart", "keydown"];
+    const onFirstGesture = () => {
+      cleanup();
+      if (getNotificationPermission() === "default") askAndSubscribe();
+    };
+    const cleanup = () =>
+      events.forEach((name) => window.removeEventListener(name, onFirstGesture, true));
+    events.forEach((name) => window.addEventListener(name, onFirstGesture, true));
+
+    return () => {
+      cancelled = true;
+      cleanup();
+    };
+  }, [isUserLoggedIn, subscribeThisDevice]);
 
   const acceptNotifications = async () => {
     setNotifPromptBusy(true);
     try {
       const permission = await requestNotificationPermission();
-      if (permission === "granted") {
-        // Un seul canal par appareil (FCM prioritaire, repli Web Push VAPID)
-        const ok = await registerFcmToken();
-        if (!ok) await subscribeToPush();
-      }
-    } catch {
-      // refus ou erreur : on ferme simplement l'invitation
-    }
-    setNotifPromptBusy(false);
-    setNotifPrompt(false);
-  };
-
-  const dismissNotifPrompt = () => {
-    try {
-      localStorage.setItem("fortia_notif_prompt", "dismissed");
+      if (permission === "granted") await subscribeThisDevice();
     } catch {
       // ignore
     }
+    setNotifPromptBusy(false);
     setNotifPrompt(false);
   };
 
@@ -520,33 +540,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
 
       {/* Robot IA Fortia flottant (masqué dans la messagerie : il recouvrirait le composeur) */}
-      {/* Invitation à activer les notifications (une seule fois, fermable) */}
+      {/* Bandeau de secours : uniquement si le navigateur a ignoré la demande
+          automatique (sinon l'appareil est déjà abonné sans aucune action). */}
       {notifPrompt && !isMessagesPage && (
         <div className="fixed bottom-24 sm:bottom-28 left-1/2 -translate-x-1/2 z-[85] w-[calc(100%-2rem)] max-w-sm rounded-2xl bg-[#011D46] border border-[#D69E25]/40 shadow-2xl p-4">
           <p className="text-xs font-black text-white flex items-center gap-2">
-            🔔 Activer les notifications ?
+            🔔 Activer les notifications
           </p>
           <p className="text-[11px] text-slate-300 mt-1 leading-relaxed">
-            Recevez les messages du chat, les devis et les paiements même lorsque l&apos;application
-            est fermée.
+            Votre navigateur demande une confirmation : autorisez les notifications pour recevoir
+            les messages, devis et paiements même application fermée.
           </p>
-          <div className="mt-3 flex gap-2">
-            <button
-              type="button"
-              onClick={dismissNotifPrompt}
-              className="flex-1 py-2 rounded-xl border border-slate-700 text-slate-300 text-[10px] font-black hover:border-slate-500 transition"
-            >
-              Plus tard
-            </button>
-            <button
-              type="button"
-              onClick={acceptNotifications}
-              disabled={notifPromptBusy}
-              className="flex-1 py-2 rounded-xl bg-[#D69E25] text-[#021231] text-[10px] font-black hover:bg-amber-400 transition disabled:opacity-60"
-            >
-              {notifPromptBusy ? "Activation…" : "Activer"}
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={acceptNotifications}
+            disabled={notifPromptBusy}
+            className="mt-3 w-full py-2.5 rounded-xl bg-[#D69E25] text-[#021231] text-[11px] font-black hover:bg-amber-400 transition disabled:opacity-60"
+          >
+            {notifPromptBusy ? "Activation…" : "Activer les notifications"}
+          </button>
         </div>
       )}
 
