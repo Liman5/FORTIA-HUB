@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/services/authSession";
 import { unauthorizedError, withApiRoute } from "@/lib/server/errors";
 import { enforceRateLimit } from "@/lib/server/rateLimits";
 import {
+  ensureDirectConversation,
   ensureLearnerConversation,
   ensureProductConversation,
   listConversations,
@@ -42,6 +43,11 @@ export const POST = withApiRoute(async (req: NextRequest) => {
   await enforceRateLimit("messaging", req, user.id);
 
   const body = await req.json().catch(() => null);
+  if (body?.userId) {
+    // Discussion directe avec un membre (freelance, prestataire…)
+    const result = await ensureDirectConversation(user.id, String(body.userId));
+    return NextResponse.json({ success: true, conversationId: result.conversationId });
+  }
   if (body?.productId) {
     const result = await ensureProductConversation(user.id, String(body.productId));
     return NextResponse.json({ success: true, conversationId: result.conversationId });

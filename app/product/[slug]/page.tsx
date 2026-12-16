@@ -5,7 +5,6 @@ import type { NextRequest } from "next/server";
 import { AppShell } from "@/components/layout/AppShell";
 import { ProductDetail } from "@/components/pages/ProductDetail";
 import { ReviewsSection } from "@/components/reviews/ReviewsSection";
-import { ContactInstructorButton } from "@/components/messaging/ContactInstructorButton";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/services/authSession";
 import { requireAdmin } from "@/lib/server/requireAdmin";
@@ -148,22 +147,14 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
       : [],
   };
 
+  // Le bouton « Contacter le vendeur » est intégré aux actions de la fiche
+  // (visible sans faire défiler) — masqué pour le vendeur lui-même.
+  const canContactSeller = Boolean(product.vendorId || product.storeId) && product.vendorId !== viewer?.id;
+
   return (
     <AppShell>
-      <ProductDetail product={serialized} />
+      <ProductDetail product={serialized} canContactSeller={canContactSeller} />
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pb-12 space-y-4">
-        {(product.vendorId || product.storeId) && product.vendorId !== viewer?.id && (
-          <div className="rounded-2xl bg-[#011D46] border border-slate-700/60 p-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-xs font-black text-white">Une question sur ce produit ?</p>
-              <p className="text-[11px] text-slate-400 font-medium">
-                Écrivez directement au vendeur — échange privé lié à ce produit numérique.
-                Aucun achat requis pour poser une question.
-              </p>
-            </div>
-            <ContactInstructorButton productId={serialized.id} label="Contacter le vendeur" />
-          </div>
-        )}
         <ReviewsSection type="product" targetId={serialized.id} />
       </div>
     </AppShell>
