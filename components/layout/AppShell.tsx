@@ -248,9 +248,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [notifPromptBusy, setNotifPromptBusy] = React.useState(false);
 
   const subscribeThisDevice = React.useCallback(async () => {
-    // Un seul canal par appareil : FCM prioritaire, repli Web Push VAPID.
-    const ok = await registerFcmToken();
-    if (!ok) await subscribeToPush();
+    // Canal principal : Web Push VAPID (fiable, fonctionne application fermée).
+    // FCM uniquement en appoint si VAPID n'a pas pu s'abonner.
+    const ok = await subscribeToPush();
+    if (!ok) await registerFcmToken();
     return ok;
   }, []);
 

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fortia-hub-cache-v8';
+const CACHE_NAME = 'fortia-hub-cache-v9';
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
@@ -271,17 +271,31 @@ self.addEventListener('push', (event) => {
   const body = payload.body || notification.body || '';
   const url = payload.url || data.url || (payload.fcmOptions && payload.fcmOptions.link) || '';
   const tag = payload.tag || data.tag || '';
+  const options = {
+    body,
+    icon: notification.icon || payload.icon || '/pwa-192x192.png',
+    badge: '/pwa-96x96.png',
+    // tag vide = notifications empilées (une par message) au lieu de se
+    // remplacer ; renotify n'est valide que si un tag est fourni.
+    ...(tag ? { tag, renotify: true } : {}),
+    vibrate: [120, 60, 120],
+    silent: false,
+    data: { url, linkTab: payload.linkTab || '' },
+  };
   event.waitUntil(
-    self.registration.showNotification(title, {
-      body,
-      icon: notification.icon || payload.icon || '/pwa-192x192.png',
-      badge: '/pwa-96x96.png',
-      // tag vide = notifications empilées (une par message) au lieu de se
-      // remplacer ; renotify n'est valide que si un tag est fourni.
-      ...(tag ? { tag, renotify: true } : {}),
-      vibrate: [120, 60, 120],
-      silent: false,
-      data: { url, linkTab: payload.linkTab || '' },
-    })
+    (async () => {
+      try {
+        await self.registration.showNotification(title, options);
+      } catch (e) {
+        // Option non supportée par le navigateur → notification minimale
+        // (on ne perd JAMAIS l'affichage de la notification).
+        await self.registration.showNotification(title, {
+          body,
+          icon: '/pwa-192x192.png',
+          badge: '/pwa-96x96.png',
+          data: { url },
+        });
+      }
+    })()
   );
 });

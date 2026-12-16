@@ -140,19 +140,12 @@ export async function registerFcmToken(): Promise<boolean> {
     // Le service worker unique de l'application (/sw.js) reçoit les push.
     const registration = await navigator.serviceWorker.ready;
 
-    // Un abonnement Web Push (clé VAPID serveur) peut déjà exister (repli
-    // précédent). FCM exige un abonnement créé avec SA clé : on résilie l'ancien
-    // (et on le retire côté serveur) pour éviter l'erreur ET une double
-    // notification VAPID + FCM sur le même appareil.
+    // ⚠️ On ne touche JAMAIS à l'abonnement Web Push existant : FCM est un
+    // canal d'appoint. Si un abonnement VAPID est déjà en place (canal
+    // principal, fiable), on ne tente pas FCM pour éviter de le casser.
     try {
       const existing = await registration.pushManager.getSubscription();
-      if (existing) {
-        const endpoint = existing.endpoint;
-        await existing.unsubscribe().catch(() => {});
-        await fetch(`/api/push?endpoint=${encodeURIComponent(endpoint)}`, {
-          method: "DELETE",
-        }).catch(() => null);
-      }
+      if (existing) return false;
     } catch {
       // ignore
     }
@@ -179,21 +172,12 @@ export async function registerFcmToken(): Promise<boolean> {
     return true;
   } catch (error) {
     // Clé VAPID manquante, navigateur sans push, réseau… → on garde la raison
-    // pour l'afficher dans l'espace membre (diagnostic) et on nettoie.
+    // pour l'afficher dans l'espace membre (diagnostic). AUCUNE résiliation
+    // d'abonnement ici : le canal Web Push VAPID reste intact.
     const message = (error as Error)?.message || "erreur inconnue";
     console.warn("[FCM] Enregistrement du jeton impossible:", message);
     try {
       localStorage.setItem(FCM_ERROR_KEY, message.slice(0, 200));
-    } catch {
-      // ignore
-    }
-    // La tentative FCM a pu créer un abonnement Push avec la clé VAPID
-    // FIREBASE : le repli Web Push (autre clé) serait refusé en 403.
-    // On retire cet abonnement pour repartir proprement.
-    try {
-      const registration = await navigator.serviceWorker.ready;
-      const existing = await registration.pushManager.getSubscription();
-      if (existing) await existing.unsubscribe().catch(() => {});
     } catch {
       // ignore
     }
