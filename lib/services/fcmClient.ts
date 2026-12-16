@@ -19,7 +19,10 @@ const FIREBASE_CONFIG = {
   projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || "fortia-hub",
   storageBucket:
     process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || "fortia-hub.firebasestorage.app",
-  messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_SENDER_ID || "291275202129",
+  messagingSenderId:
+    process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID ||
+    process.env.NEXT_PUBLIC_FIREBASE_SENDER_ID ||
+    "291275202129",
   appId:
     process.env.NEXT_PUBLIC_FIREBASE_APP_ID ||
     "1:291275202129:web:a0aac8f870f8af5a5ba270",
