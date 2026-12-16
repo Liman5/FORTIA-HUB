@@ -881,6 +881,30 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
                 </button>
               </div>
 
+              {/* Aide : afficher les notifications en surimpression (pop-up) */}
+              <div className="bg-[#D69E25]/5 p-4 rounded-xl border border-[#D69E25]/25 space-y-1.5">
+                <p className="text-[11px] font-bold text-[#D69E25]">
+                  Voir les notifications s&apos;afficher à l&apos;écran (pop-up)
+                </p>
+                <p className="text-[10px] text-slate-500 leading-relaxed">
+                  L&apos;autorisation se demande automatiquement à l&apos;ouverture de
+                  l&apos;application (bouton « Autoriser » du navigateur). Pour que la
+                  notification <strong>apparaisse en grand sur l&apos;écran</strong> (et pas
+                  seulement l&apos;icône dans la barre d&apos;état), Android doit autoriser les
+                  pop-ups pour Chrome / FORTIA HUB :{" "}
+                  <em>Paramètres → Applications → Chrome (ou FORTIA HUB) → Notifications →
+                  catégorie « Sites » → activer « Afficher en superposition »</em>. Sur iPhone :
+                  ajoutez d&apos;abord l&apos;application à l&apos;écran d&apos;accueil.
+                </p>
+                {notifPermission === 'denied' && (
+                  <p className="text-[10px] text-red-500 font-semibold leading-relaxed">
+                    Les notifications sont bloquées pour ce site : dans le navigateur, touchez
+                    l&apos;icône 🔒 (à côté de l&apos;adresse) → Notifications → Autoriser, puis
+                    rechargez la page.
+                  </p>
+                )}
+              </div>
+
               {/* Toggle réception des alertes */}
               <div className="flex items-center justify-between gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
                 <div className="min-w-0">
