@@ -156,6 +156,9 @@ export async function sendFcmToUser(
                   tag: payload.tag || "",
                 },
                 webpush: {
+                  // Urgency HIGH : demande à Chrome/Android d'afficher la
+                  // notification en surimpression (heads-up) à l'écran.
+                  headers: { Urgency: "high", TTL: "86400" },
                   fcm_options: { link },
                   notification: {
                     icon: "/pwa-192x192.png",

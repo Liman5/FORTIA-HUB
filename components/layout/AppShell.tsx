@@ -18,7 +18,7 @@ import { Sidebar } from "@/components/layout/Sidebar";
 import { FloatingAiAssistant } from "@/components/FloatingAiAssistant";
 import { SearchResultsModal } from "@/components/SearchResultsModal";
 import { AnimatePresence } from "motion/react";
-import { Search, X } from "lucide-react";
+import { Search, X, Bell } from "lucide-react";
 import { registerServiceWorker } from "@/app/registerServiceWorker";
 import { initPwaStore } from "@/lib/pwa/pwaStore";
 import {
@@ -323,15 +323,52 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       // Rafraîchit les données (notifications, commandes…) toutes les 60 secondes
       interval = setInterval(() => {
         refreshPlatformData().catch(() => {});
-      }, 60000);
+      }, 20000);
     }
     return () => {
       if (interval) clearInterval(interval);
     };
   }, [isUserLoggedIn, refreshPlatformData]);
 
-  // ===== Notifications système quand une nouvelle notification in-app arrive =====
+  // ===== Notifications système + bandeau « heads-up » à l'écran =====
   const seenNotifIdsRef = React.useRef<Set<string>>(new Set());
+  const [headsUp, setHeadsUp] = React.useState<{
+    id: string;
+    title: string;
+    message: string;
+    linkTab: string;
+  } | null>(null);
+
+  /** Chemin interne correspondant au lien d'une notification. */
+  const targetOfLink = React.useCallback((linkTab: string): string => {
+    if (linkTab && linkTab.startsWith("messages:")) {
+      return `/messages?c=${encodeURIComponent(linkTab.slice("messages:".length))}`;
+    }
+    switch (linkTab) {
+      case "academy":
+        return "/academy";
+      case "marketplace":
+      case "vendor":
+        return "/vendor";
+      case "instructor":
+        return "/instructor";
+      case "services":
+        return "/services";
+      case "member":
+      case "notifications":
+        return "/member";
+      default:
+        return "/notifications";
+    }
+  }, []);
+
+  // Fermeture automatique du bandeau après 7 secondes.
+  React.useEffect(() => {
+    if (!headsUp) return;
+    const timer = setTimeout(() => setHeadsUp(null), 7000);
+    return () => clearTimeout(timer);
+  }, [headsUp]);
+
   React.useEffect(() => {
     if (typeof window === "undefined") return;
     const notifList = notifications || [];
@@ -340,6 +377,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       notifList.forEach((n) => n && n.id && seenNotifIdsRef.current.add(n.id));
       return;
     }
+    const fresh = notifList.filter(
+      (n) => n && n.id && !n.read && !seenNotifIdsRef.current.has(n.id)
+    );
     notifList.forEach((n) => {
       if (n && n.id && !n.read && !seenNotifIdsRef.current.has(n.id)) {
         seenNotifIdsRef.current.add(n.id);
@@ -351,6 +391,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         });
       }
     });
+    // Bandeau visible À L'ÉCRAN (application ouverte) pour la notification la plus récente.
+    const latest = fresh[fresh.length - 1];
+    if (latest) {
+      setHeadsUp({
+        id: latest.id,
+        title: latest.title || "FORTIA HUB",
+        message: latest.message || "",
+        linkTab: latest.linkTab || "",
+      });
+    }
     // Nettoyage des ids qui n'existent plus (notifications supprimées)
     const existingIds = new Set(notifList.map((n) => n.id));
     seenNotifIdsRef.current = new Set(
@@ -558,6 +608,37 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             className="mt-3 w-full py-2.5 rounded-xl bg-[#D69E25] text-[#021231] text-[11px] font-black hover:bg-amber-400 transition disabled:opacity-60"
           >
             {notifPromptBusy ? "Activation…" : "Activer les notifications"}
+          </button>
+        </div>
+      )}
+
+      {/* Bandeau « heads-up » : la notification s'affiche À L'ÉCRAN (haut),
+          puis disparaît après 7 s — clic = ouvrir la page concernée. */}
+      {headsUp && (
+        <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[130] w-[calc(100%-1.5rem)] max-w-md">
+          <button
+            type="button"
+            onClick={() => {
+              const target = targetOfLink(headsUp.linkTab);
+              setHeadsUp(null);
+              router.push(target);
+            }}
+            className="w-full text-left rounded-2xl bg-[#011D46] border border-[#D69E25]/60 shadow-2xl shadow-black/50 p-3.5 flex items-start gap-3 active:scale-[0.99] transition"
+          >
+            <span className="w-10 h-10 rounded-xl bg-[#D69E25]/15 border border-[#D69E25]/40 flex items-center justify-center shrink-0">
+              <Bell className="w-5 h-5 text-[#D69E25]" />
+            </span>
+            <span className="min-w-0 flex-1 block">
+              <span className="block text-[12px] font-black text-white leading-tight">
+                {headsUp.title}
+              </span>
+              <span className="block text-[11px] text-slate-300 leading-snug line-clamp-2 mt-0.5">
+                {headsUp.message}
+              </span>
+              <span className="block text-[10px] font-bold text-[#D69E25] mt-1">
+                Toucher pour ouvrir
+              </span>
+            </span>
           </button>
         </div>
       )}
