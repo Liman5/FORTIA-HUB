@@ -106,10 +106,16 @@ export async function sendPushToUser(
       } catch (err: any) {
         failed++;
         // Abonnement obsolète ou révoqué par le navigateur → nettoyage
-        if (err?.statusCode === 404 || err?.statusCode === 410) {
+        // 403 = abonnement créé avec une AUTRE clé VAPID (ex. tentative FCM) :
+        // inutilisable pour nous → suppression, le client se réabonne proprement.
+        if (err?.statusCode === 404 || err?.statusCode === 410 || err?.statusCode === 403) {
           try {
             await prisma.pushSubscription.delete({ where: { id: sub.id } });
-            console.warn("[WEBPUSH] Abonnement invalide supprimé:", sub.endpoint.slice(0, 60));
+            console.warn(
+              "[WEBPUSH] Abonnement inutilisable supprimé (status",
+              err?.statusCode + "):",
+              sub.endpoint.slice(0, 60)
+            );
           } catch (e) {}
         } else {
           console.warn("[WEBPUSH] Envoi échoué (status", err?.statusCode + "):", (err as any)?.message);

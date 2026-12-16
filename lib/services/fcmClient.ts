@@ -33,6 +33,16 @@ const FIREBASE_CONFIG = {
 const FCM_VAPID_KEY = process.env.NEXT_PUBLIC_FIREBASE_VAPID_KEY || "";
 
 const TOKEN_STORAGE_KEY = "fortia_fcm_token";
+const FCM_ERROR_KEY = "fortia_fcm_last_error";
+
+/** Dernière erreur d'enregistrement FCM (affichée dans l'espace membre). */
+export function getFcmLastError(): string {
+  try {
+    return localStorage.getItem(FCM_ERROR_KEY) || "";
+  } catch {
+    return "";
+  }
+}
 
 /** Le navigateur peut-il recevoir des notifications FCM ? */
 export function isFcmSupported(): boolean {
@@ -102,10 +112,32 @@ export async function registerFcmToken(): Promise<boolean> {
     if (!response.ok) return false;
 
     storeFcmToken(token);
+    try {
+      localStorage.removeItem(FCM_ERROR_KEY);
+    } catch {
+      // ignore
+    }
     return true;
   } catch (error) {
-    // Clé VAPID manquante, navigateur sans push, réseau… → silencieux.
-    console.warn("[FCM] Enregistrement du jeton impossible:", (error as Error)?.message);
+    // Clé VAPID manquante, navigateur sans push, réseau… → on garde la raison
+    // pour l'afficher dans l'espace membre (diagnostic) et on nettoie.
+    const message = (error as Error)?.message || "erreur inconnue";
+    console.warn("[FCM] Enregistrement du jeton impossible:", message);
+    try {
+      localStorage.setItem(FCM_ERROR_KEY, message.slice(0, 200));
+    } catch {
+      // ignore
+    }
+    // La tentative FCM a pu créer un abonnement Push avec la clé VAPID
+    // FIREBASE : le repli Web Push (autre clé) serait refusé en 403.
+    // On retire cet abonnement pour repartir proprement.
+    try {
+      const registration = await navigator.serviceWorker.ready;
+      const existing = await registration.pushManager.getSubscription();
+      if (existing) await existing.unsubscribe().catch(() => {});
+    } catch {
+      // ignore
+    }
     return false;
   }
 }
