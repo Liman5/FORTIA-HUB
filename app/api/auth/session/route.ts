@@ -7,6 +7,7 @@ import {
   setSessionCookie,
 } from "@/lib/services/authSession";
 import { isTwoFactorEnabled } from "@/lib/services/twoFactor";
+import { notifyUser } from "@/lib/services/notifyUser";
 
 export const dynamic = "force-dynamic";
 
@@ -49,7 +50,18 @@ export async function GET(request: NextRequest) {
  */
 export async function DELETE(request: NextRequest) {
   try {
+    // Notification de sécurité AVANT de révoquer (on a encore l'identité).
+    const currentUser = await getCurrentUser(request).catch(() => null);
     await revokeSession(request);
+    if (currentUser?.id) {
+      await notifyUser(currentUser.id, {
+        title: "Déconnexion de votre compte",
+        message:
+          "Une déconnexion a été effectuée sur votre compte FORTIA HUB. Si ce n'était pas vous, changez votre mot de passe et activez la 2FA.",
+        type: "warning",
+        linkTab: "member",
+      }).catch(() => null);
+    }
     const response = NextResponse.json({ success: true, message: "Déconnexion réussie." });
     clearSessionCookie(response);
     return response;

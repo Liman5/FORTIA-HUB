@@ -1,0 +1,128 @@
+"use client";
+
+// ============================================================
+// FORTIA HUB — Firebase Cloud Messaging (client / navigateur)
+// ------------------------------------------------------------
+// • Demande (ou réutilise) l'autorisation de notification.
+// • Récupère un jeton FCM pour CE navigateur et l'enregistre côté serveur
+//   (POST /api/push/fcm) — l'identité vient du cookie de session.
+// • Le service worker existant (/sw.js) affiche les notifications reçues
+//   lorsque l'application est fermée (payload FCM géré dans sw.js).
+//
+// La configuration Firebase ci-dessous est PUBLIQUE (elle est de toute façon
+// visible dans le bundle). Surchargeable par variables NEXT_PUBLIC_FIREBASE_*.
+// ============================================================
+
+const FIREBASE_CONFIG = {
+  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY || "AIzaSyAr4u1tO8b20ioRXcGC9CSG1y6_3d1gFXo",
+  authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || "fortia-hub.firebaseapp.com",
+  projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || "fortia-hub",
+  storageBucket:
+    process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || "fortia-hub.firebasestorage.app",
+  messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_SENDER_ID || "291275202129",
+  appId:
+    process.env.NEXT_PUBLIC_FIREBASE_APP_ID ||
+    "1:291275202129:web:a0aac8f870f8af5a5ba270",
+  measurementId: process.env.NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID || "G-ME06MYQG21",
+};
+
+/** Clé publique VAPID du projet Firebase (Console → Cloud Messaging → Web Push). */
+const FCM_VAPID_KEY = process.env.NEXT_PUBLIC_FIREBASE_VAPID_KEY || "";
+
+const TOKEN_STORAGE_KEY = "fortia_fcm_token";
+
+/** Le navigateur peut-il recevoir des notifications FCM ? */
+export function isFcmSupported(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    "serviceWorker" in navigator &&
+    "PushManager" in window &&
+    "Notification" in window
+  );
+}
+
+export function getStoredFcmToken(): string {
+  try {
+    return localStorage.getItem(TOKEN_STORAGE_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+function storeFcmToken(token: string) {
+  try {
+    if (token) localStorage.setItem(TOKEN_STORAGE_KEY, token);
+    else localStorage.removeItem(TOKEN_STORAGE_KEY);
+  } catch {
+    // stockage indisponible : le jeton reste en base
+  }
+}
+
+/**
+ * Enregistre le jeton FCM de ce navigateur pour l'utilisateur connecté.
+ * Retourne true si le serveur a accepté le jeton.
+ */
+export async function registerFcmToken(): Promise<boolean> {
+  if (!isFcmSupported()) return false;
+  if (Notification.permission !== "granted") return false;
+
+  try {
+    // Le serveur sait-il envoyer des FCM ? (sinon inutile d'enregistrer)
+    const status = await fetch("/api/push/fcm", { cache: "no-store" })
+      .then((r) => r.json().catch(() => null))
+      .catch(() => null);
+    if (!status?.configured) return false;
+
+    const [{ getApps, initializeApp }, { getMessaging, getToken, isSupported }] = await Promise.all([
+      import("firebase/app"),
+      import("firebase/messaging"),
+    ]);
+    if (!(await isSupported())) return false;
+
+    const app = getApps().length > 0 ? getApps()[0] : initializeApp(FIREBASE_CONFIG);
+    const messaging = getMessaging(app);
+
+    // Le service worker unique de l'application (/sw.js) reçoit les push.
+    const registration = await navigator.serviceWorker.ready;
+
+    const token = await getToken(messaging, {
+      vapidKey: FCM_VAPID_KEY || undefined,
+      serviceWorkerRegistration: registration,
+    });
+    if (!token) return false;
+
+    const response = await fetch("/api/push/fcm", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token, platform: "web" }),
+    });
+    if (!response.ok) return false;
+
+    storeFcmToken(token);
+    return true;
+  } catch (error) {
+    // Clé VAPID manquante, navigateur sans push, réseau… → silencieux.
+    console.warn("[FCM] Enregistrement du jeton impossible:", (error as Error)?.message);
+    return false;
+  }
+}
+
+/** Désinscrit ce navigateur (désactivation des notifications). */
+export async function unregisterFcmToken(): Promise<void> {
+  const token = getStoredFcmToken();
+  try {
+    const { getApps } = await import("firebase/app");
+    const { getMessaging, deleteToken } = await import("firebase/messaging");
+    if (getApps().length > 0) {
+      await deleteToken(getMessaging(getApps()[0])).catch(() => false);
+    }
+  } catch {
+    // ignore
+  }
+  if (token) {
+    await fetch(`/api/push/fcm?token=${encodeURIComponent(token)}`, { method: "DELETE" }).catch(
+      () => null
+    );
+  }
+  storeFcmToken("");
+}

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fortia-hub-cache-v6';
+const CACHE_NAME = 'fortia-hub-cache-v7';
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
@@ -197,9 +197,20 @@ self.addEventListener('notificationclick', (event) => {
   event.notification.close();
 
   const data = event.notification.data || {};
-  let targetPath = data.url && typeof data.url === 'string' && data.url.startsWith('/')
-    ? data.url
-    : '/';
+  // Une URL FCM est absolue (https://fortiahub.com/...) : on ne garde que le chemin.
+  let targetPath = '/';
+  if (data.url && typeof data.url === 'string') {
+    if (data.url.startsWith('/')) {
+      targetPath = data.url;
+    } else {
+      try {
+        const parsed = new URL(data.url);
+        targetPath = `${parsed.pathname}${parsed.search}${parsed.hash}` || '/';
+      } catch (e) {
+        targetPath = '/';
+      }
+    }
+  }
 
   if (!data.url) {
     switch (data.linkTab) {
@@ -244,7 +255,7 @@ self.addEventListener('notificationclose', (event) => {
   event.notification.close();
 });
 
-// Réception push (Web Push standard / VAPID)
+// Réception push (Web Push standard / VAPID + Firebase Cloud Messaging)
 self.addEventListener('push', (event) => {
   let payload = {};
   try {
@@ -252,13 +263,21 @@ self.addEventListener('push', (event) => {
   } catch (e) {
     payload = { title: 'FORTIA HUB', body: event.data ? event.data.text() : '' };
   }
+  // Compatibilité : Web Push VAPID (title/body à la racine) ET FCM
+  // (notification.title / notification.body + data.url).
+  const notification = payload.notification || {};
+  const data = payload.data || {};
+  const title = payload.title || notification.title || 'FORTIA HUB';
+  const body = payload.body || notification.body || '';
+  const url = payload.url || data.url || (payload.fcmOptions && payload.fcmOptions.link) || '';
+  const tag = payload.tag || data.tag || 'fortia-push';
   event.waitUntil(
-    self.registration.showNotification(payload.title || 'FORTIA HUB', {
-      body: payload.body || '',
-      icon: payload.icon || '/pwa-192x192.png',
+    self.registration.showNotification(title, {
+      body,
+      icon: notification.icon || payload.icon || '/pwa-192x192.png',
       badge: '/pwa-96x96.png',
-      tag: payload.tag || 'fortia-push',
-      data: { url: payload.url || '', linkTab: payload.linkTab || '' },
+      tag,
+      data: { url, linkTab: payload.linkTab || '' },
     })
   );
 });

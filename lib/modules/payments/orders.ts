@@ -16,6 +16,7 @@ import {
 import { grantEntitlement, type EntitlementDb } from "./entitlements";
 import { fromMinorUnits } from "./money";
 import { resolveOrderItems } from "./pricing";
+import { notifyUser } from "@/lib/services/notifyUser";
 import { activateSubscriptionForOrder } from "./subscriptions";
 import {
   PaymentError,
@@ -240,6 +241,7 @@ export async function markOrderPaid(
     throw new PaymentError(409, "ORDER_CLOSED", "Cette commande est clôturée.");
   }
 
+  let justPaid = false;
   await prisma.$transaction(async (tx) => {
     let transitioned = order.status === "Paye";
 
@@ -306,8 +308,36 @@ export async function markOrderPaid(
           data: { status: "paid", paidAt: new Date() },
         });
       }
+      justPaid = true;
     }
   });
+
+  // Notifications (best-effort) : acheteur + vendeurs/formateurs des devis réglés.
+  if (justPaid) {
+    try {
+      await notifyUser(order.buyerUserId!, {
+        title: "Paiement confirmé 🎉",
+        message: `${order.productTitle || "Votre commande"} — votre accès est actif sur FORTIA HUB.`,
+        type: "success",
+        linkTab: "member",
+      });
+      for (const item of order.items) {
+        const metadata = (item.metadata || {}) as Record<string, unknown>;
+        if (!metadata.quoteId) continue;
+        const sellerId = String(metadata.sellerId || "");
+        if (!sellerId) continue;
+        const conversationId = String(metadata.conversationId || "");
+        await notifyUser(sellerId, {
+          title: "Devis payé 💰",
+          message: `${item.title} — le client a réglé la facture dans le chat.`,
+          type: "success",
+          linkTab: conversationId ? `messages:${conversationId}` : "vendor",
+        });
+      }
+    } catch {
+      // Une notification ne doit jamais bloquer la confirmation du paiement.
+    }
+  }
 
   return prisma.marketplaceOrder.findUnique({ where: { id: orderId } });
 }
