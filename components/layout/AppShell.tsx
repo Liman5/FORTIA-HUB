@@ -240,9 +240,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     const timer = setInterval(beat, 45000);
     try {
       if (getNotifSettings().enabled && getNotificationPermission() === "granted") {
-        subscribeToPush().catch(() => {});
-        // Firebase Cloud Messaging : jeton de l'appareil (canal complémentaire)
-        registerFcmToken().catch(() => {});
+        // Un seul canal par appareil (évite les notifications en double) :
+        // FCM en priorité, repli sur le Web Push VAPID s'il n'est pas disponible.
+        registerFcmToken()
+          .then((ok) => {
+            if (!ok) return subscribeToPush();
+            return true;
+          })
+          .catch(() => {});
       }
     } catch {
       // Push non supporté : la notification in-app reste disponible.
