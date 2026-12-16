@@ -25,6 +25,7 @@ import {
   showSystemNotification,
   getNotifSettings,
   getNotificationPermission,
+  requestNotificationPermission,
   subscribeToPush,
 } from "@/lib/services/appNotifications";
 import { pingPresence } from "@/lib/services/messagingClient";
@@ -255,6 +256,45 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return () => clearInterval(timer);
   }, [isUserLoggedIn]);
 
+  // ===== Invitation à activer les notifications (permission non encore demandée) =====
+  const [notifPrompt, setNotifPrompt] = React.useState(false);
+  const [notifPromptBusy, setNotifPromptBusy] = React.useState(false);
+
+  React.useEffect(() => {
+    if (typeof window === "undefined" || !isUserLoggedIn) return;
+    try {
+      const dismissed = localStorage.getItem("fortia_notif_prompt") === "dismissed";
+      if (!dismissed && getNotificationPermission() === "default") setNotifPrompt(true);
+    } catch {
+      // Stockage indisponible : pas d'invitation.
+    }
+  }, [isUserLoggedIn]);
+
+  const acceptNotifications = async () => {
+    setNotifPromptBusy(true);
+    try {
+      const permission = await requestNotificationPermission();
+      if (permission === "granted") {
+        // Un seul canal par appareil (FCM prioritaire, repli Web Push VAPID)
+        const ok = await registerFcmToken();
+        if (!ok) await subscribeToPush();
+      }
+    } catch {
+      // refus ou erreur : on ferme simplement l'invitation
+    }
+    setNotifPromptBusy(false);
+    setNotifPrompt(false);
+  };
+
+  const dismissNotifPrompt = () => {
+    try {
+      localStorage.setItem("fortia_notif_prompt", "dismissed");
+    } catch {
+      // ignore
+    }
+    setNotifPrompt(false);
+  };
+
   // ===== Notifications "comme une app" : rafraîchissement périodique (quasi temps réel) =====
   React.useEffect(() => {
     if (typeof window === "undefined") return;
@@ -480,6 +520,36 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
 
       {/* Robot IA Fortia flottant (masqué dans la messagerie : il recouvrirait le composeur) */}
+      {/* Invitation à activer les notifications (une seule fois, fermable) */}
+      {notifPrompt && !isMessagesPage && (
+        <div className="fixed bottom-24 sm:bottom-28 left-1/2 -translate-x-1/2 z-[85] w-[calc(100%-2rem)] max-w-sm rounded-2xl bg-[#011D46] border border-[#D69E25]/40 shadow-2xl p-4">
+          <p className="text-xs font-black text-white flex items-center gap-2">
+            🔔 Activer les notifications ?
+          </p>
+          <p className="text-[11px] text-slate-300 mt-1 leading-relaxed">
+            Recevez les messages du chat, les devis et les paiements même lorsque l&apos;application
+            est fermée.
+          </p>
+          <div className="mt-3 flex gap-2">
+            <button
+              type="button"
+              onClick={dismissNotifPrompt}
+              className="flex-1 py-2 rounded-xl border border-slate-700 text-slate-300 text-[10px] font-black hover:border-slate-500 transition"
+            >
+              Plus tard
+            </button>
+            <button
+              type="button"
+              onClick={acceptNotifications}
+              disabled={notifPromptBusy}
+              className="flex-1 py-2 rounded-xl bg-[#D69E25] text-[#021231] text-[10px] font-black hover:bg-amber-400 transition disabled:opacity-60"
+            >
+              {notifPromptBusy ? "Activation…" : "Activer"}
+            </button>
+          </div>
+        </div>
+      )}
+
       {!isMessagesPage && <FloatingAiAssistant />}
 
       {/* Confirmation de déconnexion */}
