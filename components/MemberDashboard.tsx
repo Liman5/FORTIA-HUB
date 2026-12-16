@@ -53,6 +53,7 @@ import {
   MessageSquare,
 } from 'lucide-react';
 import { fetchUnreadSummary } from '@/lib/services/messagingClient';
+import { registerFcmToken, unregisterFcmToken } from '@/lib/services/fcmClient';
 import { ProfileHeader } from '@/components/member/ProfileHeader';
 import { useFavorites } from '@/lib/store/favoritesStore';
 import { ProfilePersonalCard } from '@/components/member/ProfilePersonalCard';
@@ -185,6 +186,8 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
       // Enregistre le PushSubscription (Web Push) pour recevoir les notifications
       // même lorsque l'application est fermée.
       await subscribeToPush();
+      // … et le jeton Firebase Cloud Messaging (second canal push).
+      await registerFcmToken();
     }
     setNotifSettings(getNotifSettings());
     setNotifBusy(false);
@@ -202,8 +205,9 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
         await handleEnableNotifications();
       }
     } else {
-      // Désactivation : résilie l'abonnement Web Push
+      // Désactivation : résilie l'abonnement Web Push et le jeton FCM
       await unsubscribeFromPush();
+      await unregisterFcmToken();
     }
     setNotifSettings(getNotifSettings());
   };

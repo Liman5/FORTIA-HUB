@@ -6,6 +6,7 @@
 // ============================================================
 import { prisma } from "@/lib/prisma";
 import { sendPushToUser } from "./webPush";
+import { sendFcmToUser } from "./fcmPush";
 
 /** Mappe un onglet interne (linkTab) vers une URL de l'application. */
 export function notifTargetUrl(linkTab?: string): string {
@@ -73,6 +74,18 @@ export async function notifyUser(userId: string, data: NotifyUserData): Promise<
     });
   } catch (e: any) {
     console.warn("[NOTIFY] Envoi Web Push impossible:", e?.message);
+  }
+
+  // 3. Firebase Cloud Messaging (mêmes appareils, canal complémentaire)
+  try {
+    await sendFcmToUser(userId, {
+      title: data.title,
+      body: data.message,
+      url: notifTargetUrl(data.linkTab),
+      tag: notifId || undefined,
+    });
+  } catch (e: any) {
+    console.warn("[NOTIFY] Envoi FCM impossible:", e?.message);
   }
 
   return notifId;

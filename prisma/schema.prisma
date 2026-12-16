@@ -247,6 +247,7 @@ model User {
   trainingCenters       TrainingCenter[]     @relation("TrainingCenters")
   teachingCourses       Course[]            @relation("TeachingCourses")
   pushSubscriptions     PushSubscription[]
+  fcmTokens             FcmToken[]
   subscriptions         Subscription[]
   entitlements          Entitlement[]
   lessonProgress        CourseLessonProgress[]
@@ -1708,6 +1709,27 @@ model DataArchive {
   @@index([tableName])
   @@index([archivedAt])
   @@map("data_archive")
+}
+
+// ============================================================
+// NOTIFICATIONS FIREBASE CLOUD MESSAGING (FCM)
+// ------------------------------------------------------------
+// Un jeton = un appareil/navigateur abonné. Envoyé par le client
+// après autorisation, associé au compte connecté (cookie JWT).
+// ============================================================
+model FcmToken {
+  id         String    @id @default(uuid())
+  userId     String    @map("user_id")
+  token      String    @unique
+  platform   String    @default("web")
+  userAgent  String    @default("") @map("user_agent")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  lastUsedAt DateTime? @map("last_used_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("fcm_tokens")
 }
 
 // ============================================================

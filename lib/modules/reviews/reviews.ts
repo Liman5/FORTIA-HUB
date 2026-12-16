@@ -12,6 +12,7 @@
 import { prisma } from "@/lib/prisma";
 import { AppError } from "@/lib/server/errors";
 import { hasEntitlement } from "@/lib/modules/payments/entitlements";
+import { notifyUser } from "@/lib/services/notifyUser";
 import {
   cleanComment,
   computeReviewStats,
@@ -326,6 +327,20 @@ export async function upsertReview(
     );
   }
 
+  // S'agit-il d'un NOUVEL avis (ou d'une mise à jour) ? Sert à ne pas
+  // notifier deux fois le professionnel.
+  const existingReview =
+    type === "course"
+      ? await prisma.courseReview.findUnique({
+          where: { courseId_userId: { courseId: targetId, userId: actor.id } },
+          select: { id: true },
+        })
+      : await prisma.productReview.findFirst({
+          where: { productId: targetId, userId: actor.id },
+          select: { id: true },
+        });
+  const isNewReview = !existingReview;
+
   let reviewId = "";
   if (type === "course") {
     const saved = await prisma.courseReview.upsert({
@@ -357,6 +372,40 @@ export async function upsertReview(
   }
 
   const stats = await refreshAggregate(type, targetId);
+
+  // Prévenir le formateur / vendeur propriétaire d'un NOUVEL avis (push + in-app).
+  if (isNewReview) {
+    try {
+      let ownerId: string | null = null;
+      let title = "";
+      if (type === "course") {
+        const course = await prisma.course.findUnique({
+          where: { id: targetId },
+          select: { title: true, instructorId: true, center: { select: { ownerId: true } } },
+        });
+        ownerId = course?.instructorId || course?.center?.ownerId || null;
+        title = course?.title || "Votre formation";
+      } else {
+        const product = await prisma.product.findUnique({
+          where: { id: targetId },
+          select: { title: true, vendorId: true, store: { select: { vendorId: true } } },
+        });
+        ownerId = product?.vendorId || product?.store?.vendorId || null;
+        title = product?.title || "Votre produit";
+      }
+      if (ownerId && ownerId !== actor.id) {
+        await notifyUser(ownerId, {
+          title: "Nouvel avis reçu ⭐",
+          message: `${title} — ${rating}/5 : ${comment.slice(0, 90)}`,
+          type: "info",
+          linkTab: type === "course" ? "instructor" : "vendor",
+        });
+      }
+    } catch {
+      // Best-effort
+    }
+  }
+
   return { success: true, reviewId, stats };
 }
 

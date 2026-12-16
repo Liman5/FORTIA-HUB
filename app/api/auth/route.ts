@@ -588,6 +588,14 @@ async function handlePost(request: NextRequest) {
           },
         });
 
+        // Notification de sécurité : nouvelle connexion au compte.
+        await notifyUser(user.id, {
+          title: "Nouvelle connexion à votre compte",
+          message: `Connexion réussie le ${new Date().toLocaleString("fr-FR")}. Si ce n'était pas vous, changez votre mot de passe immédiatement.`,
+          type: "info",
+          linkTab: "member",
+        }).catch(() => null);
+
         if (sessionToken && sessionExpiresAt) {
           setSessionCookie(response, sessionToken, sessionExpiresAt);
         }
@@ -723,6 +731,14 @@ async function handlePost(request: NextRequest) {
           twoFactorEnabled: true,
         },
       });
+
+      // Notification de sécurité : connexion validée par 2FA.
+      await notifyUser(user.id, {
+        title: "Connexion validée (2FA)",
+        message: `Connexion sécurisée le ${new Date().toLocaleString("fr-FR")}. Si ce n'était pas vous, changez votre mot de passe immédiatement.`,
+        type: "info",
+        linkTab: "member",
+      }).catch(() => null);
 
       if (sessionToken && sessionExpiresAt) {
         setSessionCookie(response, sessionToken, sessionExpiresAt);

@@ -36,6 +36,7 @@
     "bcryptjs": "^3.0.3",
     "canvas-confetti": "^1.9.4",
     "dotenv": "^17.2.3",
+    "firebase": "^13.5.1",
     "jose": "^6.2.10",
     "jspdf": "^4.2.1",
     "lucide-react": "^0.546.0",

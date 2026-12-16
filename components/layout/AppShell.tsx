@@ -28,6 +28,7 @@ import {
   subscribeToPush,
 } from "@/lib/services/appNotifications";
 import { pingPresence } from "@/lib/services/messagingClient";
+import { registerFcmToken } from "@/lib/services/fcmClient";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -240,6 +241,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     try {
       if (getNotifSettings().enabled && getNotificationPermission() === "granted") {
         subscribeToPush().catch(() => {});
+        // Firebase Cloud Messaging : jeton de l'appareil (canal complémentaire)
+        registerFcmToken().catch(() => {});
       }
     } catch {
       // Push non supporté : la notification in-app reste disponible.

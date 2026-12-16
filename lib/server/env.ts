@@ -62,6 +62,10 @@ const envSchema = z.object({
   GEMINI_API_KEY: optionalSecret,
   VAPID_PUBLIC_KEY: optionalSecret,
   VAPID_PRIVATE_KEY: optionalSecret,
+  // Firebase Cloud Messaging (service account, côté serveur)
+  FIREBASE_PROJECT_ID: optionalSecret,
+  FIREBASE_CLIENT_EMAIL: optionalSecret,
+  FIREBASE_PRIVATE_KEY: optionalSecret,
 });
 
 export type ServerEnv = z.infer<typeof envSchema>;
