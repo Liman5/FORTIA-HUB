@@ -24,6 +24,7 @@ import { apiWritePlatform } from "@/lib/services/platformWrite";
 import { requestSignedDownloadUrl } from "@/lib/services/paymentsClient";
 import { IbxLightbox } from "@/components/ui/IbxLightbox";
 import { FavoriteButton } from "@/components/ui/FavoriteButton";
+import { ContactInstructorButton } from "@/components/messaging/ContactInstructorButton";
 import { ContentCard } from "@/components/discovery/ContentCard";
 import { toProductItem, type ExplorerItem } from "@/lib/data/explorer";
 import { slugifyCategory } from "@/lib/data/courseCategories";
@@ -65,7 +66,14 @@ export interface ProductDetailData {
  *   réelle de l'achat (jamais de contenu payant exposé avant autorisation).
  * • Thème clair et sombre : uniquement des tokens IBX (aucune couleur dure).
  */
-export function ProductDetail({ product }: { product: ProductDetailData }) {
+export function ProductDetail({
+  product,
+  canContactSeller = true,
+}: {
+  product: ProductDetailData;
+  /** Affiche le bouton « Contacter le vendeur » (chat) dans la fiche. */
+  canContactSeller?: boolean;
+}) {
   const router = useRouter();
   const { addToCart } = useCommerce();
   const { isUserLoggedIn, userProfile } = useAuth();
@@ -425,6 +433,14 @@ export function ProductDetail({ product }: { product: ProductDetailData }) {
                   </button>
                   <FavoriteButton resourceType="product" resourceId={product.id} variant="inline" />
                 </>
+              )}
+              {/* Poser une question au vendeur SANS acheter — discussion privée dans le chat */}
+              {canContactSeller && (
+                <ContactInstructorButton
+                  productId={product.id}
+                  label="Contacter le vendeur"
+                  compact
+                />
               )}
             </div>
 

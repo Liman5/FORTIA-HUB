@@ -157,7 +157,7 @@ export async function ensureLearnerConversation(userId: string, courseId: string
 async function findOrCreateConversation(params: {
   learnerId: string;
   instructorId: string;
-  kind: "course" | "product";
+  kind: "course" | "product" | "direct";
   targetId: string;
   title: string;
 }): Promise<{ id: string }> {
@@ -175,7 +175,9 @@ async function findOrCreateConversation(params: {
         instructorId: params.instructorId,
         ...(params.kind === "course"
           ? { courseId: params.targetId }
-          : { productId: params.targetId }),
+          : params.kind === "product"
+            ? { productId: params.targetId }
+            : {}),
       },
       select: { id: true },
     });
@@ -269,6 +271,38 @@ export async function ensureProductConversation(userId: string, productId: strin
   return { conversationId: conversation.id };
 }
 
+/**
+ * Conversation DIRECTE avec un membre (ex. freelance, prestataire) :
+ * aucun contenu requis — on écrit simplement à la personne.
+ */
+export async function ensureDirectConversation(userId: string, rawTargetId: string) {
+  const targetId = requireUuid(rawTargetId, "Destinataire invalide.");
+  await assertMessagingAllowed(userId);
+  if (targetId === userId) {
+    throw new AppError(400, "SELF_CONVERSATION", "Vous ne pouvez pas vous écrire à vous-même.");
+  }
+
+  const target = await prisma.user.findUnique({
+    where: { id: targetId },
+    select: { id: true, name: true, isActive: true, accountStatus: true },
+  });
+  if (!target) throw new AppError(404, "USER_NOT_FOUND", "Destinataire introuvable.");
+  if (!target.isActive || String(target.accountStatus || "active") !== "active") {
+    throw new AppError(403, "TARGET_UNAVAILABLE", "Ce membre ne peut pas recevoir de messages.");
+  }
+
+  const conversation = await findOrCreateConversation({
+    learnerId: userId,
+    instructorId: targetId,
+    kind: "direct",
+    targetId,
+    title: target.name || "Discussion directe",
+  });
+
+  await touchPresence(userId);
+  return { conversationId: conversation.id };
+}
+
 /** La conversation existe-t-elle APRÈS vérification des droits ? */
 async function loadConversationForUser(userId: string, conversationId: string) {
   const id = requireUuid(conversationId, "Conversation invalide.");
@@ -300,7 +334,7 @@ async function loadConversationForUser(userId: string, conversationId: string) {
   return { conversation, isLearner, isInstructor };
 }
 
-export type ConversationContextKind = "course" | "product";
+export type ConversationContextKind = "course" | "product" | "direct";
 
 /** Ce dont parle le fil : une formation OU un produit numérique. */
 export interface ConversationContext {
@@ -376,6 +410,11 @@ export async function listConversations(
       product: { select: { id: true, title: true, slug: true, image: true } },
       learner: { select: { id: true, name: true, avatar: true, lastActiveAt: true } },
       instructor: { select: { id: true, name: true, avatar: true, lastActiveAt: true } },
+      contexts: {
+        orderBy: { createdAt: "asc" },
+        take: 1,
+        select: { kind: true, targetId: true, title: true },
+      },
     },
   });
 
@@ -396,6 +435,7 @@ export async function listConversations(
 
     const other = isProfessional ? row.learner : row.instructor;
     const professionalRole = professionalRoleOf(row);
+    const subject = row.contexts?.[0] || null;
     const context: ConversationContext = row.course
       ? {
           kind: "course",
@@ -404,13 +444,21 @@ export async function listConversations(
           slug: row.course.slug || "",
           image: row.course.image || "",
         }
-      : {
-          kind: "product",
-          id: row.product?.id || "",
-          title: row.product?.title || "Produit numérique",
-          slug: row.product?.slug || "",
-          image: row.product?.image || "",
-        };
+      : row.product
+        ? {
+            kind: "product",
+            id: row.product.id,
+            title: row.product.title || "Produit numérique",
+            slug: row.product.slug || "",
+            image: row.product.image || "",
+          }
+        : {
+            kind: subject?.kind === "direct" ? "direct" : "product",
+            id: subject?.targetId || "",
+            title: subject?.title || "Discussion directe",
+            slug: "",
+            image: "",
+          };
 
     items.push({
       id: row.id,
@@ -456,13 +504,21 @@ export async function getConversationDetail(userId: string, conversationId: stri
         slug: conversation.course.slug || "",
         image: conversation.course.image || "",
       }
-    : {
-        kind: "product",
-        id: conversation.product?.id || "",
-        title: conversation.product?.title || "Produit numérique",
-        slug: conversation.product?.slug || "",
-        image: conversation.product?.image || "",
-      };
+    : conversation.product
+      ? {
+          kind: "product",
+          id: conversation.product.id,
+          title: conversation.product.title || "Produit numérique",
+          slug: conversation.product.slug || "",
+          image: conversation.product.image || "",
+        }
+      : {
+          kind: "direct",
+          id: "",
+          title: "Discussion directe",
+          slug: "",
+          image: "",
+        };
 
   await touchPresence(userId);
 
@@ -472,7 +528,7 @@ export async function getConversationDetail(userId: string, conversationId: stri
     orderBy: { createdAt: "asc" },
     select: { kind: true, targetId: true, title: true },
   });
-  const courseIds = subjectRows.filter((s) => s.kind !== "product").map((s) => s.targetId);
+  const courseIds = subjectRows.filter((s) => s.kind === "course").map((s) => s.targetId);
   const productIds = subjectRows.filter((s) => s.kind === "product").map((s) => s.targetId);
   const [courseSlugs, productSlugs] = await Promise.all([
     courseIds.length
@@ -483,11 +539,14 @@ export async function getConversationDetail(userId: string, conversationId: stri
       : Promise.resolve([] as Array<{ id: string; slug: string }>),
   ]);
   const contexts = subjectRows.map((subject) => {
-    const kind: "course" | "product" = subject.kind === "product" ? "product" : "course";
+    const kind: "course" | "product" | "direct" =
+      subject.kind === "product" ? "product" : subject.kind === "direct" ? "direct" : "course";
     const slug =
-      kind === "product"
-        ? productSlugs.find((p) => p.id === subject.targetId)?.slug || ""
-        : courseSlugs.find((c) => c.id === subject.targetId)?.slug || "";
+      kind === "direct"
+        ? ""
+        : kind === "product"
+          ? productSlugs.find((p) => p.id === subject.targetId)?.slug || ""
+          : courseSlugs.find((c) => c.id === subject.targetId)?.slug || "";
     return { kind, id: subject.targetId, title: subject.title, slug };
   });
   if (contexts.length === 0) {

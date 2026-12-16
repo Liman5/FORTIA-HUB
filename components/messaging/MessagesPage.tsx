@@ -767,7 +767,9 @@ export function MessagesPage() {
                     )}
                   </p>
                   <p className="text-[10px] text-[#D69E25] font-bold truncate mt-0.5 flex items-center gap-1">
-                    {(item.context?.kind || "course") === "product" ? (
+                    {item.context?.kind === "direct" ? (
+                      <MessageSquare className="w-3 h-3 shrink-0" />
+                    ) : (item.context?.kind || "course") === "product" ? (
                       <Package className="w-3 h-3 shrink-0" />
                     ) : (
                       <BookOpen className="w-3 h-3 shrink-0" />
@@ -843,7 +845,9 @@ export function MessagesPage() {
                   )}
                 </p>
                 <p className="text-[10px] text-[#D69E25] font-bold truncate flex items-center gap-1 mt-0.5">
-                  {(detail?.context?.kind || "course") === "product" ? (
+                  {detail?.context?.kind === "direct" ? (
+                    <MessageSquare className="w-3 h-3 shrink-0" />
+                  ) : (detail?.context?.kind || "course") === "product" ? (
                     <Package className="w-3 h-3 shrink-0" />
                   ) : (
                     <BookOpen className="w-3 h-3 shrink-0" />
@@ -892,16 +896,20 @@ export function MessagesPage() {
                       <CheckCheck className="w-3.5 h-3.5 text-[#D69E25]" />
                       Marquer comme lu
                     </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={openCoursePage}
-                      disabled={!(detail?.context?.slug || detail?.course.slug)}
-                      className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-[11px] font-bold text-slate-200 hover:bg-white/5 transition text-left disabled:opacity-40"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5 text-[#D69E25]" />
-                      {(detail?.context?.kind || "course") === "product" ? "Voir le produit" : "Voir la formation"}
-                    </button>
+                    {detail?.context?.kind !== "direct" && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={openCoursePage}
+                        disabled={!(detail?.context?.slug || detail?.course.slug)}
+                        className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-[11px] font-bold text-slate-200 hover:bg-white/5 transition text-left disabled:opacity-40"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5 text-[#D69E25]" />
+                        {(detail?.context?.kind || "course") === "product"
+                          ? "Voir le produit"
+                          : "Voir la formation"}
+                      </button>
+                    )}
                     <button
                       type="button"
                       role="menuitem"

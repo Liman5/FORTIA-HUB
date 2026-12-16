@@ -11,29 +11,39 @@
 
 import React, { useState } from "react";
 import { MessageSquare, Loader2 } from "lucide-react";
-import { openCourseConversation, openProductConversation } from "@/lib/services/messagingClient";
+import {
+  openCourseConversation,
+  openDirectConversation,
+  openProductConversation,
+} from "@/lib/services/messagingClient";
 
 export function ContactInstructorButton({
   courseId,
   productId,
+  userId,
   label,
   compact = false,
 }: {
   courseId?: string;
   productId?: string;
+  /** Discussion directe avec un membre (freelance, prestataire…). */
+  userId?: string;
   label?: string;
   compact?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const isProduct = !!productId;
+  const isDirect = !!userId && !isProduct && !courseId;
 
   const open = async () => {
     setBusy(true);
     setError("");
-    const result = isProduct
-      ? await openProductConversation(String(productId))
-      : await openCourseConversation(String(courseId || ""));
+    const result = isDirect
+      ? await openDirectConversation(String(userId))
+      : isProduct
+        ? await openProductConversation(String(productId))
+        : await openCourseConversation(String(courseId || ""));
     setBusy(false);
     if (!result.success || !result.conversationId) {
       const message = result.error || "Messagerie indisponible.";
@@ -59,7 +69,8 @@ export function ContactInstructorButton({
         }`}
       >
         {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <MessageSquare className="w-3.5 h-3.5" />}
-        {label || (isProduct ? "Contacter le vendeur" : "Contacter le formateur")}
+        {label ||
+          (isProduct ? "Contacter le vendeur" : isDirect ? "Contacter" : "Contacter le formateur")}
       </button>
       {error && <span className="text-[10px] text-red-300 font-semibold">{error}</span>}
     </span>

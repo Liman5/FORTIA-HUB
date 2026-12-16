@@ -15,7 +15,7 @@ export interface ChatPresence {
 }
 
 export interface ConversationContext {
-  kind: "course" | "product";
+  kind: "course" | "product" | "direct";
   id: string;
   title: string;
   slug: string;
@@ -52,7 +52,7 @@ export interface ConversationDetail {
   };
   context?: ConversationContext;
   /** Tous les sujets rattachés au fil (formations / produits). */
-  contexts?: Array<{ kind: "course" | "product"; id: string; title: string; slug: string }>;
+  contexts?: Array<{ kind: "course" | "product" | "direct"; id: string; title: string; slug: string }>;
   course: { id: string; title: string; slug: string; image: string };
   lastReadAt: string | null;
 }
@@ -137,6 +137,26 @@ export async function openCourseConversation(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ courseId }),
+    });
+    const json = await readJson(response);
+    if (!response.ok || !json?.success) {
+      return { success: false, error: errorOf(json, "Messagerie indisponible.") };
+    }
+    return { success: true, conversationId: String(json.conversationId || "") };
+  } catch {
+    return { success: false, error: "Connexion impossible." };
+  }
+}
+
+/** Ouvre (ou retrouve) une discussion DIRECTE avec un membre (freelance, prestataire…). */
+export async function openDirectConversation(
+  userId: string
+): Promise<{ success: boolean; conversationId?: string; error?: string }> {
+  try {
+    const response = await fetch("/api/messages/conversations", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userId }),
     });
     const json = await readJson(response);
     if (!response.ok || !json?.success) {

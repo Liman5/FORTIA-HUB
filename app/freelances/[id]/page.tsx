@@ -3,14 +3,29 @@
 import React from "react";
 import { useParams, useRouter } from "next/navigation";
 import { AppShell } from "@/components/layout/AppShell";
-import { useMarketplace } from "@/lib/store/domains/contexts";
+import { useAuth, useMarketplace } from "@/lib/store/domains/contexts";
+import { useAppStore } from "@/lib/store/AppStore";
+import { DirectoryLoading } from "@/components/discovery/DirectoryLoading";
+import { ContactInstructorButton } from "@/components/messaging/ContactInstructorButton";
 import { ArrowLeft, BadgeCheck, Star, MapPin, Briefcase } from "lucide-react";
 
 export default function Page() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const { freelances } = useMarketplace();
+  const { userProfile } = useAuth();
+  const { platformLoaded } = useAppStore();
   const profile = (freelances || []).find((item: any) => item.id === params?.id);
+  const ownerUserId = String((profile as { userId?: string } | undefined)?.userId || "");
+
+  // Chargement avant l'état « introuvable » (évite l'effet de flip).
+  if (!platformLoaded) {
+    return (
+      <AppShell>
+        <DirectoryLoading label="Chargement du profil…" />
+      </AppShell>
+    );
+  }
 
   return (
     <AppShell>
@@ -37,6 +52,12 @@ export default function Page() {
                     </div>
                     {profile.bio && <p className="ibx-fg-muted mt-4 text-xs leading-relaxed">{profile.bio}</p>}
                     {profile.skills?.length > 0 && <div className="mt-3 flex flex-wrap gap-1.5">{profile.skills.map((skill: string) => <span key={skill} className="ibx-badge">{skill}</span>)}</div>}
+                    {/* Discuter directement avec le freelance (chat privé, sans engagement) */}
+                    {ownerUserId && ownerUserId !== userProfile?.id && (
+                      <div className="mt-4">
+                        <ContactInstructorButton userId={ownerUserId} label="Contacter" />
+                      </div>
+                    )}
                   </div>
                 </div>
               </section>
