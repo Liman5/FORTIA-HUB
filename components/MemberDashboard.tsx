@@ -135,6 +135,48 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
     setNotifPermission(getNotificationPermission());
   }, []);
 
+  // ===== Push : appareils abonnés + test d'envoi (diagnostic) =====
+  const [pushDevices, setPushDevices] = useState<{ fcm: number; webpush: number; total: number } | null>(null);
+  const [pushTestMsg, setPushTestMsg] = useState('');
+  const [pushTesting, setPushTesting] = useState(false);
+
+  const refreshPushStatus = React.useCallback(async () => {
+    try {
+      const res = await fetch('/api/push/status', { cache: 'no-store' });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success) setPushDevices(json.devices);
+    } catch {
+      // silencieux
+    }
+  }, []);
+
+  React.useEffect(() => {
+    refreshPushStatus();
+  }, [refreshPushStatus]);
+
+  const handleTestPush = async () => {
+    setPushTesting(true);
+    setPushTestMsg('');
+    try {
+      const res = await fetch('/api/push/test', { method: 'POST' });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        setPushTestMsg(json?.error || 'Test impossible.');
+      } else {
+        const total = Number(json.devices?.total || 0);
+        setPushTestMsg(
+          total > 0
+            ? `Notification envoyée sur ${total} appareil(s) — FCM : ${json.devices.fcm}, Web Push : ${json.devices.webpush}.`
+            : "Aucun appareil abonné : appuyez d'abord sur « Autoriser » sur cet appareil."
+        );
+      }
+      refreshPushStatus();
+    } catch {
+      setPushTestMsg('Connexion impossible.');
+    }
+    setPushTesting(false);
+  };
+
   // ===== Messagerie : compteur de messages non lus (badge numéroté) =====
   const [chatUnread, setChatUnread] = useState(0);
   React.useEffect(() => {
@@ -187,6 +229,7 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
       // Messaging en priorite, repli sur le Web Push VAPID s'il n'est pas dispo.
       const fcmOk = await registerFcmToken();
       if (!fcmOk) await subscribeToPush();
+      refreshPushStatus();
     }
     setNotifSettings(getNotifSettings());
     setNotifBusy(false);
@@ -802,6 +845,31 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
                   }`}
                 >
                   {notifBusy ? 'Demande...' : notifPermission === 'granted' ? 'Autorisée ✓' : 'Autoriser'}
+                </button>
+              </div>
+
+              {/* Appareils abonnés + test d'envoi */}
+              <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-slate-900">Appareils notifiés</p>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    {pushDevices
+                      ? pushDevices.total > 0
+                        ? `${pushDevices.total} appareil(s) abonné(s) — FCM : ${pushDevices.fcm}, Web Push : ${pushDevices.webpush}.`
+                        : "Aucun appareil abonné pour ce compte. Appuyez sur « Autoriser » sur l'appareil à notifier."
+                      : "Vérification des appareils…"}
+                  </p>
+                  {pushTestMsg && (
+                    <p className="text-[10px] font-semibold text-emerald-600 mt-1">{pushTestMsg}</p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={handleTestPush}
+                  disabled={pushTesting}
+                  className="shrink-0 px-4 py-2 rounded-xl text-[10px] font-black border border-[#D69E25]/50 text-[#D69E25] hover:bg-[#D69E25]/10 transition disabled:opacity-60"
+                >
+                  {pushTesting ? 'Envoi…' : 'Tester'}
                 </button>
               </div>
 
