@@ -253,8 +253,24 @@ export async function subscribeToPush(): Promise<boolean> {
 
     const registration = await navigator.serviceWorker.ready;
 
-    // Réutilise un abonnement existant s'il est encore valide
+    // Réutilise un abonnement existant SEULEMENT s'il a été créé avec la même
+    // clé VAPID que celle du serveur. Sinon les envois sont refusés (403 VAPID
+    // mismatch : cas d'un abonnement laissé par une tentative Firebase/FCM).
     let subscription: PushSubscription | null = await registration.pushManager.getSubscription();
+    if (subscription) {
+      const options = (
+        subscription as PushSubscription & {
+          options?: { applicationServerKey?: ArrayBuffer | null };
+        }
+      ).options;
+      const usedKey = options?.applicationServerKey
+        ? uint8ArrayToBase64Url(new Uint8Array(options.applicationServerKey))
+        : "";
+      if (usedKey && usedKey !== publicKey) {
+        await subscription.unsubscribe().catch(() => {});
+        subscription = null;
+      }
+    }
     if (!subscription) {
       subscription = await registration.pushManager.subscribe({
         userVisibleOnly: true,
@@ -310,6 +326,13 @@ export async function unsubscribeFromPush(): Promise<boolean> {
     console.warn("[PUSH] Désinscription Web Push impossible:", e);
     return false;
   }
+}
+
+/** Convertit un Uint8Array en base64url (comparaison de clés VAPID). */
+function uint8ArrayToBase64Url(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
 /** Convertit une clé publique base64url en Uint8Array (requis par le Push API). */

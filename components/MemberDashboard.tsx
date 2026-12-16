@@ -53,7 +53,7 @@ import {
   MessageSquare,
 } from 'lucide-react';
 import { fetchUnreadSummary } from '@/lib/services/messagingClient';
-import { registerFcmToken, unregisterFcmToken } from '@/lib/services/fcmClient';
+import { registerFcmToken, unregisterFcmToken, getFcmLastError } from '@/lib/services/fcmClient';
 import { ProfileHeader } from '@/components/member/ProfileHeader';
 import { useFavorites } from '@/lib/store/favoritesStore';
 import { ProfilePersonalCard } from '@/components/member/ProfilePersonalCard';
@@ -139,8 +139,10 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
   const [pushDevices, setPushDevices] = useState<{ fcm: number; webpush: number; total: number } | null>(null);
   const [pushTestMsg, setPushTestMsg] = useState('');
   const [pushTesting, setPushTesting] = useState(false);
+  const [fcmLastError, setFcmLastError] = useState('');
 
   const refreshPushStatus = React.useCallback(async () => {
+    setFcmLastError(getFcmLastError());
     try {
       const res = await fetch('/api/push/status', { cache: 'no-store' });
       const json = await res.json().catch(() => null);
@@ -861,6 +863,12 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
                   </p>
                   {pushTestMsg && (
                     <p className="text-[10px] font-semibold text-emerald-600 mt-1">{pushTestMsg}</p>
+                  )}
+                  {pushDevices && pushDevices.fcm === 0 && (
+                    <p className="text-[10px] font-semibold text-amber-600 mt-1">
+                      Mode Web Push classique actif (FCM indisponible sur cet appareil
+                      {fcmLastError ? ` : ${fcmLastError}` : ""}).
+                    </p>
                   )}
                 </div>
                 <button
