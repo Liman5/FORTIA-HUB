@@ -288,7 +288,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     askAndSubscribe();
 
     // Premier geste utilisateur : nouvelle tentative (exigée par Chrome/Safari).
-    const events: Array<keyof WindowEventMap> = ["pointerdown", "touchstart", "keydown"];
+    const events: Array<keyof WindowEventMap> = ["pointerdown", "touchstart", "click", "keydown"];
     const onFirstGesture = () => {
       cleanup();
       if (getNotificationPermission() === "default") askAndSubscribe();
