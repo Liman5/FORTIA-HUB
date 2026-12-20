@@ -4,8 +4,10 @@ import { getLearnLessonKind, toSafeYoutubeEmbed } from "@/components/learning/le
 import { prisma } from "@/lib/prisma";
 import { assertCourseAccess } from "@/lib/modules/academy/progress";
 import { getCurrentUser } from "@/lib/services/authSession";
-import { getSignedDownloadUrl } from "@/lib/services/r2Storage";
-import { canReadPrivateKey, getStorageActor, parseStorageKey } from "@/lib/server/storageAccess";
+import { getSignedDownloadUrl, probePrivateCourseMedia } from "@/lib/services/r2Storage";
+import { parseStorageKey } from "@/lib/server/storageAccess";
+import { requireAdmin } from "@/lib/server/requireAdmin";
+import { boundedLessonMedia, isDirectExternalSupport, lessonMediaMatchesCourse } from "@/lib/data/lessonMediaStatus";
 import { enforceRateLimit } from "@/lib/server/rateLimits";
 import { AppError, forbiddenError, notFoundError, unauthorizedError, withApiRoute } from "@/lib/server/errors";
 
@@ -22,12 +24,13 @@ async function resolveLessonMedia(req: NextRequest, offline: boolean) {
     where: { id: lessonId, chapter: { course: { isPublished: true } } },
     select: {
       type: true, content: true, videoUrl: true, videoProtected: true, videoCodeHash: true,
-      chapter: { select: { courseId: true } },
+      chapter: { select: { course: { select: { id: true, title: true, categoryLabel: true, price: true, isPublished: true, instructorId: true, centerId: true, center: { select: { ownerId: true } } } } } },
     },
   });
   if (!lesson) throw notFoundError("Leçon introuvable.");
-  const courseId = lesson.chapter.courseId;
-  await assertCourseAccess(user.id, courseId);
+  const course = lesson.chapter.course;
+  const courseId = course.id;
+  const access = await assertCourseAccess(user.id, courseId, course);
   const reference = lesson.videoUrl.trim();
   const kind = getLearnLessonKind(lesson.type, lesson.content, reference);
   if (!reference || (kind !== "video" && kind !== "pdf")) throw notFoundError("Ce support n’est pas disponible.");
@@ -62,20 +65,31 @@ async function resolveLessonMedia(req: NextRequest, offline: boolean) {
   }
 
   const parsed = parseStorageKey(key);
-  if (parsed) {
+  if (parsed?.folder === "course-media") {
     // Resolve only the exact underlying course media, preserving storage authorization too.
-    if (parsed.folder !== "course-media" || parsed.entityId !== courseId) throw forbiddenError();
-    const actor = await getStorageActor(req);
-    if (!actor || !(await canReadPrivateKey(actor, parsed))) throw forbiddenError();
-    const url = await getSignedDownloadUrl(key, 3600, kind === "pdf" ? { contentType: "application/pdf", disposition: "inline" } : undefined);
+    if (!lessonMediaMatchesCourse(parsed.entityId, {
+      courseId, centerId: course.centerId, instructorId: course.instructorId, centerOwnerId: course.center?.ownerId,
+    })) throw forbiddenError();
+    const eligible = access.entitled || Number(course.price) === 0 || course.instructorId === user.id;
+    if (!eligible && !await requireAdmin(req)) throw forbiddenError();
+    let url: string;
+    try {
+      if (await probePrivateCourseMedia(key) === "missing") {
+        throw new AppError(404, "LESSON_MEDIA_MISSING", "Le fichier de cette leçon est introuvable.");
+      }
+      url = await getSignedDownloadUrl(key, 3600, kind === "pdf" ? { contentType: "application/pdf", disposition: "inline" } : undefined);
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      throw new AppError(503, "LESSON_MEDIA_UNREACHABLE", "Le stockage de la leçon ne répond pas pour le moment.");
+    }
     return NextResponse.json({ success: true, url, kind, offline: kind === "video", expiresIn: 3600 }, { headers: noStore });
   }
   // Older public media links remain readable; no untrusted URL is fetched on the server.
-  if (external?.protocol === "https:" && !external.username && !external.password && ![...external.searchParams.keys()].some((field) => field.toLowerCase() === "x-amz-signature")) {
+  if (external && isDirectExternalSupport(external, kind, parsed?.folder)) {
     return NextResponse.json({ success: true, url: external.href, kind, offline: kind === "video" }, { headers: noStore });
   }
   throw notFoundError("Lien du support indisponible.");
 }
 
-export const GET = withApiRoute((req: NextRequest) => resolveLessonMedia(req, false));
+export const GET = withApiRoute((req: NextRequest) => boundedLessonMedia(() => resolveLessonMedia(req, false), () => new AppError(503, "LESSON_MEDIA_TIMEOUT", "Le chargement de la leçon prend trop de temps.")));
 export const POST = withApiRoute((req: NextRequest) => resolveLessonMedia(req, true));

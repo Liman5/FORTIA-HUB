@@ -8,6 +8,9 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
 import { uuidOrNull } from "@/lib/validation/common";
+import { normalizeSeasonalCampaign } from "@/lib/data/seasonalCampaign";
+import { writeSeasonalCampaign } from "@/lib/server/seasonalCampaign";
+import { invalidateResponseCache } from "@/lib/server/responseCache";
 import type { WriteHandlerContext } from "../types";
 
 export async function handleContentAction(
@@ -16,6 +19,13 @@ export async function handleContentAction(
 ): Promise<Response | null> {
   const { auth, data } = context;
   switch (action) {
+    case "save-seasonal-campaign": {
+      const campaign = await writeSeasonalCampaign(normalizeSeasonalCampaign(data));
+      invalidateResponseCache("GET /api/bootstrap");
+      invalidateResponseCache("GET /api/site");
+      return NextResponse.json({ success: true, message: "Campagne enregistrée.", campaign });
+    }
+
     /**
      * Configuration d'AFFICHAGE des prix.
      * Aucune conversion de transaction : seuls le taux d'affichage et

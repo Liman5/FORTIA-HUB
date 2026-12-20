@@ -31,6 +31,10 @@ import { uploadFileToR2 } from "@/lib/services/clientUpload";
 import { ChatAppearance, useChatTheme } from "./ChatAppearance";
 import { matchesChatSearch } from "./chatAppearanceModel";
 import styles from "./FortiaMessages.module.css";
+import quoteStyles from "./FortiaQuote.module.css";
+import { FortiaQuoteCard } from "./FortiaQuoteCard";
+import { quoteDraftAmounts, quoteMoney } from "./quotePresentation";
+import { useAuth } from "@/lib/store/domains/contexts";
 
 interface LocalMessage extends ChatMessageItem {
   pending?: boolean;
@@ -80,6 +84,7 @@ function formatPresence(presence?: ChatPresence): string {
 }
 
 export function MessagesPage() {
+  const { userProfile } = useAuth();
   const searchParams = useSearchParams();
   const router = useRouter();
   const initialConversation = searchParams.get("c") || "";
@@ -146,8 +151,22 @@ export function MessagesPage() {
   const [quoteTarget, setQuoteTarget] = useState("");
   const [quoteDiscount, setQuoteDiscount] = useState(0);
   const [quoteBusy, setQuoteBusy] = useState(false);
+  const [quoteError, setQuoteError] = useState("");
+  const [quotePayment, setQuotePayment] = useState("");
+  const quotePaymentLock = useRef(false);
   const [quoteStep, setQuoteStep] = useState<"select" | "review">("select");
   const [quoteSearch, setQuoteSearch] = useState("");
+  const quoteSheet = useRef<HTMLElement>(null);
+  const quoteTrigger = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!quoteOpen) return;
+    const sheet = quoteSheet.current;
+    (sheet?.querySelector<HTMLElement>('input, button:not([disabled])') || sheet)?.focus();
+    return () => { quoteTrigger.current?.focus(); };
+  }, [quoteOpen]);
+  useEffect(() => {
+    if (quoteOpen && quoteStep === "review") quoteSheet.current?.focus();
+  }, [quoteOpen, quoteStep]);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const followLatest = useRef(true);
@@ -283,27 +302,34 @@ export function MessagesPage() {
 
   // ---- Devis : ouverture + envoi ------------------------------------------
   const openQuote = async () => {
+    if (!quoteOpen) quoteTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setMenuOpen(false);
     setQuoteOpen(true);
     setQuoteStep("select");
     setQuoteSearch("");
-    if (quoteOptions) return;
+    setQuoteDiscount(0);
+    setQuoteError("");
+    const thread = activeId;
+    const context = detail?.context;
+    const selectContext = (options: NonNullable<typeof quoteOptions>) => {
+      const hasContext = context?.kind === "course" ? options.courses.some((item) => item.id === context.id && item.priceUsd > 0)
+        : context?.kind === "product" ? options.products.some((item) => item.id === context.id && item.priceUsd > 0) : false;
+      setQuoteTarget(hasContext && context ? `${context.kind}:${context.id}` : "");
+    };
+    if (quoteOptions) { selectContext(quoteOptions); return; }
+    setQuoteTarget("");
     try {
       const response = await fetch("/api/messages/quote-options", { cache: "no-store" });
       const json = await response.json();
-      if (json?.success) {
-        setQuoteOptions(json.data);
-        // Présélectionne le contenu de la conversation s'il est proposé.
-        const ctx = detail?.context;
-        const key = ctx ? `${ctx.kind}:${ctx.id}` : "";
-        const all = [
-          ...(json.data.courses || []).map((c: { id: string }) => `course:${c.id}`),
-          ...(json.data.products || []).map((p: { id: string }) => `product:${p.id}`),
-        ];
-        setQuoteTarget(all.includes(key) ? key : "");
+      if (activeThread.current !== thread) return;
+      if (!response.ok || !json?.success) {
+        setQuoteError(json?.error || "Impossible de charger les contenus pour le devis.");
+        return;
       }
+      setQuoteOptions(json.data);
+      selectContext(json.data);
     } catch {
-      setNotice("Impossible de charger vos contenus pour le devis.");
+      if (activeThread.current === thread) setQuoteError("Impossible de charger les contenus pour le devis.");
     }
   };
 
@@ -311,6 +337,7 @@ export function MessagesPage() {
     if (!activeId || quoteBusy || !quoteTarget) return;
     const [targetType, targetId] = quoteTarget.split(":");
     setQuoteBusy(true);
+    setQuoteError("");
     const result = await createChatQuoteApi(activeId, {
       targetType: targetType === "product" ? "product" : "course",
       targetId,
@@ -318,7 +345,7 @@ export function MessagesPage() {
     });
     setQuoteBusy(false);
     if (!result.success) {
-      setNotice(result.error || "Devis impossible à envoyer.");
+      setQuoteError(result.error || "Devis impossible à envoyer.");
       return;
     }
     setQuoteOpen(false);
@@ -328,6 +355,9 @@ export function MessagesPage() {
 
   // ---- Paiement d'un devis (même tunnel que le panier) -------------------
   const payQuote = async (quoteId: string) => {
+    if (quotePaymentLock.current) return;
+    quotePaymentLock.current = true;
+    setQuotePayment(quoteId);
     setNotice("");
     try {
       const response = await fetch("/api/payments/checkout", {
@@ -351,6 +381,9 @@ export function MessagesPage() {
       window.location.href = `/payments/return?order_id=${json.orderId}&token=${encodeURIComponent(json.returnToken || "")}`;
     } catch {
       setNotice("Connexion impossible : le paiement n'a pas été initialisé.");
+    } finally {
+      quotePaymentLock.current = false;
+      setQuotePayment("");
     }
   };
 
@@ -427,6 +460,7 @@ export function MessagesPage() {
     setDetail(null);
     setPurchases([]);
     setThreadLoading(true);
+    setQuoteOpen(false);
     followLatest.current = true;
     olderRequested.current = false;
     lastIncomingIdRef.current = "";
@@ -694,7 +728,7 @@ export function MessagesPage() {
         priceUsd: item.priceUsd,
         image: item.image || "",
       })),
-    ];
+    ].filter((option) => Number.isFinite(option.priceUsd) && option.priceUsd > 0);
   }, [quoteOptions]);
 
   const filteredQuoteOptions = useMemo(() => {
@@ -704,8 +738,7 @@ export function MessagesPage() {
   }, [allQuoteOptions, quoteSearch]);
 
   const selectedQuoteOption = allQuoteOptions.find((option) => option.key === quoteTarget) || null;
-  const quoteOriginal = selectedQuoteOption ? selectedQuoteOption.priceUsd : 0;
-  const quoteFinal = Math.max(0, quoteOriginal * (1 - quoteDiscount / 100));
+  const draftQuote = quoteDraftAmounts(selectedQuoteOption?.priceUsd || 0, quoteDiscount);
 
   const contextKind = detail?.context?.kind || activeEntry?.context?.kind || "course";
   const contextTitle = detail?.context?.title || detail?.course.title || activeEntry?.context?.title || activeEntry?.course.title;
@@ -909,7 +942,7 @@ export function MessagesPage() {
                         className={styles.menuItem}
                       >
                         <Receipt className="w-3.5 h-3.5 text-[#D69E25]" />
-                        Établir un devis / une facture
+                        Établir un devis
                       </button>
                     )}
                     <button
@@ -1054,66 +1087,17 @@ export function MessagesPage() {
                     {/* ===== Devis / facture (carte dédiée, payable par le client) ===== */}
                     {message.quote && (
                       <div className="flex justify-center py-1">
-                        <div className={styles.quoteCard}>
-                          <div className="flex items-center gap-2 px-4 py-2.5 bg-[#D69E25]/10 border-b border-[#D69E25]/30">
-                            <Receipt className="w-4 h-4 text-[#D69E25]" />
-                            <span className="text-[11px] font-black text-[#D69E25] uppercase tracking-wide">
-                              Devis / Facture
-                            </span>
-                            <span
-                              className={`ml-auto text-[9px] font-black px-2 py-0.5 rounded-full ${
-                                message.quote.status === "paid"
-                                  ? "bg-emerald-500/20 text-emerald-300"
-                                  : message.quote.status === "pending"
-                                    ? "bg-[#D69E25]/20 text-[#D69E25]"
-                                    : "bg-slate-600/30 text-slate-300"
-                              }`}
-                            >
-                              {message.quote.status === "paid"
-                                ? "PAYÉ"
-                                : message.quote.status === "pending"
-                                  ? "EN ATTENTE"
-                                  : message.quote.status === "ordered"
-                                    ? "EN COURS"
-                                    : "ANNULÉ"}
-                            </span>
-                          </div>
-                          <div className="px-4 py-3 space-y-1.5">
-                            <p className="text-xs font-black text-white">{message.quote.title}</p>
-                            <div className="flex items-end gap-2">
-                              {message.quote.finalMinor < message.quote.originalMinor && (
-                                <span className="text-[11px] text-slate-500 line-through font-semibold">
-                                  {(message.quote.originalMinor / 100).toFixed(2)} {message.quote.currency}
-                                </span>
-                              )}
-                              <span className="text-lg font-black text-[#D69E25]">
-                                {(message.quote.finalMinor / 100).toFixed(2)} {message.quote.currency}
-                              </span>
-                              {message.quote.finalMinor < message.quote.originalMinor && (
-                                <span className="text-[10px] font-black text-emerald-400">
-                                  −{Math.round((1 - message.quote.finalMinor / message.quote.originalMinor) * 100)} %
-                                </span>
-                              )}
-                            </div>
-                            {!message.mine && message.quote.status === "pending" && (
-                              <button
-                                type="button"
-                                onClick={() => payQuote(message.quote!.id)}
-                                className="mt-2 w-full py-2.5 rounded-xl bg-[#D69E25] text-[#021231] text-[11px] font-black hover:bg-amber-400 transition"
-                              >
-                                Payer maintenant
-                              </button>
-                            )}
-                            {message.mine && message.quote.status === "pending" && (
-                              <p className="text-[10px] text-slate-400 font-semibold">
-                                En attente de paiement du client.
-                              </p>
-                            )}
-                          </div>
-                        </div>
+                        <FortiaQuoteCard
+                          quote={message.quote}
+                          mine={message.mine}
+                          myName={userProfile?.name}
+                          otherName={detail?.other.name}
+                          createdAt={message.createdAt}
+                          loading={quotePayment === message.quote.id}
+                          onPay={() => void payQuote(message.quote!.id)}
+                        />
                       </div>
                     )}
-
                     {!message.quote && (
                     <div className={styles.messageLine} data-mine={message.mine}>
                       {!message.mine && (
@@ -1271,7 +1255,7 @@ export function MessagesPage() {
                     onClick={openQuote}
                     disabled={sending}
                     className={styles.iconButton}
-                    title="Établir un devis / une facture"
+                    title="Établir un devis"
                     aria-label="Établir un devis"
                   >
                     <Receipt className="w-4 h-4" />
@@ -1459,226 +1443,65 @@ export function MessagesPage() {
             )}
             {/* Fenêtre : établir un devis (formateur / vendeur) */}
             {quoteOpen && (
-              <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
-                <div className="w-full max-w-md rounded-2xl bg-[#011D46] border border-[#D69E25]/40 p-5 space-y-3 max-h-[90vh] overflow-y-auto">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-sm font-black text-white flex items-center gap-2">
-                      <Receipt className="w-4 h-4 text-[#D69E25]" /> Établir un devis
-                    </h3>
-                    <button
-                      type="button"
-                      onClick={() => setQuoteOpen(false)}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-white"
-                      aria-label="Fermer"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-
+              <div className={quoteStyles.overlay} onKeyDown={(event) => {
+                if (event.key === "Escape" && !quoteBusy) { event.preventDefault(); setQuoteOpen(false); }
+                if (event.key !== "Tab") return;
+                const nodes = Array.from(quoteSheet.current?.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled])') || []);
+                if (!nodes.length) return;
+                const first = nodes[0];
+                const last = nodes[nodes.length - 1];
+                const outside = !nodes.includes(document.activeElement as HTMLElement);
+                if (event.shiftKey && (outside || document.activeElement === first)) { event.preventDefault(); last.focus(); }
+                if (!event.shiftKey && (outside || document.activeElement === last)) { event.preventDefault(); first.focus(); }
+              }}>
+                <section ref={quoteSheet} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="fortia-quote-title" className={quoteStyles.sheet}>
+                  <header className={quoteStyles.sheetTitle}>
+                    <div><p className={quoteStyles.eyebrow}>Devis de la conversation</p><h2 id="fortia-quote-title">{quoteStep === "review" ? "Vérifier le devis" : "Créer un devis"}</h2></div>
+                    <button type="button" onClick={() => setQuoteOpen(false)} disabled={quoteBusy} aria-label="Fermer" className={quoteStyles.secondary}><X size={18} aria-hidden="true" /></button>
+                  </header>
+                  <p className={quoteStyles.intro}>{quoteStep === "review"
+                    ? "Le destinataire recevra le devis dans ce fil. L’envoi ne déclenche aucun paiement."
+                    : "1. Sélectionnez un contenu. 2. Vérifiez le montant et le destinataire avant l’envoi."}</p>
+                  {quoteError && <p role="alert" className={quoteStyles.alert}>{quoteError}</p>}
                   {!quoteOptions ? (
-                    <p className="text-[11px] text-slate-400 flex items-center gap-2">
-                      <Loader2 className="w-4 h-4 animate-spin text-[#D69E25]" /> Chargement de vos
-                      contenus…
-                    </p>
+                    quoteError ? <button type="button" onClick={() => void openQuote()} className={quoteStyles.secondary}>Réessayer</button> :
+                      <p role="status" className={quoteStyles.intro}>Chargement de vos contenus…</p>
                   ) : allQuoteOptions.length === 0 ? (
-                    <p className="text-[11px] text-slate-400">
-                      Vous n&apos;avez pas encore de formation ou de produit publié à proposer.
-                    </p>
+                    <p className={quoteStyles.intro}>Aucun produit ou formation payante disponible pour un devis.</p>
                   ) : quoteStep === "review" && selectedQuoteOption ? (
                     <>
-                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wide">
-                        Revue avant envoi
-                      </p>
-                      <div className="rounded-2xl border border-[#D69E25]/40 bg-[#021231] overflow-hidden">
-                        <div className="flex items-center gap-3 p-3">
-                          {selectedQuoteOption.image ? (
-                            <img
-                              src={selectedQuoteOption.image}
-                              alt=""
-                              className="w-14 h-14 rounded-xl object-cover border border-slate-700 shrink-0"
-                            />
-                          ) : (
-                            <span className="w-14 h-14 rounded-xl bg-white/5 border border-slate-700 flex items-center justify-center shrink-0">
-                              {selectedQuoteOption.kind === "product" ? (
-                                <Package className="w-5 h-5 text-[#D69E25]" />
-                              ) : (
-                                <BookOpen className="w-5 h-5 text-[#D69E25]" />
-                              )}
-                            </span>
-                          )}
-                          <div className="min-w-0 flex-1">
-                            <p className="text-[11px] font-black text-white truncate">
-                              {selectedQuoteOption.title}
-                            </p>
-                            <p className="text-[10px] text-slate-400 font-semibold">
-                              {selectedQuoteOption.kind === "product"
-                                ? "Produit numérique"
-                                : "Formation"}
-                            </p>
-                          </div>
-                        </div>
-                        <div className="px-3 pb-3 space-y-1 border-t border-slate-800 pt-2">
-                          <div className="flex items-center justify-between text-[11px] text-slate-400 font-semibold">
-                            <span>Prix d&apos;origine</span>
-                            <span className="line-through">{quoteOriginal.toFixed(2)} USD</span>
-                          </div>
-                          <div className="flex items-center justify-between text-[11px] text-emerald-400 font-bold">
-                            <span>Réduction ({quoteDiscount} %)</span>
-                            <span>− {(quoteOriginal - quoteFinal).toFixed(2)} USD</span>
-                          </div>
-                          <div className="flex items-center justify-between pt-1 border-t border-slate-800">
-                            <span className="text-[11px] font-black text-white">Montant de la facture</span>
-                            <span className="text-lg font-black text-[#D69E25]">
-                              {quoteFinal.toFixed(2)} USD
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <p className="text-[10px] text-slate-400 leading-relaxed">
-                        Le client recevra cette facture dans le chat et pourra la régler
-                        directement (paiement sécurisé sur FORTIA HUB). L&apos;accès au contenu est
-                        débloqué dès le paiement confirmé.
-                      </p>
-
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setQuoteStep("select")}
-                          className="flex-1 py-2.5 rounded-xl border border-slate-700 text-slate-300 text-[11px] font-black hover:border-slate-500 transition"
-                        >
-                          Modifier
-                        </button>
-                        <button
-                          type="button"
-                          onClick={submitQuote}
-                          disabled={quoteBusy}
-                          className="flex-1 py-2.5 rounded-xl bg-[#D69E25] text-[#021231] text-[11px] font-black hover:bg-amber-400 transition disabled:opacity-60 flex items-center justify-center gap-2"
-                        >
-                          {quoteBusy ? (
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                          ) : (
-                            <Send className="w-4 h-4" />
-                          )}
-                          Envoyer le devis
-                        </button>
+                      <FortiaQuoteCard quote={{ ...draftQuote, title: selectedQuoteOption.title, targetType: selectedQuoteOption.kind, status: "draft" }} mine myName={userProfile?.name} otherName={detail?.other.name} />
+                      <div className={quoteStyles.sheetActions}>
+                        <button type="button" onClick={() => setQuoteStep("select")} disabled={quoteBusy} className={quoteStyles.secondary}>Modifier</button>
+                        <button type="button" onClick={() => void submitQuote()} disabled={quoteBusy} className={quoteStyles.primary}><Send size={15} aria-hidden="true" /> {quoteBusy ? "Envoi en cours…" : "Envoyer le devis"}</button>
                       </div>
                     </>
                   ) : (
                     <>
-                      {/* Recherche */}
-                      <div className="relative">
-                        <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-                        <input
-                          value={quoteSearch}
-                          onChange={(e) => setQuoteSearch(e.target.value)}
-                          placeholder="Rechercher une formation ou un produit…"
-                          className="w-full bg-[#021231] border border-slate-700 rounded-xl pl-8 pr-3 py-2.5 text-[11px] text-white placeholder-slate-500 focus:outline-none focus:border-[#D69E25]"
-                        />
+                      <input autoFocus value={quoteSearch} onChange={(event) => setQuoteSearch(event.target.value)} aria-label="Rechercher un contenu" placeholder="Rechercher un produit ou une formation" className={quoteStyles.search} />
+                      <div className={quoteStyles.list} aria-label="Contenus disponibles">
+                        {filteredQuoteOptions.length === 0 && <p className={quoteStyles.intro}>Aucun contenu ne correspond à la recherche.</p>}
+                        {filteredQuoteOptions.map((option) => (
+                          <button key={option.key} type="button" onClick={() => setQuoteTarget(option.key)} aria-pressed={quoteTarget === option.key} className={quoteStyles.option}>
+                            {option.image ? <img src={option.image} alt="" loading="lazy" /> : <span className={quoteStyles.itemIcon}>{option.kind === "product" ? <Package size={17} aria-hidden="true" /> : <BookOpen size={17} aria-hidden="true" />}</span>}
+                            <span className={quoteStyles.optionTitle}><span className={quoteStyles.eyebrow}>{option.kind === "product" ? "Produit numérique" : "Formation"}</span><br />{option.title}</span>
+                            <span className={quoteStyles.optionPrice}>{quoteMoney(quoteDraftAmounts(option.priceUsd, 0).originalMinor, "USD")}</span>
+                          </button>
+                        ))}
                       </div>
-
-                      {/* Cartes des contenus (image + titre + prix) */}
-                      <div className="max-h-56 overflow-y-auto scrollbar-none space-y-1.5 pr-1">
-                        {filteredQuoteOptions.length === 0 ? (
-                          <p className="text-[11px] text-slate-400 text-center py-6">
-                            Aucun contenu ne correspond à votre recherche.
-                          </p>
-                        ) : (
-                          filteredQuoteOptions.map((option) => (
-                            <button
-                              key={option.key}
-                              type="button"
-                              onClick={() => setQuoteTarget(option.key)}
-                              className={`w-full flex items-center gap-2.5 rounded-xl border p-2 text-left transition ${
-                                quoteTarget === option.key
-                                  ? "border-[#D69E25] bg-[#D69E25]/10"
-                                  : "border-slate-700 hover:border-slate-500"
-                              }`}
-                            >
-                              {option.image ? (
-                                <img
-                                  src={option.image}
-                                  alt=""
-                                  className="w-11 h-11 rounded-lg object-cover border border-slate-700 shrink-0"
-                                  loading="lazy"
-                                />
-                              ) : (
-                                <span className="w-11 h-11 rounded-lg bg-white/5 border border-slate-700 flex items-center justify-center shrink-0">
-                                  {option.kind === "product" ? (
-                                    <Package className="w-4 h-4 text-[#D69E25]" />
-                                  ) : (
-                                    <BookOpen className="w-4 h-4 text-[#D69E25]" />
-                                  )}
-                                </span>
-                              )}
-                              <span className="min-w-0 flex-1">
-                                <span className="block text-[11px] font-bold text-white truncate">
-                                  {option.title}
-                                </span>
-                                <span className="block text-[10px] text-slate-400 font-semibold">
-                                  {option.kind === "product" ? "Produit numérique" : "Formation"}
-                                </span>
-                              </span>
-                              <span className="shrink-0 text-[11px] font-black text-[#D69E25]">
-                                {option.priceUsd.toFixed(2)} USD
-                              </span>
-                              {quoteTarget === option.key && (
-                                <Check className="w-4 h-4 text-[#D69E25] shrink-0" />
-                              )}
-                            </button>
-                          ))
-                        )}
-                      </div>
-
-                      {/* Réduction + calcul en direct du montant à payer */}
                       {selectedQuoteOption && (
-                        <div className="rounded-xl bg-[#021231] border border-slate-700 p-3 space-y-2">
-                          <div className="flex items-center justify-between text-[10px] font-bold text-slate-400">
-                            <span>Réduction accordée</span>
-                            <span className="text-[#D69E25]">{quoteDiscount} %</span>
-                          </div>
-                          <input
-                            type="range"
-                            min={0}
-                            max={90}
-                            step={5}
-                            value={quoteDiscount}
-                            onChange={(e) => setQuoteDiscount(Number(e.target.value))}
-                            className="w-full accent-[#D69E25]"
-                          />
-                          <div className="space-y-1 pt-1 border-t border-slate-700">
-                            <div className="flex items-center justify-between text-[11px] text-slate-400 font-semibold">
-                              <span>Prix d&apos;origine</span>
-                              <span className="line-through">{quoteOriginal.toFixed(2)} USD</span>
-                            </div>
-                            <div className="flex items-center justify-between text-[11px] text-emerald-400 font-bold">
-                              <span>Réduction ({quoteDiscount} %)</span>
-                              <span>− {(quoteOriginal - quoteFinal).toFixed(2)} USD</span>
-                            </div>
-                            <div className="flex items-center justify-between pt-1 border-t border-slate-700">
-                              <span className="text-[11px] font-black text-white">Le client paiera</span>
-                              <span className="text-base font-black text-[#D69E25]">
-                                {quoteFinal.toFixed(2)} USD
-                              </span>
-                            </div>
-                          </div>
-                        </div>
+                        <label className={quoteStyles.discount}>
+                          Remise : {quoteDiscount} %
+                          <input type="range" min={0} max={90} step={5} value={quoteDiscount} onChange={(event) => setQuoteDiscount(Number(event.target.value))} />
+                          Total du devis : {quoteMoney(draftQuote.finalMinor, draftQuote.currency)}
+                        </label>
                       )}
-
-                      <button
-                        type="button"
-                        onClick={() => setQuoteStep("review")}
-                        disabled={!quoteTarget}
-                        className="w-full py-2.5 rounded-xl bg-[#D69E25] text-[#021231] text-[11px] font-black hover:bg-amber-400 transition disabled:opacity-60"
-                      >
-                        Continuer — vérifier le devis
-                      </button>
+                      <div className={quoteStyles.sheetActions}><button type="button" onClick={() => setQuoteStep("review")} disabled={!selectedQuoteOption} className={quoteStyles.primary}>Vérifier le devis</button></div>
                     </>
                   )}
-                </div>
+                </section>
               </div>
             )}
-
           </>
         )}
       </section>

@@ -60,6 +60,7 @@ type WriteAction =
   | "update-blog-post"
   | "delete-blog-post"
   | "save-currency-config"
+  | "save-seasonal-campaign"
   // Modération des contenus (formations & produits)
   | "moderate-content"
   | "restore-content"

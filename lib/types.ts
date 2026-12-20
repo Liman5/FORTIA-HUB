@@ -1,3 +1,5 @@
+import type { SeasonalCampaign } from "./data/seasonalCampaign";
+
 export type CourseCategory = 
   | 'crypto' 
   | 'ai' 
@@ -562,6 +564,7 @@ export interface MarketplaceConfig {
 }
 
 export interface SiteContent {
+  seasonalCampaign?: SeasonalCampaign;
   heroBadgeText: string;
   heroTitleText: string;
   heroTitleGradient: string;

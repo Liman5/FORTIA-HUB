@@ -2,6 +2,8 @@ import { jsonSafe } from "@/lib/server/json";
 import { prisma } from "@/lib/prisma";
 import { readResponseCache, writeResponseCache } from "@/lib/server/responseCache";
 
+import { readSeasonalCampaign } from "@/lib/server/seasonalCampaign";
+
 export const dynamic = "force-dynamic";
 
 const CACHE_KEY = "GET /api/site";
@@ -32,18 +34,19 @@ export async function GET() {
   }
 
   try {
-    const [siteContent, feeConfig, platformStats, notifications] = await Promise.all([
+    const [siteContent, feeConfig, platformStats, notifications, seasonalCampaign] = await Promise.all([
       prisma.siteContent.findMany().catch(() => [] as never[]),
       prisma.registrationFeeConfig.findFirst().catch(() => null),
       prisma.platformStats.findFirst().catch(() => null),
       prisma.notification
         .findMany({ where: { isGlobal: true }, orderBy: { createdAt: "desc" }, take: 50 })
         .catch(() => [] as never[]),
+      readSeasonalCampaign(),
     ]);
 
     const response = jsonSafe({
       success: true,
-      data: { siteContent, feeConfig, platformStats, notifications },
+      data: { siteContent, feeConfig, platformStats, notifications, seasonalCampaign },
     });
     const body = await response.text();
     writeResponseCache(CACHE_KEY, body);

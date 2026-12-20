@@ -15,6 +15,7 @@
 // `loadMoreCourses()` / `loadAllCourses()` du store.
 // ============================================================
 
+import { normalizeSeasonalCampaign, type SeasonalCampaign } from "@/lib/data/seasonalCampaign";
 import { fetchCatalog, CATALOG_DEFAULT_LIMIT } from "./api/catalog";
 import { fetchMarketplace } from "./api/marketplace";
 import { fetchServices } from "./api/services";
@@ -56,6 +57,7 @@ export interface PlatformData {
   notifications: any[];
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   siteContent: any[];
+  seasonalCampaign: SeasonalCampaign;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   feeConfig: any | null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -116,6 +118,7 @@ export async function apiFetchPlatformData(force = false): Promise<PlatformData 
     blogCategories: data.blogCategories || [],
     notifications: data.notifications || [],
     siteContent: data.siteContent || [],
+    seasonalCampaign: normalizeSeasonalCampaign(data.seasonalCampaign),
     feeConfig: data.feeConfig ?? null,
     platformStats: data.platformStats ?? null,
   };

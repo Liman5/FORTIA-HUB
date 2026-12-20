@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useAuth, useCommerce } from "@/lib/store/domains/contexts";
 import { courseLearnHref } from "@/lib/data/courseLearnLink";
+import { PublicCoursePreview } from "@/components/CoursePreview";
 import { useAppStore } from "@/lib/store/AppStore";
 import { formatPricePair, resolveMoneyConfig } from "@/lib/data/currency";
 
@@ -145,6 +146,8 @@ export function CourseDetail({
                 </p>
               )}
             </div>
+
+            <PublicCoursePreview courseId={course.id} />
 
             {course.outcomes.length > 0 && (
               <div className="rounded-2xl border border-slate-700 bg-[#011D46] p-4 space-y-2">

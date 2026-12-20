@@ -8,6 +8,7 @@ import { courseLearnHref } from "@/lib/data/courseLearnLink";
 import { deleteLessonOffline, isLessonOffline, loadOfflineVideoUrl, saveLessonOffline, type LoadedOfflineVideo } from "@/lib/services/offlineVideo";
 import type { Certificate } from "@/lib/types";
 import { resolveInitialLesson, type LearnCourse, type LearnLesson, type LearnProgress, type LearnQuizResult } from "./learningModel";
+import { lessonMediaNotice } from "@/lib/data/lessonMediaStatus";
 import styles from "./CourseLearning.module.css";
 
 interface MediaResult { url: string; kind: "video" | "pdf" | "youtube"; offline: boolean; }
@@ -15,10 +16,14 @@ interface Eligibility { eligible: boolean; reasons: string[]; }
 interface Correction { quizId: string; correctOptionIndex: number; explanation: string; isCorrect: boolean; }
 interface QuizAttempt extends LearnQuizResult { corrections: Correction[]; }
 
+class LessonRequestError extends Error {
+  constructor(message: string, readonly status: number, readonly code?: string) { super(message); }
+}
+
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, { cache: "no-store", ...init });
   const result = await response.json().catch(() => null);
-  if (!response.ok || !result?.success) throw new Error(result?.error || "L’opération n’a pas abouti. Réessayez.");
+  if (!response.ok || !result?.success) throw new LessonRequestError(result?.error || "Service temporairement indisponible.", response.status, result?.code);
   return result as T;
 }
 function json(payload: unknown): RequestInit {
@@ -48,7 +53,7 @@ export function CourseLearningPage({
   const [busy, setBusy] = useState(false);
   const [alertText, setAlertText] = useState("");
   const [displayedMedia, setMedia] = useState<(MediaResult & { lessonId: string }) | null>(null);
-  const [mediaError, setMediaError] = useState("");
+  const [mediaError, setMediaError] = useState<ReturnType<typeof lessonMediaNotice> | null>(null);
   const [mediaLoading, setMediaLoading] = useState(false);
   const [retryMedia, setRetryMedia] = useState(0);
   const [offlineReady, setOfflineReady] = useState(false);
@@ -100,14 +105,20 @@ export function CourseLearningPage({
 
   useEffect(() => {
     const controller = new AbortController();
-    setMedia(null); setMediaError(""); setMediaLoading(false);
+    setMedia(null); setMediaError(null); setMediaLoading(false);
     if (!selectedLesson?.hasMedia || tab !== "lesson") return;
     setMediaLoading(true);
+    const kind = selectedLesson.kind === "pdf" ? "pdf" : "video";
+    const timeout = setTimeout(() => {
+      controller.abort();
+      setMediaError(lessonMediaNotice(kind, 504));
+      setMediaLoading(false);
+    }, 14_000);
     api<MediaResult>(mediaPath(selectedLesson.id), { signal: controller.signal })
       .then((response) => { if (!controller.signal.aborted) setMedia({ ...response, lessonId: selectedLesson.id }); })
-      .catch((error: Error) => { if (!controller.signal.aborted) setMediaError(error.message); })
-      .finally(() => { if (!controller.signal.aborted) setMediaLoading(false); });
-    return () => controller.abort();
+      .catch((error: Error) => { if (!controller.signal.aborted) setMediaError(lessonMediaNotice(selectedLesson.kind === "pdf" ? "pdf" : "video", error instanceof LessonRequestError ? error.status : 503, error instanceof LessonRequestError ? error.code : undefined)); })
+      .finally(() => { clearTimeout(timeout); if (!controller.signal.aborted) setMediaLoading(false); });
+    return () => { clearTimeout(timeout); controller.abort(); };
   }, [selectedLesson, retryMedia, tab]);
 
   useEffect(() => {
@@ -263,11 +274,11 @@ export function CourseLearningPage({
                   {mediaLoading && <p role="status"><Loader2 size={18} className="motion-safe:animate-spin" aria-hidden="true" /> {mediaLoadingLabel}</p>}
                   {mediaError && !offlineVideo && <div role="alert" className={styles.mediaError}>
                     <CircleAlert size={22} aria-hidden="true" />
-                    <p>{mediaError}</p>
-                    <button type="button" className={styles.secondary} onClick={() => setRetryMedia((count) => count + 1)}><RotateCcw size={16} aria-hidden="true" /> Réessayer</button>
+                    <div><strong>{mediaError.title}</strong><p>{mediaError.detail}</p></div>
+                    {mediaError.retry && <button type="button" className={styles.secondary} onClick={() => setRetryMedia((count) => count + 1)}><RotateCcw size={16} aria-hidden="true" /> Réessayer</button>}
                   </div>}
                   {(offlineVideo || media?.kind === "video") && !(!offlineVideo && mediaError) && (
-                    <video key={offlineVideo?.url || media?.url} controls playsInline preload="metadata" controlsList="nodownload" src={offlineVideo?.url || media?.url} aria-label={selectedLesson.title} onError={() => setMediaError("La vidéo ne répond pas. Réessayez pour renouveler le lien.")} />
+                    <video key={offlineVideo?.url || media?.url} controls playsInline preload="metadata" controlsList="nodownload" src={offlineVideo?.url || media?.url} aria-label={selectedLesson.title} onError={() => { if (offlineVideo) { setOfflineVideo(null); setOfflineError("La copie locale ne peut pas être lue."); } setMediaError(lessonMediaNotice("video", 503)); }} />
                   )}
                   {media?.kind === "youtube" && <iframe key={media.url} src={media.url} title={selectedLesson.title} allow="fullscreen; encrypted-media; picture-in-picture" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" />}
                   {media?.kind === "pdf" && <>
@@ -284,7 +295,7 @@ export function CourseLearningPage({
                   <button type="button" className={styles.primary} onClick={() => openTab("quiz")}>{quizPassed ? "Revoir le quiz" : "Ouvrir le quiz"}</button>
                 </div>
               ) : (
-                <div className={styles.empty}><FileText size={30} aria-hidden="true" /><p>Le support de cette leçon n’est pas disponible pour le moment.</p></div>
+                <div className={styles.empty}><FileText size={30} aria-hidden="true" /><p>{selectedLesson.kind === "video" ? "Vidéo indisponible : le formateur n’a pas encore ajouté de vidéo à cette leçon." : "Le support de cette leçon n’est pas disponible pour le moment."}</p></div>
               )}
 
               {selectedLesson.kind === "video" && (media?.offline || offlineReady) && (

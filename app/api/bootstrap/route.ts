@@ -8,6 +8,8 @@ import { readResponseCache, writeResponseCache } from "@/lib/server/responseCach
 import { toPublicProducts } from "@/lib/modules/marketplace/publicView";
 import { projectMarketplaceStores } from "@/lib/modules/marketplace/storePublicPolicy";
 
+import { readSeasonalCampaign } from "@/lib/server/seasonalCampaign";
+
 export const dynamic = "force-dynamic";
 
 /**
@@ -67,6 +69,7 @@ export async function GET(req: NextRequest) {
       platformStats,
       notifications,
       siteBanners,
+      seasonalCampaign,
     ] = await Promise.all([
       prisma.course.findMany({
         where: isAnonymous ? ({ isPublished: true } as any) : undefined,
@@ -101,6 +104,7 @@ export async function GET(req: NextRequest) {
       prisma.siteBanner
         .findMany({ where: { isActive: true }, orderBy: { displayOrder: "asc" } })
         .catch(() => [] as never[]),
+      readSeasonalCampaign(),
     ]);
 
     // Les coordonnées de retrait ne sortent JAMAIS de l'API publique.
@@ -133,6 +137,7 @@ export async function GET(req: NextRequest) {
         platformStats,
         notifications,
         siteBanners,
+        seasonalCampaign,
       },
     });
 

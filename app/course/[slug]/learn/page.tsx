@@ -34,11 +34,11 @@ export default async function Page({
   const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(slug);
   const course = await prisma.course.findFirst({
     where: { isPublished: true, ...(uuid ? { OR: [{ slug }, { id: slug }] } : { slug }) },
-    select: { id: true, title: true, slug: true, categoryLabel: true, instructorName: true },
+    select: { id: true, title: true, slug: true, categoryLabel: true, instructorName: true, price: true, isPublished: true },
   });
   if (!course) notFound();
   try {
-    await assertCourseAccess(viewer.id, course.id);
+    await assertCourseAccess(viewer.id, course.id, course);
   } catch (error) {
     if (isAppError(error) && error.status === 403) redirect("/course/" + encodeURIComponent(course.slug || course.id));
     throw error;
@@ -86,7 +86,7 @@ export default async function Page({
         return {
           id: lesson.id, title: lesson.title, duration: lesson.duration, kind,
           content: kind === "article" ? lesson.content : "",
-          hasMedia: (kind === "video" || kind === "pdf") && Boolean(lesson.videoUrl),
+          hasMedia: (kind === "video" || kind === "pdf") && Boolean(lesson.videoUrl.trim()),
           videoProtected: kind === "video" && lesson.videoProtected,
         };
       }),

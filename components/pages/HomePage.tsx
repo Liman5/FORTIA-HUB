@@ -12,6 +12,7 @@ import { buildProductCategories, NON_DIGITAL_TYPES } from "@/lib/data/productCat
 import { formatPricePair, resolveMoneyConfig, type MoneyConfig } from "@/lib/data/currency";
 import { ContentCard } from "@/components/discovery/ContentCard";
 import { FortiaArtwork } from "@/components/discovery/FortiaArtwork";
+import { HomeCampaign } from "@/components/campaign/HomeCampaign";
 import { storeHref } from "@/lib/data/storeSlug";
 import { buildMixedFeed, listFreeCourses, listFreeProducts, toCourseItem, toProductItem, type ExplorerItem } from "@/lib/data/explorer";
 import { prepareHomeBanners, type HomeBanner } from "@/lib/data/homeBanners";
@@ -286,6 +287,7 @@ export function HomePage() {
   return (
     <div className={styles.page}>
       <div className={styles.flow}>
+        <HomeCampaign />
         <div className={styles.heroStack + (banners.length ? " " + styles.heroWithBanner : "")}>
           <HomeIntro />
           {banners.length > 0 && <ManagedBanners slides={banners} />}

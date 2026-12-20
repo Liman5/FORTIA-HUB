@@ -1,11 +1,22 @@
 import { z } from "zod";
 import { emailSchema, moneyAmountSchema, phoneSchema, shortText, uuidSchema } from "./common";
 
+import { CAMPAIGN_TITLE_LIMIT, CAMPAIGN_URL_LIMIT, SEASONAL_EVENTS, isCampaignImageUrl, isCampaignCtaHref } from "@/lib/data/seasonalCampaign";
+
 const writeObject = z.object({ action: z.string().trim().min(1).max(80), data: z.record(z.string(), z.unknown()) });
 export const writeEnvelopeSchema = writeObject;
 export const writeDataSchema = z.record(z.string(), z.unknown());
 
 export const writeActionSchemas: Record<string, z.ZodTypeAny> = {
+  "save-seasonal-campaign": z.object({
+    enabled: z.boolean(),
+    event: z.enum(SEASONAL_EVENTS),
+    title: z.string().trim().max(CAMPAIGN_TITLE_LIMIT),
+    imageUrl: z.string().trim().max(CAMPAIGN_URL_LIMIT).refine((value) => !value || isCampaignImageUrl(value), "Image : indiquez une URL HTTPS ou un chemin du site."),
+    ctaHref: z.string().trim().max(CAMPAIGN_URL_LIMIT).refine((value) => !value || isCampaignCtaHref(value), "Lien : indiquez le catalogue ou la fiche d’un produit ou d’une formation."),
+    decorateNavbar: z.boolean(),
+    showHomeIntro: z.boolean(),
+  }).strict(),
   /** Affichage des prix : taux FCFA (> 0) et activation de l'équivalent USD. */
   "save-currency-config": z
     .object({

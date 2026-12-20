@@ -346,6 +346,23 @@ export async function existsInR2(key: string): Promise<boolean> {
   }
 }
 
+/** Probe only the designated private object; do not fall back to a public bucket. */
+export async function probePrivateCourseMedia(key: string): Promise<"present" | "missing"> {
+  if (!key.startsWith("course-media/")) throw new Error("Invalid course media key");
+  assertPrivateBucketConfigured();
+  const bucket = bucketForKey(key);
+  try {
+    await clientForBucket(bucket).send(new HeadObjectCommand({ Bucket: bucket, Key: key }), {
+      abortSignal: AbortSignal.timeout(4000),
+    });
+    return "present";
+  } catch (error) {
+    const details = error as { name?: string; $metadata?: { httpStatusCode?: number } };
+    if (details.$metadata?.httpStatusCode === 404 && details.name !== "NoSuchBucket") return "missing";
+    throw error;
+  }
+}
+
 /** Liste les fichiers d'un dossier (préfixe) dans R2. */
 export async function listR2Objects(prefix = ""): Promise<string[]> {
   const bucket = bucketForKey(prefix);
@@ -357,6 +374,54 @@ export async function listR2Objects(prefix = ""): Promise<string[]> {
   );
   return (result.Contents || []).map((obj) => obj.Key || "");
 }
+
+/** Distinguishes a missing validated preview from a temporarily unavailable bucket. */
+export async function probePrivatePreviewMedia(key: string): Promise<boolean> {
+  if (!/^course-previews\/[a-f\d-]{36}\/preview\.mp4$/i.test(key)) throw new Error("Invalid preview key");
+  assertPrivateBucketConfigured();
+  const bucket = bucketForKey(key);
+  try {
+    await clientForBucket(bucket).send(new HeadObjectCommand({ Bucket: bucket, Key: key }), {
+      abortSignal: AbortSignal.timeout(2_500),
+    });
+    return true;
+  } catch (error) {
+    const result = error as { name?: string; $metadata?: { httpStatusCode?: number } };
+    if (result.$metadata?.httpStatusCode === 404 || result.name === "NoSuchKey" || result.name === "NotFound") return false;
+    throw error;
+  }
+}
+
+/** A bounded read for staged previews; large objects can never be buffered here. */
+export async function readBoundedPrivateObject(key: string, maxBytes: number, signal?: AbortSignal): Promise<Uint8Array | null> {
+  if (!isPrivateKey(key)) throw new Error("Private object required");
+  assertPrivateBucketConfigured();
+  const bucket = bucketForKey(key);
+  const response = await clientForBucket(bucket).send(new GetObjectCommand({
+    Bucket: bucket,
+    Key: key,
+    Range: "bytes=0-" + maxBytes,
+  }), { abortSignal: signal });
+  const total = Number(response.ContentRange?.match(/\/(\d+)$/)?.[1] || response.ContentLength || 0);
+  if (!response.Body || !Number.isSafeInteger(total) || total <= 0 || total > maxBytes) {
+    const body = response.Body as unknown as { destroy?: () => void; cancel?: () => Promise<void> };
+    if (body?.destroy) body.destroy(); else void body?.cancel?.().catch(() => {});
+    return null;
+  }
+  const bytes = await response.Body.transformToByteArray();
+  return bytes.byteLength === total ? bytes : null;
+}
+
+/** Sign the browser's actual Content-Length as well as the isolated staging key. */
+export async function getSizedPrivateUploadUrl(key: string, contentType: string, contentLength: number): Promise<string> {
+  if (!isPrivateKey(key)) throw new Error("Private object required");
+  assertPrivateBucketConfigured();
+  const bucket = bucketForKey(key);
+  return getSignedUrl(clientForBucket(bucket), new PutObjectCommand({
+    Bucket: bucket, Key: key, ContentType: contentType, ContentLength: contentLength,
+  }), { expiresIn: 600, signableHeaders: new Set(["content-length", "content-type"]) });
+}
+
 
 export interface R2ObjectInfo {
   key: string;
@@ -490,5 +555,3 @@ export function uploadBlogImage(
 ) {
   return uploadToR2(R2_BUCKETS.BLOG_IMAGES, postId, fileName, body, contentType, true);
 }
-
-

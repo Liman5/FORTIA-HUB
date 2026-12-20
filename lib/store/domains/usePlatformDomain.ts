@@ -158,7 +158,10 @@ export function usePlatformDomain({
             date: String(n.date || n.createdAt || ""),
           })) as AppNotification[]
         );
-      if (data.siteContent?.length > 0) setSiteContent(data.siteContent[0] as any);
+      setSiteContent((previous) => ({
+        ...(data.siteContent?.[0] || previous),
+        seasonalCampaign: data.seasonalCampaign,
+      }));
       if (data.feeConfig) setFeeConfigState(data.feeConfig as any);
       if (data.trainingCenters?.length > 0) {
         setTrainingCenters(data.trainingCenters as any);

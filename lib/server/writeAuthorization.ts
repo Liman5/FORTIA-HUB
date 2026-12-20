@@ -88,6 +88,7 @@ export const WRITE_POLICIES: Record<string, WritePolicy> = {
   "update-banner": { actor: "admin", adminDomain: "content" },
   "delete-banner": { actor: "admin", adminDomain: "content" },
   /** Configuration d'affichage des prix (FCFA principal, USD facultatif). */
+  "save-seasonal-campaign": { actor: "admin", adminDomain: "content" },
   "save-currency-config": { actor: "admin", adminDomain: "content" },
   "create-blog-post": { actor: "admin", adminDomain: "content" },
   "update-blog-post": { actor: "admin", adminDomain: "content" },

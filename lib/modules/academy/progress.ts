@@ -28,6 +28,7 @@ export interface CourseAccess {
     isPublished: boolean;
   };
   enrollmentId: string | null;
+  entitled: boolean;
 }
 
 export interface CourseProgressSummary {
@@ -41,9 +42,10 @@ export interface CourseProgressSummary {
 /** Vérifie l'accès réel (entitlement, inscription ou formation gratuite publiée). */
 export async function assertCourseAccess(
   userId: string,
-  courseId: string
+  courseId: string,
+  loadedCourse?: CourseAccess["course"]
 ): Promise<CourseAccess> {
-  const course = await prisma.course.findUnique({
+  const course = loadedCourse?.id === courseId ? loadedCourse : await prisma.course.findUnique({
     where: { id: courseId },
     select: {
       id: true,
@@ -67,14 +69,14 @@ export async function assertCourseAccess(
     if (!entitled && !enrollment) {
       throw forbiddenError("Vous n'avez pas accès à cette formation.");
     }
-    return { course, enrollmentId: enrollment?.id || null };
+    return { course, enrollmentId: enrollment?.id || null, entitled };
   }
 
   const enrollment = await prisma.courseEnrollment.findUnique({
     where: { userId_courseId: { userId, courseId } },
     select: { id: true },
   });
-  return { course, enrollmentId: enrollment?.id || null };
+  return { course, enrollmentId: enrollment?.id || null, entitled: false };
 }
 
 /** Calcule la progression à partir des preuves serveur uniquement. */

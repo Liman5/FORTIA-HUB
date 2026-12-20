@@ -1,363 +1,212 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import {
-  UserPlus, User, Mail, Lock, Phone, Eye, EyeOff, Loader2,
-  AlertCircle, CheckCircle2, KeyRound, Send, RefreshCw, ArrowLeft
-} from "lucide-react";
+import { ArrowLeft, Building2, BriefcaseBusiness, Check, Eye, EyeOff, KeyRound, Lock, Mail, Phone, RefreshCw, Send, ShoppingBag, User, UserPlus } from "lucide-react";
 import { validatePassword, validateEmailFormat } from "@/utils/authValidation";
-import {
-  apiRegisterUser,
-  apiCheckEmailAvailability,
-  apiSendOtp,
-  apiVerifyOtp,
-  apiGetAuthConfig,
-  SENDER_EMAIL_OFFICIAL,
-} from "@/services/api";
+import { apiRegisterUser, apiCheckEmailAvailability, apiSendOtp, apiVerifyOtp, apiGetAuthConfig, SENDER_EMAIL_OFFICIAL } from "@/services/api";
 import { useAuth } from "@/lib/store/domains/contexts";
+import { AuthScreen, AuthMessages, BusyIcon, CodeInfo } from "../login/AuthScreen";
+import { alternateAuthPath, readAuthDestination } from "../login/authDestination";
+import styles from "../login/AuthScreen.module.css";
+
+const ACCOUNT_TYPES = [
+  { value: "freelance", title: "Freelance", description: "Présenter mes services", icon: BriefcaseBusiness },
+  { value: "buyer", title: "Acheteur", description: "Acheter et me former", icon: ShoppingBag },
+  { value: "enterprise", title: "Entreprise", description: "Créer un profil professionnel", icon: Building2 },
+] as const;
+type AccountType = typeof ACCOUNT_TYPES[number]["value"];
 
 export default function RegisterPage() {
-  const router = useRouter();
-    const { loginUser } = useAuth();
-
-  // Form fields
+  const { loginUser } = useAuth();
+  const [destination, setDestination] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [accountType, setAccountType] = useState<"buyer" | "freelance" | "enterprise">("freelance");
-
-  // OTP step
+  const [accountType, setAccountType] = useState<AccountType>("freelance");
   const [step, setStep] = useState<"form" | "otp">("form");
   const [otpInput, setOtpInput] = useState("");
-  const [verificationToken, setVerificationToken] = useState("");
   const [otpSender, setOtpSender] = useState(SENDER_EMAIL_OFFICIAL);
-  const [isResendingOtp, setIsResendingOtp] = useState(false);
-  // Vérification d'e-mail exigée ? (interrupteur temporaire de phase de test)
   const [verificationRequired, setVerificationRequired] = useState(true);
-
-  // UI state
-  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState<"details" | "verify" | "resend" | null>(null);
+  const [created, setCreated] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
   useEffect(() => {
-    let cancelled = false;
+    let active = true;
+    setDestination(readAuthDestination());
     apiGetAuthConfig()
-      .then((config) => {
-        if (!cancelled) setVerificationRequired(config.emailVerificationRequired);
-      })
-      .catch(() => {
-        if (!cancelled) setVerificationRequired(true);
-      });
-    return () => {
-      cancelled = true;
-    };
+      .then((config) => { if (active) setVerificationRequired(config.emailVerificationRequired); })
+      .catch(() => { if (active) setVerificationRequired(true); });
+    return () => { active = false; };
   }, []);
+  useEffect(() => {
+    if (!created) return;
+    const timer = window.setTimeout(() => window.location.assign(readAuthDestination() ?? "/member"), 900);
+    return () => window.clearTimeout(timer);
+  }, [created]);
 
-  const emailValidation = validateEmailFormat(email);
-  const passwordValidation = validatePassword(password);
+  const restrictions = validatePassword(password);
+  const checks = [
+    ["10 caractères minimum", restrictions.hasMinLength],
+    ["Une majuscule", restrictions.hasUppercase],
+    ["Un chiffre", restrictions.hasDigit],
+    ["Un symbole", restrictions.hasSymbol],
+  ] as const;
 
-  /** Crée le compte puis ouvre la session (jeton de vérification optionnel). */
-  const submitRegistration = async (token?: string) => {
-    setLoading(true);
-    const regRes = await apiRegisterUser({
-      email,
-      password,
-      name,
-      phone,
-      accountType,
-      verificationToken: token,
-    });
-    setLoading(false);
-
-    if (!regRes.success || !regRes.data?.user) {
-      setError(regRes.error || "Inscription refusée.");
+  async function submitRegistration(address: string, token?: string) {
+    const result = await apiRegisterUser({ email: address, password, name: name.trim(), phone: phone.trim(), accountType, verificationToken: token });
+    if (!result.success || !result.data?.user) {
+      setError(result.error || "L’inscription a été refusée.");
       return;
     }
+    loginUser(result.data.user);
+    setCreated(true);
+    setSuccess("Votre compte est créé. Redirection…");
+  }
 
-    // Créer la session dans le store (compte réellement persisté en Supabase)
-    loginUser(regRes.data.user);
-    setSuccess("Compte créé avec succès ! Redirection vers votre espace membre...");
-    setTimeout(() => router.push("/member"), 1500);
-  };
-
-  const handleSendOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
+  async function handleDetails(event: FormEvent) {
+    event.preventDefault();
+    if (busy || created) return;
     setError(null);
     setSuccess(null);
+    const address = email.trim().toLowerCase();
+    const format = validateEmailFormat(address);
+    if (!name.trim()) { setError("Renseignez votre nom complet."); return; }
+    if (!format.isValid) { setError(format.errorMessage || "Cette adresse e-mail n’est pas valide."); return; }
+    if (!restrictions.isValid) { setError(restrictions.errorMessage || "Le mot de passe ne remplit pas les critères."); return; }
+    if (password !== confirmPassword) { setError("Les deux mots de passe ne correspondent pas."); return; }
+    setEmail(address);
+    setBusy("details");
+    try {
+      const check = await apiCheckEmailAvailability(address);
+      if (!check.available) { setError(check.error || "Adresse e-mail non disponible."); return; }
+      if (!verificationRequired) {
+        await submitRegistration(address);
+        return;
+      }
+      const result = await apiSendOtp(address);
+      if (result.success) {
+        setOtpSender(result.sender || SENDER_EMAIL_OFFICIAL);
+        setStep("otp");
+      } else setError(result.message || "Impossible d’envoyer le code. Réessayez.");
+    } catch { setError("Impossible de continuer pour le moment. Réessayez."); }
+    finally { setBusy(null); }
+  }
 
-    // Nom
-    if (!name.trim()) {
-      setError("Veuillez renseigner votre nom complet.");
-      return;
-    }
-    // Email
-    if (!emailValidation.isValid) {
-      setError(emailValidation.errorMessage || "Format d'adresse e-mail invalide.");
-      return;
-    }
-    // Mot de passe
-    if (!passwordValidation.isValid) {
-      setError(passwordValidation.errorMessage || "Le mot de passe ne respecte pas les critères obligatoires.");
-      return;
-    }
-    if (password !== confirmPassword) {
-      setError("Les deux mots de passe ne correspondent pas.");
-      return;
-    }
-    // Vérifier disponibilité email côté Supabase
-    const check = await apiCheckEmailAvailability(email);
-    if (!check.available) {
-      setError(check.error || "Adresse e-mail non disponible.");
-      return;
-    }
-
-    // Vérification par e-mail désactivée (phase de test) : inscription directe.
-    if (!verificationRequired) {
-      await submitRegistration();
-      return;
-    }
-
-    setLoading(true);
-    const otpRes = await apiSendOtp(email);
-    setLoading(false);
-
-    if (otpRes.success) {
-      setOtpSender(otpRes.sender || SENDER_EMAIL_OFFICIAL);
-      setStep("otp");
-      setSuccess(`Code de vérification envoyé à ${email}. Saisissez le code reçu pour confirmer votre compte.`);
-    } else {
-      setError(otpRes.message || "Impossible d'envoyer le code de vérification. Réessayez.");
-    }
-  };
-
-  const handleVerifyOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
+  async function verifyCode(event: FormEvent) {
+    event.preventDefault();
+    if (busy || created || otpInput.length !== 6) return;
     setError(null);
     setSuccess(null);
+    setBusy("verify");
+    try {
+      const result = await apiVerifyOtp(email, otpInput);
+      if (!result.success || !result.verificationToken) setError(result.message || "Code de vérification invalide.");
+      else await submitRegistration(email, result.verificationToken);
+    } catch { setError("Vérification indisponible pour le moment. Réessayez."); }
+    finally { setBusy(null); }
+  }
 
-    const verifyRes = await apiVerifyOtp(email, otpInput);
-    if (!verifyRes.success || !verifyRes.verificationToken) {
-      setError(verifyRes.message || "Code de vérification invalide.");
-      return;
-    }
+  async function resendCode() {
+    if (busy || created) return;
+    setError(null);
+    setSuccess(null);
+    setBusy("resend");
+    try {
+      const result = await apiSendOtp(email);
+      if (result.success) {
+        setOtpInput("");
+        setOtpSender(result.sender || SENDER_EMAIL_OFFICIAL);
+        setSuccess("Un nouveau code a été envoyé.");
+      } else setError(result.message || "Impossible de renvoyer le code. Réessayez.");
+    } catch { setError("Impossible de renvoyer le code pour le moment."); }
+    finally { setBusy(null); }
+  }
 
-    setVerificationToken(verifyRes.verificationToken);
-    await submitRegistration(verifyRes.verificationToken);
-  };
-
-  return (
-    <div className="min-h-screen bg-[#021231] text-white flex items-center justify-center px-4 py-16">
-      <div className="w-full max-w-md">
-        <div className="bg-[#011D46]/90 border-2 border-[#D69E25]/40 rounded-3xl p-8 shadow-2xl space-y-6">
-          <div className="text-center space-y-2">
-            <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-[#D69E25]/20 border border-[#D69E25]/40 mb-2">
-              <UserPlus className="w-7 h-7 text-[#D69E25]" />
-            </div>
-            <h1 className="text-2xl font-black">
-              Créer un compte <span className="text-[#D69E25]">FORTIA HUB</span>
-            </h1>
-            <p className="text-xs text-slate-400">
-              Inscrivez-vous pour accéder aux formations, à la boutique et au statut vendeur.
-            </p>
-          </div>
-
-          {error && (
-            <div className="flex items-center gap-2 bg-red-500/15 border border-red-500/40 text-red-300 text-xs rounded-xl p-3">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
-          {success && (
-            <div className="flex items-center gap-2 bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-xs rounded-xl p-3">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>{success}</span>
-            </div>
-          )}
-
-
-          {step === "form" && (
-            <form onSubmit={handleSendOtp} className="space-y-4">
-              <div>
-                <label className="text-xs text-slate-300 block mb-1 font-bold">Nom complet *</label>
-                <div className="relative">
-                  <User className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="Votre nom complet"
-                    className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 pl-10 text-white focus:outline-none focus:border-[#D69E25]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="text-xs text-slate-300 block mb-1 font-bold">Adresse e-mail *</label>
-                <div className="relative">
-                  <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="votre@email.com"
-                    className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 pl-10 text-white focus:outline-none focus:border-[#D69E25]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="text-xs text-slate-300 block mb-1 font-bold">Téléphone</label>
-                <div className="relative">
-                  <Phone className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="tel"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="+221 77 000 00 00"
-                    className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 pl-10 text-white focus:outline-none focus:border-[#D69E25]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="text-xs text-slate-300 block mb-1 font-bold">Type de compte</label>
-                <select
-                  value={accountType}
-                  onChange={(e) => setAccountType(e.target.value as any)}
-                  className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 text-white focus:outline-none focus:border-[#D69E25]"
-                >
-                  <option value="freelance">Membre / Freelance</option>
-                  <option value="buyer">Acheteur</option>
-                  <option value="enterprise">Entreprise</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="text-xs text-slate-300 block mb-1 font-bold">Mot de passe *</label>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type={showPassword ? "text" : "password"}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Min 10 caractères, 1 majuscule, 1 chiffre, 1 symbole"
-                    className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 pl-10 pr-10 text-white focus:outline-none focus:border-[#D69E25]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300"
-                  >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label className="text-xs text-slate-300 block mb-1 font-bold">Confirmer le mot de passe *</label>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type={showPassword ? "text" : "password"}
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Confirmez votre mot de passe"
-                    className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 pl-10 text-white focus:outline-none focus:border-[#D69E25]"
-                  />
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full py-3 bg-[#D69E25] text-[#021231] font-black text-xs rounded-xl hover:bg-amber-400 transition shadow-lg flex items-center justify-center gap-2 disabled:opacity-50"
-              >
-                {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                {loading ? "Envoi du code..." : "Envoyer le code de vérification"}
-              </button>
-            </form>
-          )}
-
-          {step === "otp" && (
-            <form onSubmit={handleVerifyOtp} className="space-y-4">
-              <div className="flex items-center gap-2 bg-sky-500/10 border border-sky-500/30 text-sky-300 text-[11px] rounded-xl p-3">
-                <KeyRound className="w-4 h-4 shrink-0" />
-                <span>
-                  Code envoyé à <strong>{email}</strong> depuis {otpSender}. Il expire dans 10 minutes.
-                </span>
-              </div>
-
-              <div>
-                <label className="text-xs text-slate-300 block mb-1 font-bold">Code de vérification (6 chiffres)</label>
-                <input
-                  type="text"
-                  value={otpInput}
-                  onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                  placeholder="123456"
-                  inputMode="numeric"
-                  className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 text-center font-mono text-lg tracking-[0.4em] text-white focus:outline-none focus:border-[#D69E25]"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={loading || otpInput.length !== 6}
-                className="w-full py-3 bg-emerald-600 text-white font-black text-xs rounded-xl hover:bg-emerald-500 transition shadow-lg flex items-center justify-center gap-2 disabled:opacity-40"
-              >
-                {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
-                {loading ? "Création du compte..." : "Valider le code et créer mon compte"}
-              </button>
-
-              <div className="flex items-center justify-between">
-                <button
-                  type="button"
-                  onClick={() => setStep("form")}
-                  className="text-[11px] text-slate-400 hover:text-slate-200 flex items-center gap-1"
-                >
-                  <ArrowLeft className="w-3 h-3" /> Retour au formulaire
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    setIsResendingOtp(true);
-                    const res = await apiSendOtp(email);
-                    if (res.success) {
-                      setOtpSender(res.sender || SENDER_EMAIL_OFFICIAL);
-                      setSuccess(`Nouveau code envoyé à ${email}.`);
-                    }
-                    setIsResendingOtp(false);
-                  }}
-                  disabled={isResendingOtp}
-                  className="text-[11px] text-[#D69E25] hover:underline flex items-center gap-1"
-                >
-                  {isResendingOtp ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />}
-                  Renvoyer le code
-                </button>
-              </div>
-            </form>
-          )}
-
-          <div className="text-center text-xs text-slate-400 space-y-1">
-            <p>
-              Déjà inscrit ?{" "}
-              <Link href="/login" className="text-[#D69E25] font-bold hover:underline">
-                Se connecter
-              </Link>
-            </p>
-            <p>
-              <Link href="/" className="text-slate-500 hover:text-slate-300">
-                ← Retour à l'accueil
-              </Link>
-            </p>
+  return <AuthScreen title={step === "otp" ? "Confirmez votre adresse e-mail" : "Créer un compte"}
+    description={step === "otp" ? "La vérification de votre adresse termine l’inscription." : "Choisissez votre profil et renseignez vos informations."}
+    step={step === "otp" ? "Inscription · Vérification de l’e-mail" : verificationRequired ? "Inscription · Vos informations" : "Inscription Fortia Hub"}
+    footer={<p>Déjà inscrit ? <Link href={alternateAuthPath("/login", destination)}>Se connecter</Link></p>}>
+    <AuthMessages error={error} success={success} />
+    {step === "form" ? <form className={styles.form} onSubmit={handleDetails} aria-busy={!!busy}>
+      <fieldset className={styles.typeFieldset}>
+        <legend>Type de compte</legend>
+        <div className={styles.types}>{ACCOUNT_TYPES.map(({ value, title, description, icon: Icon }) =>
+          <label className={styles.typeCard} key={value} data-selected={accountType === value}>
+            <input type="radio" name="accountType" value={value} checked={accountType === value} onChange={() => setAccountType(value)} />
+            <Icon size={19} aria-hidden="true" /><span><strong>{title}</strong><small>{description}</small></span>
+          </label>
+        )}</div>
+        {accountType !== "buyer" && <p className={styles.hint}>La vérification de l’identité ou de l’entreprise se fait séparément depuis votre compte.</p>}
+      </fieldset>
+      <div className={styles.fieldGrid}>
+        <label className={styles.field} htmlFor="register-name">Nom complet
+          <span className={styles.inputWrap}><User size={18} aria-hidden="true" />
+            <input id="register-name" name="name" autoComplete="name" required value={name} onChange={(event) => setName(event.target.value)} />
+          </span>
+        </label>
+        <label className={styles.field} htmlFor="register-email">Adresse e-mail
+          <span className={styles.inputWrap}><Mail size={18} aria-hidden="true" />
+            <input id="register-email" name="email" type="email" autoComplete="email" autoCapitalize="none" spellCheck={false} required value={email} onChange={(event) => setEmail(event.target.value)} />
+          </span>
+        </label>
+        <label className={styles.field} htmlFor="register-phone">Téléphone <span className={styles.optional}>(facultatif)</span>
+          <span className={styles.inputWrap}><Phone size={18} aria-hidden="true" />
+            <input id="register-phone" name="phone" type="tel" autoComplete="tel" value={phone} onChange={(event) => setPhone(event.target.value)} />
+          </span>
+        </label>
+      </div>
+      <div className={styles.fieldGrid}>
+        <div className={styles.field}>
+          <label htmlFor="register-password">Mot de passe</label>
+          <div className={styles.inputWrap}><Lock size={18} aria-hidden="true" />
+            <input id="register-password" name="password" type={showPassword ? "text" : "password"} autoComplete="new-password"
+              required aria-describedby="fortia-password-rules" value={password} onChange={(event) => setPassword(event.target.value)} />
+            <button className={styles.iconButton} type="button" aria-label={showPassword ? "Masquer les mots de passe" : "Afficher les mots de passe"}
+              aria-controls="register-password register-confirm" onClick={() => setShowPassword((value) => !value)}>
+              {showPassword ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+            </button>
           </div>
         </div>
+        <label className={styles.field} htmlFor="register-confirm">Confirmer le mot de passe
+          <span className={styles.inputWrap}><Lock size={18} aria-hidden="true" />
+            <input id="register-confirm" name="confirmPassword" type={showPassword ? "text" : "password"} autoComplete="new-password"
+              required value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
+          </span>
+        </label>
       </div>
-    </div>
-  );
+      <ul id="fortia-password-rules" className={styles.rules} aria-label="Critères du mot de passe">
+        {checks.map(([label, done]) => <li key={label} data-met={done}>{done && <Check aria-hidden="true" size={14} />} {label}</li>)}
+      </ul>
+      <button className={styles.primary} type="submit" disabled={!!busy || created}>
+        {busy ? <BusyIcon /> : verificationRequired ? <Send size={18} aria-hidden="true" /> : <UserPlus size={18} aria-hidden="true" />}
+        {busy ? "Veuillez patienter…" : verificationRequired ? "Recevoir le code de vérification" : "Créer mon compte"}
+      </button>
+    </form> : <form className={styles.form} onSubmit={verifyCode} aria-busy={!!busy}>
+      <CodeInfo>Code envoyé à <strong>{email}</strong> depuis {otpSender}. Il expire dans 10 minutes.</CodeInfo>
+      <label className={styles.field} htmlFor="register-otp">Code de vérification
+        <span className={styles.inputWrap}><KeyRound size={18} aria-hidden="true" />
+          <input className={styles.otp} id="register-otp" name="otp" type="text" inputMode="numeric" autoComplete="one-time-code"
+            autoFocus maxLength={6} pattern="[0-9]{6}" required value={otpInput}
+            onChange={(event) => setOtpInput(event.target.value.replace(/\D/g, "").slice(0, 6))} />
+        </span>
+      </label>
+      <button className={styles.primary} type="submit" disabled={!!busy || created || otpInput.length !== 6}>
+        {busy === "verify" ? <BusyIcon /> : <Check size={18} aria-hidden="true" />} {busy === "verify" ? "Vérification…" : "Valider et créer mon compte"}
+      </button>
+      <div className={styles.actions}>
+        <button className={styles.linkButton} type="button" disabled={!!busy || created} onClick={() => { setStep("form"); setOtpInput(""); setError(null); setSuccess(null); }}>
+          <ArrowLeft size={16} aria-hidden="true" /> Modifier l’adresse
+        </button>
+        <button className={styles.linkButton} type="button" disabled={!!busy || created} onClick={resendCode}>
+          {busy === "resend" ? <BusyIcon /> : <RefreshCw size={16} aria-hidden="true" />} Renvoyer le code
+        </button>
+      </div>
+    </form>}
+  </AuthScreen>;
 }

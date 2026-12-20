@@ -1,0 +1,137 @@
+"use client";
+
+import { useEffect, useId, useState } from "react";
+import { Film, Trash2, UploadCloud } from "lucide-react";
+import { COURSE_PREVIEW_MAX_BYTES, COURSE_PREVIEW_MAX_SECONDS } from "@/lib/data/coursePreviewPolicy";
+import styles from "./CoursePreview.module.css";
+
+function previewEndpoint(courseId: string) {
+  return "/api/academy/previews/" + encodeURIComponent(courseId);
+}
+
+async function requestPreview(endpoint: string, payload?: Record<string, unknown>) {
+  const response = await fetch(endpoint, payload ? {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+  } : { cache: "no-store" });
+  const result = await response.json().catch(() => null);
+  if (!response.ok) throw Error(result?.error || "La démo est indisponible.");
+  return result as { url?: string; uploadUrl?: string; ticket?: string; seconds?: number };
+}
+
+export function PublicCoursePreview({ courseId }: { courseId: string }) {
+  const endpoint = previewEndpoint(courseId);
+  const [url, setUrl] = useState("");
+  const [failed, setFailed] = useState(false);
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    let active = true;
+    void requestPreview(endpoint).then(result => {
+      if (active) { setUrl(result.url || ""); setFailed(false); }
+    }).catch(() => { if (active && version > 0) setFailed(true); });
+    return () => { active = false; };
+  }, [endpoint, version]);
+
+  if (!url) return null;
+  return <section className={styles.publicCard} aria-labelledby="course-preview-title">
+    <div className={styles.heading}><Film aria-hidden="true" />
+      <div><h2 id="course-preview-title">Démo vidéo</h2><p>Un court aperçu proposé par le formateur avant de commencer.</p></div>
+    </div>
+    {failed ? <button type="button" className={styles.secondary} onClick={() => setVersion(value => value + 1)}>Relancer la vidéo</button> :
+      <video key={url} src={url} controls playsInline preload="none" aria-label="Extrait vidéo du cours" onError={() => setFailed(true)} />}
+  </section>;
+}
+
+export function CourseEditorPreview({ courseId }: { courseId: string | null }) {
+  const input = useId();
+  const [recordedUrl, setRecordedUrl] = useState("");
+  const [picked, setPicked] = useState<File | null>(null);
+  const [localUrl, setLocalUrl] = useState("");
+  const [duration, setDuration] = useState<number | null>(null);
+  const [phase, setPhase] = useState<"prepare" | "transfer" | "verify" | "remove" | "">("");
+  const [feedback, setFeedback] = useState<{ error: boolean; message: string } | null>(null);
+  const endpoint = courseId ? previewEndpoint(courseId) : "";
+
+  useEffect(() => {
+    if (!endpoint) return;
+    let active = true;
+    void requestPreview(endpoint + "?edit=1").then(result => { if (active) setRecordedUrl(result.url || ""); }).catch(() => {});
+    return () => { active = false; };
+  }, [endpoint]);
+
+  useEffect(() => {
+    if (!picked) return;
+    const objectUrl = URL.createObjectURL(picked);
+    setLocalUrl(objectUrl);
+    return () => URL.revokeObjectURL(objectUrl);
+  }, [picked]);
+
+  function choose(file?: File) {
+    if (!file) return;
+    setPicked(null); setLocalUrl(""); setDuration(null);
+    if (!file.name.toLowerCase().endsWith(".mp4") || file.size < 128 || file.size > COURSE_PREVIEW_MAX_BYTES) {
+      setFeedback({ error: true, message: "Choisissez un MP4 de 20 Mo maximum." }); return;
+    }
+    setPicked(file); setFeedback(null);
+  }
+
+  async function publish() {
+    if (!picked || !duration || duration > COURSE_PREVIEW_MAX_SECONDS || !courseId || phase) return;
+    setPhase("prepare"); setFeedback(null);
+    try {
+      const { uploadUrl, ticket } = await requestPreview(endpoint, { action: "prepare", size: picked.size });
+      if (!uploadUrl || !ticket) throw Error("L’envoi direct n’a pas pu être préparé.");
+      setPhase("transfer");
+      const upload = await fetch(uploadUrl, { method: "PUT", headers: { "Content-Type": "video/mp4" }, body: picked });
+      if (!upload.ok) throw Error("L’envoi direct au stockage a échoué. Réessayez.");
+      setPhase("verify");
+      const result = await requestPreview(endpoint, { action: "verify", ticket });
+      if (!result.url) throw Error("La démo n’a pas pu être relue.");
+      setRecordedUrl(result.url);
+      setPicked(null); setLocalUrl(""); setDuration(null);
+      setFeedback({ error: false, message: "Démo enregistrée. Elle est visible lorsque la formation est publiée." });
+    } catch (error) {
+      setFeedback({ error: true, message: error instanceof Error ? error.message : "Impossible d’enregistrer la démo." });
+    } finally { setPhase(""); }
+  }
+
+  async function remove() {
+    if (!courseId || phase || !window.confirm("Retirer la démo de cette formation ? Les leçons restent intactes.")) return;
+    setPhase("remove"); setFeedback(null);
+    try {
+      await requestPreview(endpoint, { action: "remove" });
+      setRecordedUrl("");
+      setFeedback({ error: false, message: "La démo a été retirée." });
+    } catch (error) {
+      setFeedback({ error: true, message: error instanceof Error ? error.message : "Impossible de retirer la démo." });
+    } finally { setPhase(""); }
+  }
+
+  return <section id="cours-demo" className={styles.editorCard} aria-labelledby={input + "-title"}>
+    <div className={styles.heading}><Film aria-hidden="true" />
+      <div><h4 id={input + "-title"}>Démo vidéo facultative</h4><p>Importez un extrait public séparé : MP4 (H.264), 30 secondes et 20 Mo maximum. Vos leçons restent privées.</p></div>
+    </div>
+    {!courseId ? <p className={styles.note}>Enregistrez d’abord la formation, puis revenez à son éditeur pour ajouter un extrait.</p> : <>
+      {recordedUrl && <div className={styles.recorded}>
+        <p className={styles.note}>Démo actuellement enregistrée</p>
+        <video key={recordedUrl} controls playsInline preload="none" src={recordedUrl} aria-label="Démo enregistrée" />
+        <button type="button" disabled={!!phase} className={styles.secondary} onClick={remove}><Trash2 aria-hidden="true" /> Retirer la démo</button>
+      </div>}
+      <label className={styles.pick} htmlFor={input}><UploadCloud aria-hidden="true" />{recordedUrl ? "Choisir une nouvelle démo" : "Choisir un MP4"}</label>
+      <input id={input} type="file" disabled={!!phase} accept=".mp4,video/mp4" className={styles.filePreview} onChange={event => { choose(event.target.files?.[0]); event.target.value = ""; }} />
+      {picked && localUrl && <div className={styles.recorded}>
+        <p className={styles.note}>{picked.name}{duration !== null ? " · " + duration.toLocaleString("fr-FR", { maximumFractionDigits: 2 }) + " s" : ""}</p>
+        <video key={localUrl} controls playsInline preload="metadata" src={localUrl} aria-label="Aperçu du fichier choisi" onLoadedMetadata={event => {
+          const seconds = event.currentTarget.duration;
+          if (Number.isFinite(seconds) && seconds > 0) {
+            setDuration(seconds);
+            if (seconds > COURSE_PREVIEW_MAX_SECONDS) setFeedback({ error: true, message: "L’extrait dépasse 30 secondes. Exportez une version plus courte." });
+          } else setFeedback({ error: true, message: "Durée illisible. Réexportez un MP4 H.264." });
+        }} onError={() => setFeedback({ error: true, message: "Ce fichier n’a pas pu être lu." })} />
+        <button type="button" disabled={!duration || duration > COURSE_PREVIEW_MAX_SECONDS || !!phase} className={styles.primary} onClick={publish}>
+          {phase === "prepare" ? "Préparation…" : phase === "transfer" ? "Envoi…" : phase === "verify" ? "Vérification de la durée…" : "Enregistrer cet extrait"}
+        </button>
+      </div>}
+    </>}
+    {feedback && <p role={feedback.error ? "alert" : "status"} className={styles.note} data-error={feedback.error}>{feedback.message}</p>}
+  </section>;
+}

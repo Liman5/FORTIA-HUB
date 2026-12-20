@@ -1,11 +1,13 @@
 // ============================================================
 // FORTIA HUB — API CLIENT : CONTENU DU SITE & NOTIFICATIONS
 // ============================================================
+import type { SeasonalCampaign } from "@/lib/data/seasonalCampaign";
 import { fetchDomain } from "./http";
 
 export interface SiteResult {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   siteContent: any[];
+  seasonalCampaign?: SeasonalCampaign;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   feeConfig: any;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

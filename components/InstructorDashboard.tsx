@@ -37,6 +37,7 @@ import { hashSecret } from "@/lib/services/offlineVideo";
 import { SuccessConfirmationModal } from "./SuccessConfirmationModal";
 import { SellerOverview } from "./dashboard/SellerOverview";
 import { InstructorCourseList } from "./InstructorCourseList";
+import { CourseEditorPreview } from "./CoursePreview";
 import { formatFcfa, resolveMoneyConfig } from "@/lib/data/currency";
 import w from "./InstructorWorkspace.module.css";
 import { useAppStore } from "@/lib/store/AppStore";
@@ -529,12 +530,15 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
               <li><a href="#cours-informations" data-complete={!!title.trim()}><strong>1. Informations</strong><small>{title.trim() ? "Titre renseigné" : "Titre à renseigner"}</small></a></li>
               <li><a href="#cours-programme" data-complete={editorLessonCount > 0}><strong>2. Programme</strong><small>{chapters.length} chapitre(s) · {editorLessonCount} leçon(s)</small></a></li>
               <li><a href="#cours-quiz" data-complete={quizQuestions.length > 0}><strong>3. Quiz</strong><small>{quizQuestions.length} question(s)</small></a></li>
-              <li><a href="#cours-publication"><strong>4. Publication</strong><small>Vérifier puis enregistrer</small></a></li>
+              <li><a href="#cours-demo"><strong>4. Démo</strong><small>Facultative · 30 s</small></a></li>
+              <li><a href="#cours-publication"><strong>5. Publication</strong><small>Vérifier puis enregistrer</small></a></li>
             </ol>
             <p className={w.muted}>Ajoutez au moins un chapitre pour organiser vos leçons. Vérifiez le programme avant de publier.</p>
-            <div id="cours-informations">
-              <label className="text-xs text-slate-300 block mb-1 font-bold">Titre de la formation *</label>
-              <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Ex: Masterclass IA 2026" className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 text-white" />
+            <section id="cours-informations" className={w.editorGroup} aria-labelledby="cours-informations-titre">
+              <div><h4 id="cours-informations-titre">Informations de la formation</h4><p className={w.muted}>Ces informations apparaissent sur la fiche du cours.</p></div>
+              <div>
+              <label htmlFor="formateur-titre" className="text-xs text-slate-300 block mb-1 font-bold">Titre de la formation *</label>
+              <input id="formateur-titre" type="text" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Ex: Masterclass IA 2026" className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 text-white" />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
@@ -552,23 +556,23 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
                 />
               </div>
               <div>
-                <label className="text-xs text-slate-300 block mb-1">Prix ($ US) *</label>
-                <input type="number" min="1" value={price} onChange={(e) => setPrice(Number(e.target.value))} className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 text-white" />
+                <label htmlFor="formateur-prix" className="text-xs text-slate-300 block mb-1">Prix ($ US) *</label>
+                <input id="formateur-prix" type="number" min="0" step="0.01" value={price} onChange={(e) => setPrice(Number(e.target.value))} className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 text-white" />
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="text-xs text-slate-300 block mb-1">Durée (heures)</label>
-                <input type="number" min="1" value={durationHours} onChange={(e) => setDurationHours(Number(e.target.value))} className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 text-white" />
+                <label htmlFor="formateur-duree" className="text-xs text-slate-300 block mb-1">Durée (heures)</label>
+                <input id="formateur-duree" type="number" min="1" value={durationHours} onChange={(e) => setDurationHours(Number(e.target.value))} className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 text-white" />
               </div>
               <div>
-                <label className="text-xs text-slate-300 block mb-1">Nombre de leçons</label>
-                <input type="number" min="1" value={lessonsCount} onChange={(e) => setLessonsCount(Number(e.target.value))} className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 text-white" />
+                <label htmlFor="formateur-nombre" className="text-xs text-slate-300 block mb-1">Nombre de leçons</label>
+                <input id="formateur-nombre" type="number" min="1" value={lessonsCount} onChange={(e) => setLessonsCount(Number(e.target.value))} className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 text-white" />
               </div>
             </div>
             <div>
-              <label className="text-xs text-slate-300 block mb-1">Niveau</label>
-              <select value={level} onChange={(e) => setLevel(e.target.value)} className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 text-white">
+              <label htmlFor="formateur-niveau" className="text-xs text-slate-300 block mb-1">Niveau</label>
+              <select id="formateur-niveau" value={level} onChange={(e) => setLevel(e.target.value)} className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 text-white">
                 <option value="Debutant">Débutant</option>
                 <option value="Intermediaire">Intermédiaire</option>
                 <option value="Avance">Avancé</option>
@@ -577,8 +581,8 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
               </select>
             </div>
             <div>
-              <label className="text-xs text-slate-300 block mb-1">Description</label>
-              <textarea rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Décrivez votre formation..." className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 text-white" />
+              <label htmlFor="formateur-description" className="text-xs text-slate-300 block mb-1">Description</label>
+              <textarea id="formateur-description" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Décrivez votre formation..." className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 text-white" />
             </div>
             <div className="space-y-2">
               <label className="text-xs text-slate-300 block font-bold">Image de couverture</label>
@@ -632,6 +636,7 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
                 </button>
               </div>
             </div>
+            </section>
 
             {/* ===== ÉDITEUR CHAPITRES & LEÇONS (vidéos) ===== */}
             <div id="cours-programme" className="pt-4 border-t border-slate-800 space-y-4">
@@ -1194,6 +1199,8 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
               </div>
             </div>
 
+            <CourseEditorPreview key={editingCourseId || "new-course"} courseId={editingCourseId} />
+
             <button id="cours-publication"
               onClick={async () => {
                 if (!title.trim()) { alert("Veuillez indiquer un titre."); return; }
@@ -1274,7 +1281,6 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
                     price,
                     image,
                     level: level as any,
-                    learningOutcomes: [],
                     chapters: workingChapters.map((ch, ci) => ({
                       id: `chapter-${Date.now()}-${ci}`,
                       title: ch.title,
