@@ -9,10 +9,12 @@ import {
 } from "react";
 import { usePathname } from "next/navigation";
 import { useAppStore } from "@/lib/store/AppStore";
+import { useTheme } from "@/lib/store/ThemeProvider";
 import {
   channels,
   due,
   eligible,
+  headerDecoration,
   settings,
   target,
   type Settings,
@@ -67,6 +69,7 @@ function resume(idle: number) {
 }
 export function CampaignRuntime({ children }: { children: React.ReactNode }) {
   const path = usePathname();
+  const { setStatusBarColor } = useTheme();
   const {
     userProfile: user,
     isUserLoggedIn: logged,
@@ -156,7 +159,10 @@ export function CampaignRuntime({ children }: { children: React.ReactNode }) {
         setShow(undefined);
         setConfig(undefined);
         void load();
-      } else storage(true, "hidden", "");
+      } else {
+        storage(true, "hidden", "");
+        void load();
+      }
       setVisible(true);
       setTick(Date.now());
     }
@@ -186,7 +192,8 @@ export function CampaignRuntime({ children }: { children: React.ReactNode }) {
   }, [visible, timed, show]);
   const now = Date.now();
   const list = config && !blocked ? eligible(config, path, roles, now) : [];
-  const header = list.find((c) => c.channel === channels[2]);
+  // Header publication remains independent of promotional overlays and their frequency.
+  const header = config ? headerDecoration(eligible(config, path, roles, now)) : undefined;
   const active =
     show && show.path === path && list.some((c) => c.id === show.c.id)
       ? show
@@ -324,6 +331,11 @@ export function CampaignRuntime({ children }: { children: React.ReactNode }) {
     };
   }, [show, !!active, launch]);
   const full = splash || launch;
+  const startupColor = full ? (splash ? "#041b39" : active?.c.background ?? "#041b39") : null;
+  useLayoutEffect(() => {
+    setStatusBarColor(startupColor);
+    return () => setStatusBarColor(null);
+  }, [setStatusBarColor, startupColor]);
   const visual = active && (
     <Creative
       c={active.c}
@@ -340,12 +352,12 @@ export function CampaignRuntime({ children }: { children: React.ReactNode }) {
     />
   );
   return (
-    <Header.Provider value={active ? undefined : header}>
+    <Header.Provider value={header}>
       <div inert={full} style={{ display: full ? "none" : "contents" }}>
         {children}
       </div>
       {full ? (
-        <div data-campaign-visible className={css.full}>
+        <div data-campaign-visible className={css.full} style={{ backgroundColor: startupColor ?? undefined }}>
           {splash ? (
             <img
               className={css.splash}

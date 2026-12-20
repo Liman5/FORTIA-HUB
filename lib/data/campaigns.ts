@@ -242,6 +242,15 @@ export function eligible(
     )
     .sort((a, b) => b.priority - a.priority);
 }
+/** Only an actual decoration may claim the single slot in the header. */
+export function headerDecoration(items: readonly Campaign[]): Campaign | undefined {
+  return items.find((item) => item.channel === channels[2] && hasDecoration(item));
+}
+
+export function hasDecoration(item: Campaign): boolean {
+  return item.theme !== "Normal" && (item.theme !== "Personnalisé" || !!item.image);
+}
+
 export function due(c: Campaign, seen: number, now: number) {
   if (!seen) return true;
   if (c.frequency === "Jour")

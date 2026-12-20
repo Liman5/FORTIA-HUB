@@ -82,12 +82,12 @@
   background: none;
 }
 .screen[data-layout="Affiche complète"] .photo :is(img, video) {
-  object-fit: contain;
+  object-fit: cover;
 }
 .brand,
 .skip {
   position: absolute;
-  top: max(16px, env(safe-area-inset-top));
+  top: calc(12px + env(safe-area-inset-top, 0px));
   display: flex;
   align-items: center;
   height: 44px;
@@ -239,10 +239,56 @@
   margin-top: 8px;
 }
 .trim {
-  background-size: auto 100%;
-  background-repeat: repeat-x;
+  --trim-height: 24px;
+  --trim-size: 164px;
+  --trim-opacity: .91;
+  --trim-duration: 6s;
+  position: relative;
+  width: 100%;
+  height: var(--trim-height);
+  overflow: hidden;
+  isolation: isolate;
   pointer-events: none;
-  margin-top: env(safe-area-inset-top);
+  background: linear-gradient(180deg, #1d4163 0%, #0c294b 100%);
+  border-bottom: 1px solid rgb(240 191 93 / .28);
+  transition: height .24s ease, background-color .24s ease;
+}
+.trim[data-intensity="1"] {
+  --trim-height: 16px;
+  --trim-size: 140px;
+  --trim-opacity: .72;
+  --trim-duration: 8s;
+}
+.trim[data-intensity="3"] {
+  --trim-height: 32px;
+  --trim-size: 184px;
+  --trim-opacity: 1;
+  --trim-duration: 4.5s;
+}
+.trim::before,
+.trim::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.trim::before {
+  background: var(--trim-art) repeat-x center top / var(--trim-size) 100%;
+  opacity: var(--trim-opacity);
+  transition: opacity .24s ease;
+}
+.trim[data-custom="true"]::before {
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+.trim::after {
+  opacity: 0;
+  background: linear-gradient(105deg, transparent 20%, rgb(255 226 156 / .28) 50%, transparent 78%);
+  transform: translateX(-105%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .trim, .trim::before { transition: none; }
 }
 @container (aspect-ratio > 1/1) {
   .screen:not([data-layout="Affiche complète"]) .photo {
@@ -265,19 +311,18 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .trim[data-motion="true"] {
-    animation: glow 3s ease-in-out infinite alternate;
+  .trim[data-motion="true"]::after {
+    animation: trimShimmer var(--trim-duration) ease-in-out infinite;
   }
   .screen[data-motion="true"],
   .card[data-motion="true"] {
     animation: enter 0.28s ease-out;
   }
 }
-@keyframes glow {
-  to {
-    filter: brightness(1.25);
-    opacity: 0.78;
-  }
+@keyframes trimShimmer {
+  0%, 25% { transform: translateX(-105%); opacity: 0; }
+  42% { opacity: .68; }
+  68%, 100% { transform: translateX(105%); opacity: 0; }
 }
 @keyframes enter {
   from {

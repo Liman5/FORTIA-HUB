@@ -44,6 +44,20 @@ async function api(method = "GET", body?: string | File, suffix = "") {
     throw Error(data?.error || "Service indisponible. Réessayez.");
   return data;
 }
+const surfaces = {
+  [channels[0]]: { label: "Écran de lancement", icon: "▣", accent: "launch", description: "Un visuel plein écran dans l’application, avant l’accueil.", create: "Ajouter un écran", save: "Enregistrer le lancement" },
+  [channels[1]]: { label: "Pop-up", icon: "◫", accent: "popup", description: "Une promotion ponctuelle au-dessus des pages choisies.", create: "Ajouter un pop-up", save: "Enregistrer les pop-up" },
+  [channels[2]]: { label: "Bandeau d’en-tête", icon: "▤", accent: "header", description: "Une décoration dans l’en-tête, sans interrompre la navigation.", create: "Ajouter un décor", save: "Enregistrer le bandeau" },
+} as const;
+const intensityLabels = ["Discret", "Équilibré", "Marqué"] as const;
+
+function channelValues(s: Settings, channel: Campaign["channel"]) {
+  const items = s.items.filter((item) => item.channel === channel);
+  if (channel === channels[0]) return { items, launch: s.launch, idle: s.idle };
+  if (channel === channels[1]) return { items, limit: s.limit };
+  return { items };
+}
+
 export function CampaignStudio() {
   const [data, set] = useState<Data>();
   const [message, notice] = useState("Chargement…");
@@ -62,6 +76,7 @@ function Editor({ initial }: { initial: Data }) {
     siteBanners,
   } = useAppStore();
   const [s, set] = useState(initial.config);
+  const [saved, setSaved] = useState(initial.config);
   const [revision, rev] = useState(initial.revision);
   const [channel, tab] = useState<Campaign["channel"]>(channels[0]);
   const [id, select] = useState("");
@@ -77,8 +92,12 @@ function Editor({ initial }: { initial: Data }) {
     const timer = setInterval(() => tick(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
-  const items = s.items.filter((i) => i.channel === channel);
+  const surface = surfaces[channel];
+  const isDirty = (v: Campaign["channel"]) =>
+    JSON.stringify(channelValues(s, v)) !== JSON.stringify(channelValues(saved, v));
+  const items = channelValues(s, channel).items;
   const c = items.find((i) => i.id === id) || items[0];
+  const published = c && saved.items.find((item) => item.id === c.id);
   useEffect(() => {
     const node = frame.current;
     if (!node) return;
@@ -109,6 +128,8 @@ function Editor({ initial }: { initial: Data }) {
           image: decor ? "" : defaults().items[0].image,
           theme: decor ? "Noël" : "Normal",
           countdown: launch,
+          pages: launch ? [] : ["/"],
+          animated: true,
           priority: 1,
         };
     item.id = crypto.randomUUID();
@@ -129,12 +150,20 @@ function Editor({ initial }: { initial: Data }) {
   }
   function save() {
     void perform(async () => {
-      const valid = settings.safeParse(s);
+      // Save only what this tab edits. Unsaved work in other tabs stays local.
+      const candidate = {
+        ...saved,
+        ...channelValues(s, channel),
+        items: [...saved.items.filter((item) => item.channel !== channel), ...items],
+      };
+      const customWithoutImage = items.find((item) => decor && item.enabled && item.theme === "Personnalisé" && !item.image);
+      if (customWithoutImage) throw Error("Importez une image pour « " + customWithoutImage.name + " » avant d’activer ce bandeau.");
+      const valid = settings.safeParse(candidate);
       if (!valid.success) {
         const issue = valid.error.issues[0];
         throw Error(
           "Champ à vérifier • " +
-            (s.items[Number(issue.path[1])]?.name || "") +
+            (candidate.items[Number(issue.path[1])]?.name || "") +
             " " +
             issue.path.slice(2).join(".") +
             " " +
@@ -146,7 +175,11 @@ function Editor({ initial }: { initial: Data }) {
         JSON.stringify({ config: valid.data, revision }),
       );
       rev(response.revision);
-      set(valid.data);
+      setSaved(valid.data);
+      set({ ...s, ...channelValues(valid.data, channel), items: [
+        ...s.items.filter((item) => item.channel !== channel),
+        ...valid.data.items.filter((item) => item.channel === channel),
+      ] });
       notice("Réglages enregistrés");
     });
   }
@@ -288,23 +321,38 @@ function Editor({ initial }: { initial: Data }) {
     );
   }
   return (
-    <fieldset className={css.studio} disabled={busy}>
-      <div className={css.bar}>
+    <fieldset className={css.studio} disabled={busy} data-surface={surface.accent}>
+      <div className={css.switcher} role="group" aria-label="Type de campagne">
         {channels.map((v) => (
           <button
+            type="button"
             key={v}
+            data-surface={surfaces[v].accent}
             aria-pressed={v === channel}
             onClick={() => {
+              if (v === channel) return;
               tab(v);
               select("");
+              search("");
+              notice("");
             }}
           >
-            {v}
+            <span aria-hidden="true">{surfaces[v].icon}</span>
+            <strong>{surfaces[v].label}{isDirty(v) ? " •" : ""}</strong>
+            <small>{surfaces[v].description}</small>
           </button>
         ))}
       </div>
-      <div className={css.bar}>
-        <label>
+      <div className={css.context}>
+        <div>
+          <p>Campagnes et événements</p>
+          <h2>{surface.label}</h2>
+          <p>{surface.description}</p>
+        </div>
+        <button type="button" onClick={() => add()}>＋ {surface.create}</button>
+      </div>
+      {!decor && <div className={css.settingsRow}>
+        {launch && <><label>
           <input
             type="checkbox"
             checked={s.launch}
@@ -313,7 +361,7 @@ function Editor({ initial }: { initial: Data }) {
           Diffuser les écrans de lancement
         </label>
         <label>
-          Inactivité PWA (min)
+          Nouvelle session après inactivité (min)
           <input
             type="number"
             min={1}
@@ -322,8 +370,9 @@ function Editor({ initial }: { initial: Data }) {
             onChange={(e) => patch({ idle: +e.target.value })}
           />
         </label>
-        <label>
-          Pop-up par session
+        </>}
+        {pop && <label>
+          Nombre maximum de pop-up par session
           <input
             type="number"
             min={1}
@@ -331,8 +380,11 @@ function Editor({ initial }: { initial: Data }) {
             value={s.limit}
             onChange={(e) => patch({ limit: +e.target.value })}
           />
-        </label>
-      </div>
+        </label>}
+      </div>}
+      {!items.length && (
+        <p className={css.empty}>Aucun {pop ? "pop-up" : "bandeau"} configuré. Utilisez « {surface.create} » pour commencer.</p>
+      )}
       <div className={css.gallery}>
         {items.map((i) => {
           const a = initial.stats[i.id];
@@ -343,7 +395,9 @@ function Editor({ initial }: { initial: Data }) {
               onClick={() => select(i.id)}
             >
               {decor ? (
-                <Decoration c={i} />
+                <span className={css.headerTile} aria-label={i.theme}>
+                  <Decoration c={{ ...i, animated: false }} />
+                </span>
               ) : (
                 i.image && <img alt="" src={i.image} loading="lazy" />
               )}
@@ -363,7 +417,6 @@ function Editor({ initial }: { initial: Data }) {
         })}
       </div>
       <div className={css.bar}>
-        <button onClick={() => add()}>＋ Créer</button>
         {c && <button onClick={() => add(c)}>Dupliquer</button>}
         {c && !c.id.startsWith("starter-") && (
           <button
@@ -401,77 +454,71 @@ function Editor({ initial }: { initial: Data }) {
               })
             }
           >
-            Header normal
+            Désactiver tous les bandeaux
           </button>
         )}
       </div>
       <div className={css.save}>
-        <button onClick={save} aria-pressed="true">
-          Enregistrer tout
+        {decor && c && (
+          <div className={css.visibility}>
+            <label>
+              <input type="checkbox" checked={c.enabled} onChange={(e) => edit({ enabled: e.target.checked })} />
+              Diffuser ce bandeau sur les pages choisies
+            </label>
+            <span className={css.liveStatus} data-live={Boolean(published?.enabled)}>{published?.enabled
+              ? "Enregistré · " + status(published, now)
+              : "Non diffusé · inactif ou brouillon"}</span>
+          </div>
+        )}
+        <button type="button" onClick={save} aria-pressed="true" disabled={!isDirty(channel)}>
+          {surface.save}
         </button>
-        <span role="status">{busy ? "Patientez…" : message}</span>
+        <span role="status">{busy ? "Patientez…" : message || (isDirty(channel) ? "Brouillon non enregistré" : "Aucune modification à enregistrer")}</span>
       </div>
       {c && (
         <div className={css.workspace}>
-          <aside>
-            <div className={css.bar}>
+          <aside key={channel} aria-label={`Aperçu : ${surface.label}`}>
+            <h3 className={css.previewTitle}>Aperçu · {surface.label}</h3>
+            {!decor && <div className={css.bar}>
               {Object.entries({
                 "9/16": "Mobile",
                 "9/20": "Long",
                 "3/4": "Tablette",
                 "16/9": "Ordinateur",
               }).map(([v, label]) => (
-                <button
-                  key={v}
-                  aria-pressed={device === v}
-                  onClick={() => resize(v)}
-                >
+                <button type="button" key={v} aria-pressed={device === v} onClick={() => resize(v)}>
                   {label}
                 </button>
               ))}
-            </div>
-            <div
-              ref={frame}
-              className={css.preview}
-              style={{
-                aspectRatio: device,
-                maxWidth:
-                  device === "16/9" ? 680 : device === "3/4" ? 420 : 300,
-              }}
-            >
-              <div
-                className={css.stage}
-                data-popup={pop}
-                style={{
-                  width: viewport,
-                  aspectRatio: device,
-                  transform: "scale(" + width / viewport + ")",
-                }}
-              >
-                {decor ? (
-                  <>
-                    <Decoration c={c} />
-                    <div className={css.bar}>
-                      <img width="34" src="/pwa-96x96.png" alt="" /> FORTIA HUB
-                    </div>
-                  </>
-                ) : (
-                  <Creative
-                    key={c.id}
-                    seconds={c.duration - (Math.floor(now / 1000) % c.duration)}
-                    now={now}
-                    c={c}
-                    move={(x, y) => edit({ x, y })}
-                  />
-                )}
+            </div>}
+            {decor ? (
+              <div className={css.headerPreview}>
+                <div className={css.headerNav}>
+                  <Decoration c={c} />
+                  <div className={css.brandRow}>
+                    <img width="30" height="30" src="/pwa-96x96.png" alt="" />
+                    <b>FORTIA HUB</b><span aria-hidden="true">☰</span>
+                  </div>
+                  <div className={css.mockSearch}>Rechercher une formation…</div>
+                </div>
+                <p>Simulation des réglages en cours. Ce décor n’apparaît sur le site qu’après activation et enregistrement, aux dates et sur les pages choisies.</p>
               </div>
-            </div>
-            {!decor && <p>Faites glisser la photo pour ajuster le cadrage.</p>}
+            ) : (
+              <>
+                <div ref={frame} className={css.preview} style={{ aspectRatio: device, maxWidth: device === "16/9" ? 680 : device === "3/4" ? 420 : 300 }}>
+                  <div className={css.stage} data-popup={pop} style={{ width: viewport, aspectRatio: device, transform: "scale(" + width / viewport + ")" }}>
+                    {pop && <div className={css.mockPage} aria-hidden="true"><b>FORTIA HUB</b><i /><i /><i /></div>}
+                    <Creative key={c.id} seconds={c.duration - (Math.floor(now / 1000) % c.duration)} now={now} c={c} move={(x, y) => edit({ x, y })} />
+                  </div>
+                </div>
+                <p className={css.previewHint}>Faites glisser la photo pour ajuster le cadrage.</p>
+              </>
+            )}
           </aside>
-          <div className={css.form}>
-            <h3>Diffusion</h3>
+          <div className={css.form} key={channel} aria-label={`Réglages : ${surface.label}`}>
+            <h3>{launch ? "Ouverture de l’application" : pop ? "Quand afficher le pop-up" : "Où et quand afficher le bandeau"}</h3>
             {field("name", "Nom interne")}
-            {field("enabled", "Activer à l’enregistrement")}
+            {!decor && field("enabled", launch ? "Activer cet écran à l’enregistrement" : "Diffuser ce pop-up à l’enregistrement")}
             {field("start", "Début local", undefined, "datetime-local")}
             {field("end", "Fin locale", undefined, "datetime-local")}
             {field(
@@ -484,7 +531,7 @@ function Editor({ initial }: { initial: Data }) {
             )}
             {field("audience", "Public", audiences)}
             {!decor && field("frequency", "Fréquence", frequencies)}
-            {c.frequency === "Intervalle" &&
+            {!decor && c.frequency === "Intervalle" &&
               field(
                 "interval",
                 "Intervalle (min)",
@@ -496,15 +543,17 @@ function Editor({ initial }: { initial: Data }) {
             {pop && field("delay", "Délai (s)", undefined, "number", 0, 600)}
             {launch &&
               field("duration", "Durée (s)", undefined, "number", 1, 60)}
-            {!decor && field("countdown", "Compte à rebours")}
+            {launch && field("countdown", "Afficher le temps restant sur Passer")}
+            {pop && c.end && field("countdown", "Afficher le temps restant avant la fin de l’offre")}
             {field(
               "animated",
-              decor ? "Animer les SVG" : "Transition en fondu",
+              decor ? "Animer le bandeau" : "Transition en fondu",
             )}
             {launch && field("lightSkip", "Bouton Passer clair")}
             {!launch && (
               <>
-                <h3>Pages ciblées</h3>
+                <h3>{decor ? "En-têtes à décorer" : "Pages où le pop-up peut s’afficher"}</h3>
+                <p className={css.explain}>Sélectionnez au moins une page pour diffuser cette campagne.</p>
                 {Object.entries(pages).map(([v, label]) => (
                   <label key={v}>
                     <input
@@ -517,7 +566,7 @@ function Editor({ initial }: { initial: Data }) {
                 ))}
               </>
             )}
-            <h3>Création</h3>
+            <h3>{launch ? "Affiche plein écran" : pop ? "Contenu de la promotion" : "Style du bandeau"}</h3>
             {pop && field("purpose", "Type", purposes)}
             {!decor &&
               field(
@@ -528,7 +577,17 @@ function Editor({ initial }: { initial: Data }) {
                   : layouts.slice(4).filter((v) => v !== "Affiche complète"),
               )}
             {(decor || c.layout === "Fêtes") && field("theme", "Thème", themes)}
-            {decor && field("intensity", "Intensité", undefined, "range", 1, 3)}
+            {decor && c.theme !== "Normal" && (
+              <div className={css.full}>
+                <p id="campaign-intensity-label">Intensité de la décoration</p>
+                <div className={css.intensity} role="group" aria-labelledby="campaign-intensity-label">
+                  {intensityLabels.map((label, i) => (
+                    <button type="button" key={label} aria-pressed={c.intensity === i + 1} onClick={() => edit({ intensity: i + 1 })}>{label}</button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {decor && c.theme === "Normal" && <p className={css.explain}>Le thème Normal n’affiche aucun décor. Choisissez un autre thème pour rendre le bandeau visible.</p>}
             {(!decor || c.theme === "Personnalisé") && (
               <>
                 <button
@@ -571,7 +630,7 @@ function Editor({ initial }: { initial: Data }) {
                   )}
                 <h3>Action principale</h3>
                 {field("button", "Afficher le bouton")}
-                {field("label", "Libellé")}
+                {c.button && <>{field("label", "Libellé")}
                 {field("position", "Position", align)}
                 {field("radius", "Arrondi", undefined, "range", 0, 50)}
                 {field("size", "Taille", undefined, "range", 12, 22)}
@@ -596,10 +655,10 @@ function Editor({ initial }: { initial: Data }) {
                     ))}
                   </select>
                 </label>
-                {field("href", "Lien interne ou HTTPS")}
+                {field("href", "Lien interne ou HTTPS")}</>}
               </>
             )}
-            <h3>Formations et produits</h3>
+            <h3>{launch ? "Choisir une fiche comme destination" : pop ? "Associer des formations et produits" : "Décorer des fiches précises"}</h3>
             <input
               placeholder="Rechercher dans le catalogue"
               value={query}

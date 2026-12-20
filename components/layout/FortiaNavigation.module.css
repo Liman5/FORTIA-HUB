@@ -5,6 +5,7 @@
   position: sticky;
   z-index: 40;
   top: 0;
+  padding-top: env(safe-area-inset-top, 0px);
   color: #f4f7fd;
   background: #082344;
   border-bottom: 1px solid #23456a;

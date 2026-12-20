@@ -36,6 +36,7 @@ export const viewport: Viewport = {
   // `ThemeProvider` (mode clair #E8EDF3 / mode nuit #021231).
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
   maximumScale: 1,
 };
 

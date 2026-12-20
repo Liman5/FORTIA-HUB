@@ -1,27 +1,25 @@
 "use client";
 import { useRef } from "react";
 import type { Campaign } from "@/lib/data/campaigns";
-import { channels, themes } from "@/lib/data/campaigns";
+import { channels, hasDecoration, themes } from "@/lib/data/campaigns";
 import css from "./Display.module.css";
 
 export function Decoration({ c }: { c: Campaign }) {
-  if (c.theme === "Normal") return null;
-  const custom = c.theme === "Personnalisé" && c.image;
+  if (!hasDecoration(c)) return null;
+  const custom = c.theme === "Personnalisé";
   return (
     <div
       aria-hidden
       className={css.trim}
+      data-header-decoration
+      data-intensity={c.intensity}
       data-motion={c.animated}
+      data-custom={custom}
       style={{
-        height: 12 + 6 * c.intensity,
-        backgroundImage:
-          "url(" +
-          JSON.stringify(
-            custom ||
-              "/fortia-banners/trim-" + themes.indexOf(c.theme) + ".svg",
-          ) +
-          ")",
-      }}
+        "--trim-art": `url(${JSON.stringify(custom
+          ? c.image
+          : "/fortia-banners/trim-" + themes.indexOf(c.theme) + ".svg")})`,
+      } as React.CSSProperties}
     />
   );
 }

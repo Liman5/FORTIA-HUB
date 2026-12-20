@@ -1,15 +1,17 @@
 "use client";
 
-import React, { createContext, useContext, useMemo, useState, useEffect } from "react";
+import React, { createContext, useContext, useMemo, useState, useEffect, useLayoutEffect } from "react";
 
 interface ThemeContextValue {
   isDarkMode: boolean;
   toggleTheme: () => void;
+  setStatusBarColor: (color: string | null) => void;
 }
 
 const ThemeContext = createContext<ThemeContextValue>({
   isDarkMode: true,
   toggleTheme: () => {},
+  setStatusBarColor: () => {},
 });
 
 /** Couleurs de la barre d'état du téléphone (PWA / navigateur mobile). */
@@ -19,9 +21,8 @@ const THEME_COLORS = { dark: "#021231", light: "#E8EDF3" };
  * Applique la couleur de la barre d'état. Crée la balise si elle n'existe
  * plus, et ne la modifie que si nécessaire (évite les écritures inutiles).
  */
-function applyThemeColor(isDark: boolean) {
+function applyThemeColor(expected: string) {
   if (typeof document === "undefined") return;
-  const expected = isDark ? THEME_COLORS.dark : THEME_COLORS.light;
 
   let meta = document.querySelector('meta[name="theme-color"]');
   if (!meta) {
@@ -40,6 +41,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   // serveur/client (erreur d'hydratation) sur les icônes Soleil/Lune.
   const [isDarkMode, setIsDarkMode] = useState<boolean>(true);
   const [themeRestored, setThemeRestored] = useState(false);
+  const [statusBarColor, setStatusBarColor] = useState<string | null>(null);
+  const themeColor = statusBarColor ?? (isDarkMode ? THEME_COLORS.dark : THEME_COLORS.light);
 
   useEffect(() => {
     try {
@@ -63,10 +66,6 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       root.style.colorScheme = "light";
     }
 
-    // Couleur de la barre d'état du téléphone (PWA / navigateur mobile).
-    // Mode nuit : navy profond. Mode clair : gris-bleu doux (jamais blanc pur).
-    applyThemeColor(isDarkMode);
-
     // N'écrase la préférence stockée qu'une fois celle-ci restaurée
     if (!themeRestored) return;
     try {
@@ -79,10 +78,10 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
    * surveillance, la barre d'état revenait au navy du thème par défaut dès
    * qu'on changeait de page. On réapplique donc la couleur choisie.
    */
-  useEffect(() => {
-    applyThemeColor(isDarkMode);
+  useLayoutEffect(() => {
+    applyThemeColor(themeColor);
 
-    const observer = new MutationObserver(() => applyThemeColor(isDarkMode));
+    const observer = new MutationObserver(() => applyThemeColor(themeColor));
     observer.observe(document.head, {
       childList: true,
       subtree: true,
@@ -91,9 +90,9 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     });
 
     return () => observer.disconnect();
-  }, [isDarkMode]);
+  }, [themeColor]);
 
-  const value = useMemo(() => ({ isDarkMode, toggleTheme: () => setIsDarkMode((prev) => !prev) }), [isDarkMode]);
+  const value = useMemo(() => ({ isDarkMode, toggleTheme: () => setIsDarkMode((prev) => !prev), setStatusBarColor }), [isDarkMode]);
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }

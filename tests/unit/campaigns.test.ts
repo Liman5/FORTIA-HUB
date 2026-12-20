@@ -5,6 +5,7 @@ import {
   defaults,
   channels,
   eligible,
+  headerDecoration,
   status,
   settings,
   due,
@@ -120,4 +121,17 @@ test("content permissions protect campaigns", () => {
     assert.equal(canWriteDomain(role, "content"), false);
   for (const role of ["general", "superadmin"])
     assert.equal(canWriteDomain(role, "content"), true);
+});
+
+test("only an enabled, targeted and renderable decoration can fill the header", () => {
+  const theme = "Noël";
+  const header: Campaign = { ...base, id: "holiday-strip", channel: channels[2], theme };
+  const placeholder: Campaign = { ...header, id: "empty-custom", theme: "Personnalisé", image: "", priority: 999 };
+  const normal: Campaign = { ...header, id: "normal", theme: "Normal", priority: 9 };
+  const cfg = { ...defaults(), launch: false, items: [placeholder, normal, { ...promo, id: "popup", priority: 99 }, header] };
+  assert.equal(headerDecoration(eligible(cfg, "/", [], now))?.id, header.id);
+  assert.equal(headerDecoration(eligible(cfg, "/home", [], now))?.id, header.id);
+  assert.equal(headerDecoration(eligible(cfg, "/academy", [], now)), undefined);
+  cfg.items[3] = { ...header, enabled: false };
+  assert.equal(headerDecoration(eligible(cfg, "/", [], now)), undefined);
 });

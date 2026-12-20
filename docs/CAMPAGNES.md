@@ -1,6 +1,6 @@
 # Campagnes & Événements
 
-Dans l’administration, ouvrir **Campagnes & Événements**. Les trois onglets partagent le bouton **Enregistrer tout**. Une création ou une copie est en brouillon jusqu’à l’activation. La date de début vide permet une mise en ligne immédiate. La date de fin est exclusive. Les heures saisies sont locales et enregistrées en UTC.
+Dans l’administration, ouvrir **Campagnes & événements**. Les trois espaces ont leurs propres réglages, aperçus et boutons d’enregistrement. Une création ou une copie est en brouillon jusqu’à l’activation et à l’enregistrement. Dans **Bandeau de l’en-tête**, vérifier le statut enregistré et les pages ciblées : un décor de Noël ciblé sur Accueil ne s’affiche pas dans les autres pages. La date de début vide permet une mise en ligne immédiate. La date de fin est exclusive. Les heures saisies sont locales et enregistrées en UTC.
 
 ## Diffusion
 
@@ -10,6 +10,8 @@ Dans l’administration, ouvrir **Campagnes & Événements**. Les trois onglets 
 - Une session correspond à une fenêtre ou un onglet, y compris en mode PWA. Le retour après 30 minutes en arrière-plan ouvre une nouvelle session. Ce seuil est réglable. Le rechargement ordinaire conserve les impressions. Jour, Unique et Intervalle utilisent le stockage local du navigateur, sans synchronisation entre appareils. Le jour change à minuit local. En cas de refus du stockage, la protection se limite à la mémoire de la page.
 - Les audiences utilisent le profil et le catalogue chargés. Le ciblage est une règle de présentation. Il ne donne aucun droit d’accès aux ressources payantes.
 - Les décors personnalisés utilisent des images matricielles. Les SVG intégrés sont livrés avec le code. Les photos importées sont réencodées en WebP sans découpe et le recadrage reste modifiable. Les vidéos publiques MP4 nécessitent une image de secours. Limite par import de 4 Mo.
+
+L’écran de lancement remplit la zone web disponible, y compris autour de l’encoche lorsque le navigateur l’autorise. Les commandes restent dans la zone sûre. La couleur système est assortie durant le lancement puis restaurée au thème choisi ; les icônes de la barre d’état restent sous le contrôle du système.
 
 ## Exploitation
 
