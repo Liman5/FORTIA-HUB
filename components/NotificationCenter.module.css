@@ -1,0 +1,23 @@
+/* Explicit colors for paired foreground and surfaces; the legacy theme must
+   not guess a surface color from utility names. */
+.hero {
+  background: #0b2443;
+  color: #ffffff;
+}
+.subtitle {
+  color: #d7e4f1;
+}
+.filter {
+  background: #ffffff;
+  color: #23374f;
+  border-color: #b7c7d9;
+}
+.filter[aria-pressed="true"] {
+  background: #0b2443;
+  color: #ffffff;
+  border-color: #0b2443;
+}
+.filter:focus-visible {
+  outline: 3px solid #84611c;
+  outline-offset: 2px;
+}

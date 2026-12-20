@@ -68,8 +68,8 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
 
   // Rafraîchissement des données publiques : indirection stable (le domaine
   // « plateforme » est créé après le catalogue, qui en a besoin).
-  const refreshPlatformRef = useRef<() => Promise<void>>(async () => {});
-  const refreshPlatform = useCallback(() => refreshPlatformRef.current(), []);
+  const refreshPlatformRef = useRef<(force?: boolean) => Promise<void>>(async () => {});
+  const refreshPlatform = useCallback((force?: boolean) => refreshPlatformRef.current(force), []);
 
   // ===== DOMAINE « BANNIÈRES DU SITE » (module indépendant) =====
   // Le module possède son endpoint (/api/banners), son cache et son état.

@@ -60,7 +60,30 @@ const PERSISTED_DOMAINS: CacheDomain[] = [
   "site",
 ];
 
-const STORAGE_PREFIX = "fortia_cache_";
+const STORAGE_PREFIX = "fortia_public_v2:";
+const LEGACY_PREFIX = "fortia_cache_";
+const MAX_OFFLINE_AGE = 6 * 60 * 60 * 1000;
+let legacyCleaned = false;
+
+function pruneLegacyStorage() {
+  if (legacyCleaned || typeof window === "undefined") return;
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const key = localStorage.key(i);
+      if (key?.startsWith(LEGACY_PREFIX)) localStorage.removeItem(key);
+    }
+  } catch {
+    // Cache disabled on this browser.
+  } finally {
+    legacyCleaned = true;
+  }
+}
+
+export function isLocallyCacheable(url: string, cacheControl: string): boolean {
+  if (!/(?:^|,)\s*public(?:,|$)/i.test(cacheControl) || /\b(?:private|no-store)\b/i.test(cacheControl)) return false;
+  // Public editorial responses only; mixed account/catalogue APIs never persist here.
+  return url === "/api/banners?active=1" || url === "/api/site";
+}
 const MEMORY = new Map<string, CacheEntry<any>>();
 
 function cacheKey(domain: CacheDomain, suffix?: string): string {
@@ -73,8 +96,9 @@ function storageKey(domain: CacheDomain, suffix?: string): string {
 
 /** Lit une entrée (mémoire d'abord, puis stockage persistant). */
 export function readEntry<T>(domain: CacheDomain, suffix?: string): CacheEntry<T> | null {
+  pruneLegacyStorage();
   const mem = MEMORY.get(cacheKey(domain, suffix));
-  if (mem) return mem as CacheEntry<T>;
+  if (mem && Date.now() - mem.savedAt < MAX_OFFLINE_AGE) return mem as CacheEntry<T>;
 
   if (!PERSISTED_DOMAINS.includes(domain)) return null;
   try {
@@ -82,7 +106,7 @@ export function readEntry<T>(domain: CacheDomain, suffix?: string): CacheEntry<T
     const raw = localStorage.getItem(storageKey(domain, suffix));
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    if (parsed && parsed.data !== undefined && typeof parsed.savedAt === "number") {
+    if (parsed && parsed.data !== undefined && typeof parsed.savedAt === "number" && Date.now() - parsed.savedAt < MAX_OFFLINE_AGE && parsed.savedAt <= Date.now()) {
       MEMORY.set(cacheKey(domain, suffix), parsed);
       return parsed as CacheEntry<T>;
     }
@@ -93,11 +117,11 @@ export function readEntry<T>(domain: CacheDomain, suffix?: string): CacheEntry<T
 }
 
 /** Écrit une entrée (mémoire toujours, stockage si le domaine est persistant). */
-export function writeEntry<T>(domain: CacheDomain, suffix: string | undefined, data: T): void {
+export function writeEntry<T>(domain: CacheDomain, suffix: string | undefined, data: T, persist = false): void {
   const entry: CacheEntry<T> = { data, savedAt: Date.now() };
   MEMORY.set(cacheKey(domain, suffix), entry);
 
-  if (!PERSISTED_DOMAINS.includes(domain)) return;
+  if (!persist || !PERSISTED_DOMAINS.includes(domain)) return;
   try {
     if (typeof window === "undefined") return;
     localStorage.setItem(storageKey(domain, suffix), JSON.stringify(entry));
@@ -149,7 +173,9 @@ export async function fetchDomain<T>(
 ): Promise<T | null> {
   const { suffix, force = false, method = "GET", body } = options;
 
-  const cached = readEntry<T>(domain, suffix);
+  const eligibleAddress = method === "GET" && (url === "/api/banners?active=1" || url === "/api/site");
+  const publicQuery = method === "GET" && !url.includes("includeUnpublished=1");
+  const cached = publicQuery ? readEntry<T>(domain, suffix) : null;
   if (!force && isFresh(cached, domain)) return cached!.data;
 
   try {
@@ -164,7 +190,10 @@ export async function fetchDomain<T>(
     if (json?.success === false) return cached ? cached.data : null;
 
     const data = (json?.data !== undefined ? json.data : json) as T;
-    writeEntry(domain, suffix, data);
+    const directive = response.headers.get("Cache-Control") || "";
+    if (publicQuery && /(?:^|,)\s*public(?:,|$)/i.test(directive) && !/\b(?:private|no-store)\b/i.test(directive)) {
+      writeEntry(domain, suffix, data, eligibleAddress && isLocallyCacheable(url, directive));
+    }
     return data;
   } catch {
     // Réseau indisponible → repli hors ligne

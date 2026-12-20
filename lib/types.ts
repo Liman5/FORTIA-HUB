@@ -388,6 +388,7 @@ export interface BlogPost {
 }
 
 export interface AppNotification {
+  isGlobal?: boolean;
   id: string;
   title: string;
   message: string;

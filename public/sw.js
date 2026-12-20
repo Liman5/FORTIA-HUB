@@ -1,4 +1,10 @@
-const CACHE_NAME = 'fortia-hub-cache-v10';
+const CACHE_NAME = 'fortia-hub-cache-v11';
+const PUBLIC_PAGE_CACHE = CACHE_NAME + '-public-pages';
+const PUBLIC_PAGE_TTL = 12 * 60 * 60 * 1000;
+const PUBLIC_PAGE_PATHS = new Set([
+  '/', '/about', '/academy', '/academy/categories', '/blog', '/decouvrir',
+  '/enterprises', '/freelances', '/marketplace', '/marketplace/categories', '/services',
+]);
 const PRECACHE_ASSETS = [
 
 
@@ -85,7 +91,7 @@ const OFFLINE_URL_RESPONSE = `
   <div class="card">
     <div class="logo">F</div>
     <h1>Mode Hors-Ligne (FORTIA HUB)</h1>
-    <p>Vous êtes actuellement hors ligne. Vos contenus précédemment consultés restent accessibles. Reconnectez-vous à Internet pour charger les données récentes.</p>
+    <p>Vous êtes actuellement hors ligne. Certaines pages publiques consultées récemment restent accessibles. Reconnectez-vous à Internet pour charger les données récentes.</p>
     <button onclick="window.location.reload()">Réessayer la connexion</button>
   </div>
 </body>
@@ -110,7 +116,7 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((cacheNames) => {
       return Promise.all(
         cacheNames.map((cache) => {
-          if (cache.startsWith('fortia-hub-cache-') && cache !== CACHE_NAME) {
+          if (cache.startsWith('fortia-hub-cache-') && cache !== CACHE_NAME && cache !== PUBLIC_PAGE_CACHE) {
             console.log('[SW] Deleting old cache version:', cache);
             return caches.delete(cache);
           }
@@ -120,16 +126,80 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Cache only static assets, never account HTML or application data.
+function fallbackPage() {
+  return new Response(OFFLINE_URL_RESPONSE, {
+    status: 503,
+    headers: { 'Content-Type': 'text/html; charset=utf-8' },
+  });
+}
+
+function publicPageRequest(url, request) {
+  return PUBLIC_PAGE_PATHS.has(url.pathname) && !url.search &&
+    !request.headers.has('Authorization') && !request.headers.has('RSC');
+}
+
+function isPublicHtml(url, response) {
+  const policy = response.headers.get('Cache-Control') || '';
+  return response.status === 200 && !response.redirected && response.url === url.href &&
+    /(?:^|,)\s*public\s*(?:,|$)/i.test(policy) &&
+    !/(?:private|no-store)/i.test(policy) &&
+    !/(?:cookie|authorization|\*)/i.test(response.headers.get('Vary') || '') &&
+    !response.headers.has('Set-Cookie') &&
+    /^text\/html(?:;|$)/i.test(response.headers.get('Content-Type') || '');
+}
+
+async function savePublicPage(url, response) {
+  if (!isPublicHtml(url, response)) {
+    // Do not keep an older snapshot after a page becomes private, moves or
+    // is removed. A transient upstream outage does not revoke public access.
+    if (response.status < 500) {
+      const cache = await caches.open(PUBLIC_PAGE_CACHE);
+      await cache.delete(url.href);
+    }
+    return;
+  }
+  const copy = response.clone();
+  const headers = new Headers(copy.headers);
+  headers.set('X-Fortia-Offline-Saved-At', String(Date.now()));
+  // A fetched response's stream has already been decoded by Fetch.
+  headers.delete('Content-Encoding');
+  headers.delete('Content-Length');
+  const cache = await caches.open(PUBLIC_PAGE_CACHE);
+  await cache.put(url.href, new Response(copy.body, { status: 200, headers }));
+}
+
+async function publicOfflinePage(url) {
+  try {
+    const cache = await caches.open(PUBLIC_PAGE_CACHE);
+    const cached = await cache.match(url.href);
+    const savedAt = Number(cached?.headers.get('X-Fortia-Offline-Saved-At'));
+    const age = Date.now() - savedAt;
+    if (cached && savedAt > 0 && age >= 0 && age <= PUBLIC_PAGE_TTL) return cached;
+    if (cached) await cache.delete(url.href);
+  } catch {}
+  return fallbackPage();
+}
+
+// Public, anonymous HTML only, for revisits when the connection is unavailable.
+// Never persist a session navigation or an API response.
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
   if (request.mode === 'navigate') {
-    event.respondWith(fetch(request).catch(() => new Response(OFFLINE_URL_RESPONSE, {
-      status: 503,
-      headers: { 'Content-Type': 'text/html; charset=utf-8' },
-    })));
+    if (!publicPageRequest(url, request)) {
+      event.respondWith(fetch(request).catch(fallbackPage));
+      return;
+    }
+    // Only public, non-personalized routes use the anonymous request. An
+    // unexpected redirect is served via the original request, not written.
+    const network = fetch(url.href, {
+      credentials: 'omit', redirect: 'manual', headers: { Accept: 'text/html' },
+    });
+    event.waitUntil(network.then((response) => savePublicPage(url, response)).catch(() => {}));
+    event.respondWith(network.then((response) => (
+      isPublicHtml(url, response) || response.status >= 500 ? response : fetch(request)
+    )).catch(() => publicOfflinePage(url)));
     return;
   }
   if (!['script', 'style', 'image', 'font', 'manifest'].includes(request.destination) || url.search) return;

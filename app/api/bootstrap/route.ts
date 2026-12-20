@@ -29,7 +29,7 @@ export const dynamic = "force-dynamic";
 const CACHE_KEY = "GET /api/bootstrap";
 
 export async function GET(req: NextRequest) {
-  const hasSession = Boolean(req.cookies.get("fh_session")?.value);
+  const hasSession = Boolean(req.cookies.get("fh_session")?.value || req.headers.get("Authorization"));
 
   const cached = hasSession ? null : readResponseCache(CACHE_KEY);
   if (cached) {
@@ -37,16 +37,16 @@ export async function GET(req: NextRequest) {
       headers: {
         "Content-Type": "application/json",
         "X-Cache": "HIT",
-        "Cache-Control": "public, s-maxage=15, stale-while-revalidate=60",
+        "Cache-Control": "no-store",
       },
     });
   }
 
   try {
-    const [viewer, admin] = await Promise.all([
+    const [viewer, admin] = hasSession ? await Promise.all([
       getCurrentUser(req).catch(() => null),
       requireAdmin(req).catch(() => null),
-    ]);
+    ]) : [null, null];
     const isAnonymous = !viewer && !admin;
 
     const [
@@ -137,15 +137,13 @@ export async function GET(req: NextRequest) {
     });
 
     const body = await response.text();
-    if (isAnonymous) writeResponseCache(CACHE_KEY, body);
+    if (!hasSession) writeResponseCache(CACHE_KEY, body);
 
     return new Response(body, {
       headers: {
         "Content-Type": "application/json",
         "X-Cache": isAnonymous ? "MISS" : "BYPASS",
-        "Cache-Control": isAnonymous
-          ? "public, s-maxage=15, stale-while-revalidate=60"
-          : "private, no-store",
+        "Cache-Control": "private, no-store",
       },
     });
   } catch (error: any) {

@@ -56,3 +56,5 @@
 .feedback{padding:.7rem .8rem;border-radius:.7rem;background:#e1f6e9;color:#194331;font-size:.86rem}
 .feedback[data-error=true]{background:#f8e9e8;color:#772e2e}
 @media(min-width:35rem){.summary{display:flex;flex-wrap:wrap;align-items:center}.identity{border:0;padding:0;flex:1}.metric{border-inline-start:1px solid var(--line);padding:0 .8rem}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.full{grid-column:1/-1}}
+
+.grid :is(input,textarea)::placeholder{color:var(--muted);opacity:1}

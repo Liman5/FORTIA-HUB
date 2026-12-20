@@ -6,6 +6,16 @@ import { Bell, BellRing, CheckCheck, ChevronRight, MessageCircle, Trash2 } from 
 import type { AppNotification } from "../types";
 import { getNotificationPermission, requestNotificationPermission } from "@/lib/services/appNotifications";
 import { connectPushDevice } from "@/lib/services/pushDevice";
+import styles from "./NotificationCenter.module.css";
+
+const notificationDate = new Intl.DateTimeFormat("fr-FR", {
+  dateStyle: "medium", timeStyle: "short", timeZone: "UTC",
+});
+
+function formatDate(date: string) {
+  const value = Date.parse(date);
+  return Number.isFinite(value) ? notificationDate.format(value) : date;
+}
 
 interface NotificationCenterProps {
   notifications: AppNotification[];
@@ -13,9 +23,10 @@ interface NotificationCenterProps {
   onMarkAllAsRead: () => void;
   onDeleteNotification: (id: string) => void;
   onNavigateTab: (tab: string) => void;
+  actionError?: string;
 }
 
-export function NotificationCenter({ notifications, onMarkAsRead, onMarkAllAsRead, onDeleteNotification, onNavigateTab }: NotificationCenterProps) {
+export function NotificationCenter({ notifications, onMarkAsRead, onMarkAllAsRead, onDeleteNotification, onNavigateTab, actionError }: NotificationCenterProps) {
   const [filter, setFilter] = useState<"all" | "unread">("all");
   const [limit, setLimit] = useState(12);
   const [permission, setPermission] = useState<ReturnType<typeof getNotificationPermission> | null>(null);
@@ -27,7 +38,7 @@ export function NotificationCenter({ notifications, onMarkAsRead, onMarkAllAsRea
     window.addEventListener("focus", update);
     return () => window.removeEventListener("focus", update);
   }, []);
-  const unread = notifications.filter((item) => !item.read);
+  const unread = notifications.filter((item) => item.isGlobal === false && !item.read);
   const visible = filter === "unread" ? unread : notifications;
 
   async function enable() {
@@ -66,10 +77,10 @@ export function NotificationCenter({ notifications, onMarkAsRead, onMarkAllAsRea
 
   return (
     <main className="mx-auto max-w-3xl space-y-5 px-4 pb-12 pt-6 sm:px-6 sm:pt-9">
-      <header className="rounded-3xl bg-[#0b2443] p-5 text-white sm:p-7">
+      <header className={styles.hero + " rounded-3xl p-5 sm:p-7"}>
         <p className="text-xs font-extrabold uppercase tracking-widest text-[#efc46d]">Votre compte</p>
         <h1 className="mt-1 flex items-center gap-3 text-2xl font-black sm:text-3xl"><Bell aria-hidden="true" className="size-6 text-[#efc46d]" /> Notifications</h1>
-        <p className="mt-2 text-sm text-slate-200">Messages, commandes et actualités, au même endroit.</p>
+        <p className={styles.subtitle + " mt-2 text-sm"}>Messages, commandes et actualités, au même endroit.</p>
       </header>
       <section aria-labelledby="notification-device-title" className="rounded-2xl border border-slate-200 bg-white p-4 text-slate-900 sm:p-5">
         <div className="flex items-start gap-3">
@@ -94,9 +105,10 @@ export function NotificationCenter({ notifications, onMarkAsRead, onMarkAllAsRea
         <p aria-live="polite" className={feedback ? "mt-2 text-sm font-semibold text-slate-700" : "sr-only"}>{feedback}</p>
       </section>
       <section aria-label="Historique">
+        {actionError && <p role="alert" className="mb-3 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-900">{actionError}</p>}
         <div className="mb-3 flex flex-wrap items-center gap-2">
-          <button type="button" aria-pressed={filter === "all"} onClick={() => { setFilter("all"); setLimit(12); }} className="min-h-11 rounded-full border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-800 aria-pressed:border-[#0b2443] aria-pressed:bg-[#0b2443] aria-pressed:text-white">Toutes</button>
-          <button type="button" aria-pressed={filter === "unread"} onClick={() => { setFilter("unread"); setLimit(12); }} className="min-h-11 rounded-full border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-800 aria-pressed:border-[#0b2443] aria-pressed:bg-[#0b2443] aria-pressed:text-white">Non lues ({unread.length})</button>
+          <button type="button" aria-pressed={filter === "all"} onClick={() => { setFilter("all"); setLimit(12); }} className={styles.filter + " min-h-11 rounded-full border px-4 text-sm font-semibold"}>Toutes</button>
+          <button type="button" aria-pressed={filter === "unread"} onClick={() => { setFilter("unread"); setLimit(12); }} className={styles.filter + " min-h-11 rounded-full border px-4 text-sm font-semibold"}>Non lues ({unread.length})</button>
           {!!unread.length && <button type="button" onClick={onMarkAllAsRead} className="ml-auto min-h-11 px-2 text-sm font-bold text-slate-700 hover:underline">Tout marquer comme lu</button>}
         </div>
         {visible.length === 0 ? <p className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm font-semibold text-slate-600">{filter === "unread" ? "Vous êtes à jour." : "Aucune notification pour le moment."}</p> : (
@@ -104,19 +116,20 @@ export function NotificationCenter({ notifications, onMarkAsRead, onMarkAllAsRea
             {visible.slice(0, limit).map((item) => {
               const link = item.linkTab || "";
               const isMessage = link.startsWith("messages:");
+              const personal = item.isGlobal === false;
               return <li key={item.id} className={"flex items-start gap-3 p-4 " + (!item.read ? "bg-amber-50/70" : "")}>
                 {isMessage ? <MessageCircle aria-hidden="true" className="mt-1 size-5 shrink-0 text-amber-800" /> : <Bell aria-hidden="true" className="mt-1 size-5 shrink-0 text-slate-500" />}
                 <div className="min-w-0 flex-1">
                   <h3 className="break-words text-sm font-extrabold">{item.title}</h3>
                   <p className="mt-1 break-words text-sm leading-5 text-slate-700">{item.message}</p>
                   <div className="mt-1 flex flex-wrap items-center gap-x-3 text-xs text-slate-600">
-                    <span>{item.date}</span>
-                    {isMessage ? <Link onClick={() => { if (!item.read) onMarkAsRead(item.id); }} href={"/messages?c=" + encodeURIComponent(link.slice(9))} className="inline-flex min-h-9 items-center font-bold text-amber-900">Ouvrir <ChevronRight aria-hidden="true" className="size-3" /></Link> : link && link !== "notifications" ? <button type="button" className="min-h-9 font-bold text-amber-900" onClick={() => { if (!item.read) onMarkAsRead(item.id); onNavigateTab(link); }}>Ouvrir</button> : null}
+                    <time dateTime={Number.isFinite(Date.parse(item.date)) ? item.date : undefined}>{formatDate(item.date)}</time>
+                    {isMessage ? <Link onClick={() => { if (personal && !item.read) onMarkAsRead(item.id); }} href={"/messages?c=" + encodeURIComponent(link.slice(9))} className="inline-flex min-h-9 items-center font-bold text-amber-900">Ouvrir <ChevronRight aria-hidden="true" className="size-3" /></Link> : link && link !== "notifications" ? <button type="button" className="min-h-9 font-bold text-amber-900" onClick={() => { if (personal && !item.read) onMarkAsRead(item.id); onNavigateTab(link); }}>Ouvrir</button> : null}
                   </div>
                 </div>
                 <div className="flex shrink-0">
-                  {!item.read && <button type="button" onClick={() => onMarkAsRead(item.id)} className="grid size-10 place-items-center rounded-lg text-slate-600 hover:bg-slate-100" aria-label="Marquer comme lue"><CheckCheck aria-hidden="true" className="size-4" /></button>}
-                  <button type="button" onClick={() => onDeleteNotification(item.id)} className="grid size-10 place-items-center rounded-lg text-slate-600 hover:bg-red-50 hover:text-red-700" aria-label="Supprimer la notification"><Trash2 aria-hidden="true" className="size-4" /></button>
+                  {personal && !item.read && <button type="button" onClick={() => onMarkAsRead(item.id)} className="grid size-10 place-items-center rounded-lg text-slate-600 hover:bg-slate-100" aria-label="Marquer comme lue"><CheckCheck aria-hidden="true" className="size-4" /></button>}
+                  {personal && <button type="button" onClick={() => onDeleteNotification(item.id)} className="grid size-10 place-items-center rounded-lg text-slate-600 hover:bg-red-50 hover:text-red-700" aria-label="Supprimer la notification"><Trash2 aria-hidden="true" className="size-4" /></button>}
                 </div>
               </li>;
             })}

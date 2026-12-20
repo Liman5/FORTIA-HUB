@@ -1,23 +1,86 @@
 "use client";
 
-import React from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useAuth, useUi } from "@/lib/store/domains/contexts";
+import { useAuth } from "@/lib/store/domains/contexts";
 import { useActiveSection } from "@/lib/store/useActiveSection";
 import { NotificationCenter } from "@/components/NotificationCenter";
+import { apiWritePlatform } from "@/lib/services/platformWrite";
+import {
+  captureNotificationRows,
+  restoreNotificationRows,
+  updateNotificationRows,
+  type NotificationMutation,
+  type NotificationSnapshot,
+} from "@/lib/data/notificationInbox";
 import { Lock } from "lucide-react";
 
+function PersonalInbox({ accountId }: { accountId: string }) {
+  const { myNotifications, updatePersonalNotifications } = useAuth();
+  const { setActiveTab } = useActiveSection();
+  const busy = useRef(new Set<string>());
+  const mounted = useRef(false);
+  const [actionError, setActionError] = useState("");
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  async function change(ids: string[], operation: NotificationMutation) {
+    const selected = captureNotificationRows(
+      myNotifications,
+      new Set(ids.filter(id => !busy.current.has(id))),
+      operation,
+    );
+    if (!selected.length) return;
+    const selectedIds = new Set(selected.map(({ row }) => row.id));
+    for (const id of selectedIds) busy.current.add(id);
+    setActionError("");
+    updatePersonalNotifications(accountId, rows => updateNotificationRows(rows, selectedIds, operation), 1);
+
+    const failed: NotificationSnapshot[] = [];
+    try {
+      const action = operation === "delete" ? "delete-notification" : "mark-notification-read";
+      // Mark many at once in the interface, without sending a burst of 100 requests.
+      for (let i = 0; i < selected.length; i += 6) {
+        const batch = selected.slice(i, i + 6);
+        const results = await Promise.allSettled(batch.map(({ row }) => apiWritePlatform(action, { id: row.id })));
+        for (const [index, result] of results.entries()) {
+          if (result.status !== "fulfilled" || !result.value.success) failed.push(batch[index]);
+        }
+      }
+    } finally {
+      for (const id of selectedIds) busy.current.delete(id);
+      const failedIds = new Set(failed.map(({ row }) => row.id));
+      const savedIds = new Set([...selectedIds].filter(id => !failedIds.has(id)));
+      updatePersonalNotifications(accountId, rows =>
+        restoreNotificationRows(updateNotificationRows(rows, savedIds, operation), failed, operation), -1);
+      if (failed.length && mounted.current) {
+        setActionError(operation === "delete"
+          ? "La notification n’a pas pu être supprimée. Elle a été rétablie."
+          : "Certaines notifications n’ont pas pu être marquées comme lues. Réessayez.");
+      }
+    }
+  }
+
+  return <NotificationCenter
+    notifications={myNotifications}
+    actionError={actionError}
+    onMarkAsRead={id => { void change([id], "read"); }}
+    onMarkAllAsRead={() => { void change(myNotifications.map(item => item.id), "read"); }}
+    onDeleteNotification={id => { void change([id], "delete"); }}
+    onNavigateTab={setActiveTab}
+  />;
+}
+
 export function NotificationsPage() {
-  const { notifications, markNotificationAsRead, markAllNotificationsAsRead, deleteNotification } = useUi();
-  const { isUserLoggedIn, myNotifications } = useAuth();
+  const { isUserLoggedIn, userProfile, sessionChecking } = useAuth();
   const router = useRouter();
 
-  // Affichage strictement personnel : ses notifications + annonces globales (jamais celles d'un autre)
-  const visibleNotifications = myNotifications ?? notifications ?? [];
+  if (sessionChecking) return <p className="mx-auto max-w-3xl px-4 py-8 text-sm" role="status">Chargement des notifications…</p>;
 
-  const { setActiveTab } = useActiveSection();
-
-  if (!isUserLoggedIn) {
+  if (!isUserLoggedIn || !userProfile.id) {
     return (
       <div className="py-16 px-4 max-w-2xl mx-auto text-center space-y-6">
         <div className="p-8 sm:p-10 bg-[#011D46]/90 border-2 border-[#D69E25]/40 rounded-3xl space-y-5 shadow-2xl relative overflow-hidden">
@@ -31,23 +94,16 @@ export function NotificationsPage() {
             </p>
           </div>
           <button
-            onClick={() => router.push("/login")}
+            type="button"
+            onClick={() => router.push("/login?next=%2Fnotifications")}
             className="px-6 py-3 bg-[#D69E25] text-[#021231] font-black rounded-xl text-xs shadow-lg hover:bg-amber-400 transition cursor-pointer"
           >
-            Se Connecter
+            Se connecter
           </button>
         </div>
       </div>
     );
   }
 
-  return (
-    <NotificationCenter
-      notifications={visibleNotifications}
-      onMarkAsRead={markNotificationAsRead}
-      onMarkAllAsRead={markAllNotificationsAsRead}
-      onDeleteNotification={deleteNotification}
-      onNavigateTab={setActiveTab}
-    />
-  );
+  return <PersonalInbox key={userProfile.id} accountId={userProfile.id} />;
 }

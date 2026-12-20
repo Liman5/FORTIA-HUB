@@ -1,6 +1,7 @@
 .page {
   --checkout-ink: var(--ibx-fg, #082344);
-  --checkout-muted: var(--ibx-fg-muted, #52627a);
+  --checkout-muted: color-mix(in srgb, var(--checkout-ink) 22%, var(--ibx-fg-muted, #52627a));
+  --checkout-danger: #9a2920; --checkout-focus: #145886;
   --checkout-surface: var(--ibx-surface, #fff);
   --checkout-border: var(--ibx-border, #e1e8f0);
   --checkout-gold: #d9a32b;
@@ -9,6 +10,8 @@
   color: var(--checkout-ink);
   background: var(--ibx-bg, #f5f8fc);
 }
+
+:global(html.dark) .page { --checkout-danger: #ffb9ac; --checkout-focus: #8dceff; }
 
 .shell { max-width: 75rem; margin: 0 auto; padding: clamp(.75rem,2.4vw,1.65rem) clamp(.8rem,3.5vw,2rem) clamp(3.4rem,7vw,5.4rem); }
 .header { display: flex; flex-wrap: wrap; gap: 1.05rem 1.75rem; justify-content: space-between; align-items: flex-end; padding: .85rem 0 1.3rem; }
@@ -51,8 +54,8 @@
 .secondary:hover { background: var(--checkout-tint); }
 .back,.remove { border: 0; padding-inline: .3rem; color: var(--checkout-muted); font-size: .79rem; }
 .back:hover,.remove:hover { text-decoration: underline; }
-.remove:hover { color: #ae3232; }
-.page :is(a,button,input,summary):focus-visible { outline: 2px solid var(--checkout-gold); outline-offset: 3px; }
+
+.page :is(a,button,input,summary):focus-visible { outline: 2px solid var(--checkout-focus); outline-offset: 3px; }
 .primary svg,.secondary svg,.back svg,.remove svg { width: 1.02rem; height: 1.02rem; flex-shrink: 0; }
 .summary .primary { width: 100%; margin-top: .75rem; }
 
@@ -109,3 +112,30 @@
 .spinner { animation: turn .85s linear infinite; }
 @keyframes turn { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+
+.resultPage { min-height: 75svh; display: grid; place-items: center; padding: clamp(1rem,4vw,3rem); }
+.resultCard { width: min(100%,34rem); }
+.resultCard h1 { font-size: clamp(1.35rem,4vw,1.85rem); margin: 0; line-height: 1.14; font-weight: 820; color: var(--checkout-ink); letter-spacing: -.025em; }
+.resultCard .eyebrow { margin-bottom: -.25rem; }
+.resultIcon { display: grid; place-items: center; width: 3.1rem; height: 3.1rem; border-radius: .8rem; }
+.resultIcon svg { width: 1.55rem; height: 1.55rem; }
+.resultIcon[data-tone="warn"] { color:#714908; background:#f9edce; }
+.resultIcon[data-tone="success"], .resultMessage[data-tone="success"] { color:#1b583a; background:#e8f6ec; }
+.resultIcon[data-tone="error"], .resultMessage[data-tone="error"] { color:#9a2920; background:#fff2f0; }
+.resultIcon[data-tone="info"] { color:#335777; background:#e8f4ff; }
+:global(html.dark) .resultIcon[data-tone="warn"] { color:#f3ca7a; background:#372b13; }
+:global(html.dark) .resultIcon[data-tone="success"], :global(html.dark) .resultMessage[data-tone="success"] { color:#a3e0b4; background:#16372b; }
+:global(html.dark) .resultIcon[data-tone="error"], :global(html.dark) .resultMessage[data-tone="error"] { color:#ffb9ac; background:#45241f; }
+:global(html.dark) .resultIcon[data-tone="info"] { color:#b3dbff; background:#173650; }
+.resultCard .resultMessage { color: var(--checkout-ink); background: var(--checkout-tint); width:100%; min-width:0; border-radius:.7rem; padding:.75rem .85rem; line-height:1.45; overflow-wrap:anywhere; }
+.resultCard .resultMessage[data-tone="error"] { color:#9a2920; background:#fff2f0; }
+.resultCard .resultMessage[data-tone="success"] { color:#1b583a; background:#e8f6ec; }
+:global(html.dark) .resultCard .resultMessage[data-tone="success"] { color:#a3e0b4; background:#16372b; }
+:global(html.dark) .resultCard .resultMessage[data-tone="error"] { color:#ffb9ac; background:#45241f; }
+.resultMessage strong { display:block; margin-bottom:.24rem; }
+.resultMessage .primary { margin-top:.55rem; }
+.resultCard .resultDetails { text-align:start; }
+.resultDetails div + div { border-color:var(--checkout-border); }
+.resultDetails dt { overflow-wrap:anywhere; }
+.remove[data-tone="error"],.remove:hover { color: var(--checkout-danger); }
+.fieldGrid input::placeholder,.optionalField input::placeholder { color:var(--checkout-muted); opacity:1; }

@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
+import colors from "./AiAssistant.module.css";
 import styles from "./layout/FortiaNavigation.module.css";
 import { X, Send, User, Headphones, RefreshCw, Maximize2 } from "lucide-react";
 
@@ -374,10 +375,10 @@ export function FloatingAiAssistant({ presentation = "floating" }: { presentatio
             role="dialog"
             aria-label="Assistant Fortia AI"
             style={{ left: popupPos.left, top: popupPos.top, width: "min(400px, calc(100vw - 24px))", maxHeight: "calc(100dvh - " + (popupPos.top + 12) + "px)" }}
-            className="fixed z-[110] flex flex-col bg-[#082344] border border-[#D69E25]/50 rounded-2xl shadow-xl overflow-hidden"
+            className={`${colors.palette} ${colors.shell} fixed z-[110] flex flex-col rounded-2xl shadow-xl overflow-hidden`}
           >
             {/* Header */}
-            <div className="relative bg-gradient-to-r from-[#011D46] via-[#0A2A5E] to-[#011D46] border-b border-[#D69E25]/40 p-4 flex items-center gap-3">
+            <div className={`${colors.hero} relative p-3 flex items-center gap-2 sm:p-4 sm:gap-3`}>
               <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-[#D69E25]/60 to-transparent" />
               {/* Mini robot dans le header */}
               <svg viewBox="0 0 64 64" className="w-10 h-10 shrink-0">
@@ -398,27 +399,27 @@ export function FloatingAiAssistant({ presentation = "floating" }: { presentatio
                 <rect x="51" y="26" width="5" height="12" rx="2.5" fill="#D69E25" />
               </svg>
               <div className="flex-1 min-w-0">
-                <h3 className="text-sm font-black text-white flex items-center gap-1.5">
+                <h3 className="text-sm font-black flex flex-wrap items-center gap-1.5">
                   Fortia AI
-                  <span className="text-[9px] font-bold text-[#ebbf64]">Assistant IA</span>
+                  <span className={`${colors.pinned} text-[10px] font-bold`}>Assistant IA</span>
                 </h3>
-                <p className="text-[10px] text-slate-400 truncate">Conseiller Académique & Assistant Intelligent</p>
+                <p className={`${colors.heroMuted} text-xs truncate`}>Conseiller Académique & Assistant Intelligent</p>
               </div>
-              <Link href="/ai-assistant" aria-label="Ouvrir Fortia AI en pleine page" title="Pleine page" onClick={() => setIsOpen(false)} className="grid size-9 shrink-0 place-items-center rounded-lg bg-white/5 text-slate-300 hover:bg-white/10">
+              <Link href="/ai-assistant" aria-label="Ouvrir Fortia AI en pleine page" title="Pleine page" onClick={() => setIsOpen(false)} className={`${colors.heroAction} grid size-10 shrink-0 place-items-center rounded-lg`}>
                 <Maximize2 size={16} aria-hidden="true" />
               </Link>
               <button
                 type="button"
                 aria-label="Fermer l’assistant"
                 onClick={() => { setIsOpen(false); if (compact) headerButtonRef.current?.focus(); }}
-                className="p-1.5 rounded-lg bg-white/5 text-slate-400 hover:text-white hover:bg-white/10 transition"
+                className={`${colors.heroAction} grid size-10 shrink-0 place-items-center rounded-lg`}
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {/* Messages */}
-            <div ref={chatBodyRef} className="min-h-0 flex-1 overflow-y-auto p-4 space-y-3 max-h-[360px] bg-[#031531]">
+            <div ref={chatBodyRef} className={`${colors.stage} min-h-0 flex-1 overflow-y-auto p-3 space-y-3 max-h-[360px] sm:p-4`}>
               {messages.map((msg) => {
                 const isUser = msg.sender === "user";
                 return (
@@ -431,14 +432,14 @@ export function FloatingAiAssistant({ presentation = "floating" }: { presentatio
                       {isUser ? <User className="w-3.5 h-3.5" /> : <Headphones className="w-3.5 h-3.5" />}
                     </div>
                     <div
-                      className={`max-w-[85%] rounded-2xl p-3 text-[11px] leading-relaxed ${
+                      className={`max-w-[85%] rounded-2xl p-3 text-sm leading-relaxed ${
                         isUser
-                          ? "bg-[#D69E25] text-[#021231] font-medium rounded-tr-none"
-                          : "bg-[#011D46] text-slate-100 border border-slate-800 rounded-tl-none"
+                          ? `${colors.userMessage} font-medium rounded-tr-none`
+                          : `${colors.agentMessage} rounded-tl-none`
                       }`}
                     >
                       <p className="whitespace-pre-wrap break-words" style={{ overflowWrap: "anywhere" }}>{msg.text}</p>
-                      <span className={`text-[8px] block text-right mt-1 ${isUser ? "text-[#021231]/70" : "text-slate-500"}`}>
+                      <span className={`text-[8px] block text-right mt-1 ${colors.messageTime}`}>
                         {msg.time}
                       </span>
                     </div>
@@ -446,7 +447,7 @@ export function FloatingAiAssistant({ presentation = "floating" }: { presentatio
                 );
               })}
               {isTyping && (
-                <div className="flex items-center gap-2 text-[10px] text-[#D69E25] italic">
+                <div className={`${colors.note} flex items-center gap-2 text-xs italic`}>
                   <RefreshCw className="w-3.5 h-3.5 animate-spin" />
                   <span>Fortia AI réfléchit...</span>
                 </div>
@@ -459,7 +460,7 @@ export function FloatingAiAssistant({ presentation = "floating" }: { presentatio
                 e.preventDefault();
                 handleSendMessage();
               }}
-              className="p-3 bg-[#011D46] border-t border-slate-800 flex items-center gap-2"
+              className={`${colors.form} p-3 flex items-center gap-2`}
             >
               <input
                 type="text"
@@ -469,12 +470,13 @@ export function FloatingAiAssistant({ presentation = "floating" }: { presentatio
                 placeholder="Posez votre question..."
                 ref={chatInputRef}
                 aria-label="Votre question"
-                className="min-w-0 flex-1 bg-[#021231] border border-slate-700 text-white placeholder-slate-400 text-[11px] rounded-xl px-3.5 py-2.5 focus:outline-none focus:border-[#D69E25]"
+                className={`${colors.field} min-w-0 flex-1 text-base rounded-xl px-3 py-2.5 sm:text-sm`}
               />
               <button
                 type="submit"
                 disabled={isLoading || !inputPrompt.trim()}
-                className="p-2.5 bg-[#D69E25] text-[#021231] font-bold rounded-xl hover:bg-amber-400 disabled:opacity-50 transition flex items-center shrink-0"
+                aria-label="Envoyer la question"
+                className={`${colors.submit} grid size-11 place-items-center rounded-xl shrink-0`}
               >
                 <Send className="w-4 h-4" />
               </button>

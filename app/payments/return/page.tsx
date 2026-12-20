@@ -13,6 +13,7 @@ import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { CheckCircle2, Clock, XCircle, RotateCcw, Download } from "lucide-react";
 import { downloadOrderReceipt } from "@/lib/services/receiptsClient";
+import styles from "@/components/checkout.module.css";
 
 interface OrderStatus {
   orderNumber: string;
@@ -149,30 +150,24 @@ function ReturnContent() {
   }, [paid, authed, purchaseHref]);
 
   return (
-    <main className="min-h-screen bg-[#021231] text-white flex items-center justify-center px-4 py-10">
-      <section className="w-full max-w-lg rounded-3xl bg-[#011D46] border border-slate-700/60 p-6 sm:p-8 space-y-5 text-center">
+    <main className={styles.page + " " + styles.resultPage}>
+      <section aria-labelledby="payment-return-title" className={styles.centerCard + " " + styles.resultCard}>
         <span
-          className={`w-16 h-16 mx-auto rounded-2xl flex items-center justify-center border ${
-            paid
-              ? "bg-emerald-500/15 border-emerald-500/40"
-              : failed
-                ? "bg-red-500/15 border-red-500/40"
-                : "bg-amber-500/15 border-amber-500/40"
-          }`}
+          className={styles.resultIcon} data-tone={paid ? "success" : failed ? "error" : refunded ? "info" : "warn"}
         >
           {paid ? (
-            <CheckCircle2 className="w-8 h-8 text-emerald-400" />
+            <CheckCircle2 aria-hidden="true" />
           ) : failed ? (
-            <XCircle className="w-8 h-8 text-red-400" />
+            <XCircle aria-hidden="true" />
           ) : refunded ? (
-            <RotateCcw className="w-8 h-8 text-blue-400" />
+            <RotateCcw aria-hidden="true" />
           ) : (
-            <Clock className="w-8 h-8 text-amber-400" />
+            <Clock aria-hidden="true" />
           )}
         </span>
 
         <div className="space-y-1.5">
-          <h1 className="text-xl font-black">
+          <h1 id="payment-return-title">
             {paid
               ? "Paiement confirmé"
               : failed
@@ -181,7 +176,7 @@ function ReturnContent() {
                   ? "Commande remboursée"
                   : "Paiement en cours de vérification"}
           </h1>
-          <p className="text-xs text-slate-300 leading-relaxed">
+          <p className={styles.caption}>
             {paid
               ? "Le fournisseur a confirmé la transaction. Vos accès sont disponibles dans votre espace membre."
               : failed
@@ -193,17 +188,17 @@ function ReturnContent() {
         </div>
 
         {state === "error" && (
-          <p className="text-xs text-red-300 bg-red-500/10 border border-red-500/30 rounded-xl p-3">
+          <p role="alert" className={styles.resultMessage} data-tone="error">
             {message}
           </p>
         )}
 
         {paid && authed === false && (
-          <div className="space-y-2 rounded-2xl bg-[#021231] border border-emerald-500/30 p-4 text-left">
-            <p className="text-[11px] font-bold text-emerald-300">
+          <div className={styles.resultMessage} data-tone="success">
+            <strong>
               Paiement réussi ✅ — revenez dans l&apos;application FORTIA HUB
-            </p>
-            <p className="text-[11px] text-slate-300 leading-relaxed">
+            </strong>
+            <p className={styles.caption}>
               Vous êtes actuellement dans le navigateur. Vos accès sont déjà actifs : ouvrez
               l&apos;application (ou votre bibliothèque) pour profiter de votre achat. Aucun
               nouveau paiement n&apos;est nécessaire.
@@ -212,8 +207,8 @@ function ReturnContent() {
         )}
 
         {needsLogin && orderId && (
-          <div className="space-y-2 rounded-2xl bg-[#021231] border border-[#D69E25]/30 p-4">
-            <p className="text-[11px] text-slate-300 font-semibold">
+          <div className={styles.resultMessage}>
+            <p className="font-semibold">
               Connectez-vous pour retrouver cette commande, vos accès et votre reçu.
             </p>
             <Link
@@ -222,7 +217,7 @@ function ReturnContent() {
                   token ? `&token=${encodeURIComponent(token)}` : ""
                 }`
               )}`}
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#D69E25] text-[#021231] font-black text-xs hover:bg-amber-400 transition"
+              className={styles.primary}
             >
               Se connecter
             </Link>
@@ -230,21 +225,21 @@ function ReturnContent() {
         )}
 
         {order && (
-          <dl className="rounded-2xl bg-[#021231] border border-slate-700/60 p-4 text-left text-xs space-y-2">
-            <div className="flex justify-between gap-3 border-b border-slate-700/60 pb-2">
-              <dt className="text-slate-400">N° de commande</dt>
-              <dd className="font-mono font-bold text-[#D69E25]">{order.orderNumber}</dd>
+          <dl className={styles.resultDetails}>
+            <div>
+              <dt>N° de commande</dt>
+              <dd className="font-mono">{order.orderNumber}</dd>
             </div>
-            <div className="flex justify-between gap-3 border-b border-slate-700/60 pb-2">
-              <dt className="text-slate-400">Montant</dt>
+            <div>
+              <dt>Montant</dt>
               <dd className="font-bold">
                 {(order.totalMinor / 100).toFixed(2)} {order.currency}
               </dd>
             </div>
             {order.items.map((item, index) => (
-              <div key={`${item.title}-${index}`} className="flex justify-between gap-3">
-                <dt className="text-slate-300 line-clamp-1">{item.title}</dt>
-                <dd className="text-slate-400">
+              <div key={`${item.title}-${index}`} >
+                <dt>{item.title}</dt>
+                <dd>
                   {(item.totalMinor / 100).toFixed(2)} {order.currency}
                 </dd>
               </div>
@@ -252,7 +247,7 @@ function ReturnContent() {
           </dl>
         )}
 
-        <div className="flex flex-col sm:flex-row gap-2 justify-center">
+        <div className={styles.actions}>
           {paid && orderId && (
             <button
               type="button"
@@ -260,9 +255,9 @@ function ReturnContent() {
                 const result = await downloadOrderReceipt(orderId, token || undefined);
                 setReceiptNotice(result.ok ? "" : result.error || "Reçu indisponible.");
               }}
-              className="px-4 py-3 rounded-xl border border-[#D69E25]/50 text-[#D69E25] font-black text-xs hover:bg-[#D69E25]/10 transition inline-flex items-center justify-center gap-1.5"
+              className={styles.secondary}
             >
-              <Download className="w-3.5 h-3.5" />
+              <Download aria-hidden="true" />
               Télécharger mon reçu
             </button>
           )}
@@ -277,14 +272,14 @@ function ReturnContent() {
                 }).catch(() => null);
                 window.location.reload();
               }}
-              className="px-4 py-3 rounded-xl border border-red-500/40 text-red-300 font-bold text-xs hover:bg-red-500/10 transition"
+              className={styles.remove} data-tone="error"
             >
               Annuler la commande
             </button>
           )}
           <Link
             href={paid ? (authed === false ? "/" : purchaseHref) : "/cart"}
-            className="px-4 py-3 rounded-xl bg-[#D69E25] text-[#021231] font-black text-xs hover:bg-amber-400 transition"
+            className={styles.primary}
           >
             {paid ? (authed === false ? "Ouvrir FORTIA HUB" : "Accéder à mon achat") : "Retour au panier"}
           </Link>
@@ -294,7 +289,7 @@ function ReturnContent() {
           {authed !== false && (
             <Link
               href="/"
-              className="px-4 py-3 rounded-xl border border-slate-700 text-slate-300 font-bold text-xs hover:border-slate-500 transition"
+              className={styles.secondary}
             >
               Accueil
             </Link>
@@ -302,11 +297,11 @@ function ReturnContent() {
         </div>
 
         {paid && authed === true && (
-          <p className="text-[11px] text-slate-400">
+          <p className={styles.caption}>
             Redirection automatique vers votre achat dans {countdown} s…
           </p>
         )}
-        {receiptNotice && <p className="text-[11px] text-amber-300">{receiptNotice}</p>}
+        {receiptNotice && <p role="status" className={styles.caption}>{receiptNotice}</p>}
       </section>
     </main>
   );
@@ -316,8 +311,8 @@ export default function PaymentReturnPage() {
   return (
     <Suspense
       fallback={
-        <main className="min-h-screen bg-[#021231] text-white flex items-center justify-center">
-          <span className="w-6 h-6 border-2 border-[#D69E25] border-t-transparent rounded-full animate-spin" />
+        <main className={styles.page + " " + styles.resultPage}>
+          <span role="status" className={styles.caption}>Chargement du paiement...</span>
         </main>
       }
     >

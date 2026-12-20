@@ -83,12 +83,13 @@ function projectCourse(c: any) {
 }
 
 export async function GET(req: NextRequest) {
+  const includeUnpublished = req.nextUrl.searchParams.get("includeUnpublished") === "1";
   const cacheKey = `GET /api/catalog${req.nextUrl.search}`;
 
   // Cache serveur 15 s : le catalogue est public et identique pour tous.
   // Sans ce cache, chaque visite consommait plusieurs connexions PostgreSQL
   // (cause de l'incident P2039 qui faisait échouer la connexion).
-  const cached = readResponseCache(cacheKey);
+  const cached = includeUnpublished ? null : readResponseCache(cacheKey);
   if (cached) {
     return new Response(cached, {
       headers: { "Content-Type": "application/json", "X-Cache": "HIT",
@@ -113,7 +114,7 @@ export async function GET(req: NextRequest) {
       .filter(Boolean);
 
     // Brouillons : uniquement pour un utilisateur authentifié ou un admin
-    const includeUnpublished = params.get("includeUnpublished") === "1";
+
     if (includeUnpublished) {
       const [user, admin] = await Promise.all([getCurrentUser(req), requireAdmin(req)]);
       if (!user && !admin) {
@@ -174,10 +175,10 @@ export async function GET(req: NextRequest) {
       },
     });
     const body = await response.text();
-    writeResponseCache(cacheKey, body);
+    if (!includeUnpublished) writeResponseCache(cacheKey, body);
     return new Response(body, {
-      headers: { "Content-Type": "application/json", "X-Cache": "MISS",
-        "Cache-Control": "public, s-maxage=15, stale-while-revalidate=60" },
+      headers: { "Content-Type": "application/json", "X-Cache": includeUnpublished ? "BYPASS" : "MISS",
+        "Cache-Control": includeUnpublished ? "private, no-store" : "public, s-maxage=15, stale-while-revalidate=60" },
     });
   } catch (error: any) {
     console.error("[CATALOG] Erreur:", error);

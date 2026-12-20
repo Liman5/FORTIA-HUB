@@ -19,6 +19,9 @@ export async function handleNotificationsAction(
   switch (action) {
     case "mark-notification-read": {
         const notification = await assertNotificationAccess(auth, data.id);
+        if (notification.isGlobal) {
+          return NextResponse.json({ success: false, error: "Annonce publique." }, { status: 403 });
+        }
         const updated = await prisma.notification.update({
           where: { id: notification.id },
           data: { isRead: true } as any,
@@ -33,10 +36,7 @@ export async function handleNotificationsAction(
         const isOwner = !!auth.user?.id && notification.userId === auth.user.id;
 
         if (notification.isGlobal || !isOwner) {
-          await prisma.notification
-            .update({ where: { id: notification.id }, data: { isRead: true } as any })
-            .catch(() => null);
-          return NextResponse.json({ success: true, deleted: false, markedRead: true });
+          return NextResponse.json({ success: false, error: "Annonce publique." }, { status: 403 });
         }
 
         await prisma.notification.delete({ where: { id: notification.id } });

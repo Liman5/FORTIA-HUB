@@ -3,6 +3,7 @@
 import React from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useAppStore } from "@/lib/store/AppStore";
+import { useAuth } from "@/lib/store/domains/contexts";
 import { useActiveSection } from "@/lib/store/useActiveSection";
 import { Navbar } from "@/components/Navbar";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -52,6 +53,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     pathname.startsWith("/service") ||
     pathname.startsWith("/vendorstore");
   const store = useAppStore();
+  const { readInboxVersion, applyInboxSnapshot } = useAuth();
   const { activeTab, setActiveTab } = useActiveSection();
 
   const {
@@ -82,7 +84,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setAdminAuthModalOpen,
     searchQuery,
     setSearchQuery,
-    refreshPlatformData,
   } = store;
 
   // Derive cart count and vendor email
@@ -212,20 +213,40 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   };
 
-  // ===== Notifications "comme une app" : rafraîchissement périodique (quasi temps réel) =====
+  // Poll only the personal inbox, not the catalogue or the account's orders/KYC.
   React.useEffect(() => {
-    if (typeof window === "undefined") return;
-    let interval: ReturnType<typeof setInterval> | null = null;
-    if (isUserLoggedIn) {
-      // Rafraîchit les données (notifications, commandes…) toutes les 60 secondes
-      interval = setInterval(() => {
-        refreshPlatformData().catch(() => {});
-      }, 20000);
-    }
-    return () => {
-      if (interval) clearInterval(interval);
+    if (!isUserLoggedIn || sessionChecking || !userProfile?.id) return;
+    const owner = userProfile.id;
+    let active: AbortController | null = null;
+    const refresh = async () => {
+      if (document.visibilityState !== "visible" || active) return;
+      const version = readInboxVersion(owner);
+      if (version === null) return;
+      const controller = new AbortController();
+      active = controller;
+      try {
+        const response = await fetch("/api/me?view=notifications", {
+          cache: "no-store", signal: controller.signal,
+        });
+        if (!response.ok) return;
+        const data = await response.json();
+        if (controller.signal.aborted || !data.success || !Array.isArray(data.notifications)) return;
+        applyInboxSnapshot(owner, version, data.notifications);
+      } catch {
+        // Keep the current inbox if the phone is offline.
+      } finally {
+        if (active === controller) active = null;
+      }
     };
-  }, [isUserLoggedIn, refreshPlatformData]);
+    const refreshOnReturn = () => { void refresh(); };
+    const timer = setInterval(refreshOnReturn, 30000);
+    document.addEventListener("visibilitychange", refreshOnReturn);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refreshOnReturn);
+      active?.abort();
+    };
+  }, [isUserLoggedIn, sessionChecking, userProfile?.id, readInboxVersion, applyInboxSnapshot]);
 
   // ===== Notifications système + bandeau « heads-up » à l'écran =====
   const seenNotifIdsRef = React.useRef<Set<string>>(new Set());

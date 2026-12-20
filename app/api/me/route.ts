@@ -17,6 +17,19 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Non authentifié." }, { status: 401 });
     }
 
+    const inbox = () => prisma.notification.findMany({
+      where: { OR: [{ userId: user.id }, { isGlobal: true }] },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+      select: { id: true, title: true, message: true, type: true, isRead: true,
+        isGlobal: true, createdAt: true, linkTab: true },
+    });
+    if (request.nextUrl.searchParams.get("view") === "notifications") {
+      return NextResponse.json({ success: true, notifications: await inbox() }, {
+        headers: { "Cache-Control": "private, no-store" },
+      });
+    }
+
     const normalizedEmail = user.email.toLowerCase();
 
     const [orders, notifications, kycSubmissions] = await Promise.all([
@@ -26,11 +39,7 @@ export async function GET(request: NextRequest) {
         },
         orderBy: { createdAt: "desc" },
       }),
-      prisma.notification.findMany({
-        where: { OR: [{ userId: user.id }, { isGlobal: true }] },
-        orderBy: { createdAt: "desc" },
-        take: 100,
-      }),
+      inbox(),
       prisma.kycSubmission.findMany({
         where: { OR: [{ applicantId: user.id }, { email: { equals: user.email, mode: "insensitive" } }] },
         orderBy: { submittedAt: "desc" },
@@ -56,7 +65,7 @@ export async function GET(request: NextRequest) {
       (_key, value) => (typeof value === "bigint" ? Number(value.toString()) : value)
     );
 
-    return new NextResponse(body, { headers: { "Content-Type": "application/json" } });
+    return new NextResponse(body, { headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store" } });
   } catch (error: any) {
     console.error("[ME] Erreur:", error);
     return NextResponse.json({ error: "Erreur serveur." }, { status: 500 });

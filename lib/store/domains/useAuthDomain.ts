@@ -14,7 +14,7 @@
 // par la connexion.
 // ============================================================
 
-import { useCallback, useEffect, useState, useMemo } from "react";
+import { useCallback, useEffect, useState, useMemo, useRef } from "react";
 import type {
   AppNotification,
   KycSubmission,
@@ -70,6 +70,33 @@ export function useAuthDomain({ setNotifications }: AuthDomainDeps) {
   const [myNotifications, setMyNotifications] = useState<AppNotification[]>([]);
   const [myKycSubmissions, setMyKycSubmissions] = useState<KycSubmission[]>([]);
 
+  const inboxClock = useRef({ owner: "", version: 0, pending: 0 });
+  const setInboxOwner = useCallback((owner: string) => {
+    if (owner === inboxClock.current.owner) return;
+    inboxClock.current = { owner, version: inboxClock.current.version + 1, pending: 0 };
+    setMyNotifications([]);
+  }, []);
+
+  const readInboxVersion = useCallback((owner: string): number | null => {
+    const clock = inboxClock.current;
+    return owner && owner === clock.owner && !clock.pending ? clock.version : null;
+  }, []);
+
+  const applyInboxSnapshot = useCallback((owner: string, version: number, rows: Record<string, unknown>[]) => {
+    if (readInboxVersion(owner) !== version) return;
+    setMyNotifications(rows.map((item) => ({
+      ...item, read: item.isGlobal === true || item.read === true || item.isRead === true, date: String(item.date || item.createdAt || ""),
+    })) as AppNotification[]);
+  }, [readInboxVersion]);
+
+  const updatePersonalNotifications = useCallback((owner: string, updater: (rows: AppNotification[]) => AppNotification[], pendingDelta?: 1 | -1) => {
+    const clock = inboxClock.current;
+    if (!owner || owner !== clock.owner) return;
+    clock.version++;
+    clock.pending = Math.max(0, clock.pending + (pendingDelta || 0));
+    setMyNotifications(updater);
+  }, []);
+
   // --- Synchronisation de session au chargement (JWT HttpOnly) ---
   // Vérifie la session auprès du serveur : si le cookie est expiré, révoqué ou
   // invalide, l'état utilisateur local est nettoyé (utilisateur déconnecté).
@@ -83,6 +110,7 @@ export function useAuthDomain({ setNotifications }: AuthDomainDeps) {
         if (res.ok) {
           const data = await res.json();
           if (mounted && data?.user) {
+            setInboxOwner(String(data.user.id || ""));
             setIsUserLoggedIn(true);
             setUserProfile((prev) => {
               const merged = { ...prev, ...data.user };
@@ -95,6 +123,8 @@ export function useAuthDomain({ setNotifications }: AuthDomainDeps) {
           }
           // Charge les données personnelles FILTRÉES par le serveur (jamais celles d'un autre)
           if (mounted) {
+            const owner = String(data?.user?.id || "");
+            const inboxVersion = readInboxVersion(owner);
             fetch("/api/me", { cache: "no-store" })
               .then((r) => r.json())
               .then((me) => {
@@ -102,13 +132,9 @@ export function useAuthDomain({ setNotifications }: AuthDomainDeps) {
                 setMyOrders((me.orders || []) as MarketplaceOrder[]);
                 // Normalisation : la base renvoie `isRead`, l'interface attend `read`.
                 // Sans cela, une notification lue réapparaissait comme non lue.
-                setMyNotifications(
-                  (me.notifications || []).map((n: Record<string, unknown>) => ({
-                    ...n,
-                    read: n.read === true || n.isRead === true,
-                    date: String(n.date || n.createdAt || ""),
-                  })) as AppNotification[]
-                );
+                if (inboxVersion !== null && Array.isArray(me.notifications)) {
+                  applyInboxSnapshot(owner, inboxVersion, me.notifications);
+                }
                 setMyKycSubmissions((me.kycSubmissions || []) as KycSubmission[]);
               })
               .catch(() => {});
@@ -116,6 +142,7 @@ export function useAuthDomain({ setNotifications }: AuthDomainDeps) {
         } else if (res.status === 401 && mounted) {
           // Session révoquée : nettoyage local (aucune donnée personnelle conservée)
           setIsUserLoggedIn(false);
+          setInboxOwner("");
           setUserProfile({} as UserProfile);
           try {
             localStorage.removeItem("fortia_user_logged_in");
@@ -296,6 +323,7 @@ export function useAuthDomain({ setNotifications }: AuthDomainDeps) {
           ? userProfile.paymentHistory || []
           : userData.paymentHistory || [],
       };
+      setInboxOwner(updatedProfile.id || "");
       setUserProfile(updatedProfile);
       setIsUserLoggedIn(true);
       try {
@@ -315,11 +343,12 @@ export function useAuthDomain({ setNotifications }: AuthDomainDeps) {
         ...prev,
       ]);
     },
-    [userProfile, setNotifications]
+    [userProfile, setNotifications, setInboxOwner]
   );
 
   // --- Déconnexion : purge complète du compte précédent ---
   const logoutUser = useCallback(() => {
+    setInboxOwner("");
     setIsUserLoggedIn(false);
     setUserProfile({} as UserProfile);
     try {
@@ -329,7 +358,7 @@ export function useAuthDomain({ setNotifications }: AuthDomainDeps) {
       localStorage.removeItem("fortia_user_logged_in");
       localStorage.removeItem("fortia_user_profile");
     } catch (e) {}
-  }, []);
+  }, [setInboxOwner]);
 
   // Objet mémoïsé : son identité ne change que lorsqu'un état du domaine change
   // (les actions sont stables) — d'où des re-rendus strictement ciblés.
@@ -346,6 +375,9 @@ export function useAuthDomain({ setNotifications }: AuthDomainDeps) {
     setMyOrders,
     myNotifications,
     setMyNotifications,
+    updatePersonalNotifications,
+    readInboxVersion,
+    applyInboxSnapshot,
     myKycSubmissions,
     setMyKycSubmissions,
     submitKyc,
