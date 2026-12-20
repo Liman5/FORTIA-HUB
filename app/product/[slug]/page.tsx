@@ -9,6 +9,9 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/services/authSession";
 import { requireAdmin } from "@/lib/server/requireAdmin";
 import { hasEntitlement } from "@/lib/modules/payments/entitlements";
+import { storeHref } from "@/lib/data/storeSlug";
+import { publicCatalogueName } from "@/lib/data/explorer";
+import { publicStoreWhere } from "@/lib/modules/marketplace/storePublicPolicy";
 
 export const dynamic = "force-dynamic";
 
@@ -113,6 +116,10 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
     features = [];
   }
 
+  const publicStore = product.storeId ? await prisma.store.findFirst({
+    where: { id: product.storeId, ...publicStoreWhere },
+    select: { id: true, slug: true, name: true, isOpen: true },
+  }) : null;
   const serialized = {
     id: product.id,
     slug: product.slug,
@@ -133,7 +140,9 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
     fileFormat: product.fileFormat || "",
     fileSize: product.fileSize || "",
     features,
-    storeName: product.storeName || "",
+    storeName: publicCatalogueName([publicStore?.name, product.storeName], ""),
+    storeHref: publicStore ? storeHref(publicStore) : null,
+    storeAcceptsOrders: !product.storeId || Boolean(publicStore?.isOpen),
     storeLogo: product.storeLogo || "",
     createdAt: product.createdAt ? product.createdAt.toISOString() : "",
     files: hasAccess

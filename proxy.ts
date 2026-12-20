@@ -30,7 +30,12 @@ export async function proxy(req: NextRequest) {
     const next = reader && lesson && lesson.length <= 128
       ? req.nextUrl.pathname + "?" + new URLSearchParams({ lesson }).toString()
       : req.nextUrl.pathname;
-    if (reader) loginUrl.search = "";
+    const thread = req.nextUrl.pathname === "/messages" ? req.nextUrl.searchParams.get("c") : null;
+    if (reader || thread) loginUrl.search = "";
+    if (thread && /^[a-z0-9_-]{1,128}$/i.test(thread)) {
+      loginUrl.searchParams.set("next", "/messages?" + new URLSearchParams({ c: thread }).toString());
+      return NextResponse.redirect(loginUrl);
+    }
     loginUrl.searchParams.set("next", next);
     return NextResponse.redirect(loginUrl);
   }

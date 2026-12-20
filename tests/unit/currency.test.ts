@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   DEFAULT_CFA_RATE,
   formatFcfa,
+  formatGatewayAmount,
   formatPricePair,
   resolveMoneyConfig,
   usdToFcfa,
@@ -49,4 +50,9 @@ test("aucun équivalent USD sur un produit gratuit", () => {
   const pair = formatPricePair(0, { rate: 600, showSecondaryUsd: true });
   assert.equal(pair.primary, "Gratuit");
   assert.equal(pair.secondary, undefined);
+});
+
+test("le montant fournisseur distingue le XOF entier et les centimes USD", () => {
+  assert.equal(norm(formatGatewayAmount(1250, "XOF")), "1 250 FCFA");
+  assert.match(norm(formatGatewayAmount(1250, "USD")), /^12,50 /);
 });

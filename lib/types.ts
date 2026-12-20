@@ -274,6 +274,7 @@ export interface FreelanceService {
 }
 
 export interface FreelanceProfile {
+  isVisible?: boolean;
   id: string;
   name: string;
   title: string;
@@ -596,5 +597,3 @@ export interface PostPurchaseSupportSubmission {
   forwardedEmail: string; // Email du vendeur destinataire
   status: 'Transmis / Enregistré' | 'En cours' | 'Résolu';
 }
-
-

@@ -24,6 +24,8 @@ type Props = {
   instructorStatus?: TrainingCenter["status"];
   providerTypeLabel?: "freelance" | "entreprise";
   providerEligible: boolean;
+  freelanceEligible: boolean;
+  providerHasProfile?: boolean;
   isAdmin: boolean;
   providerProfileManager?: ReactNode;
   openKyc: () => void;
@@ -38,7 +40,7 @@ const links = [
   { icon: Compass, label: "Explorer le catalogue", description: "Formations et produits numériques", href: "/decouvrir" },
 ] as const;
 
-export function MemberOverview({ user, kycStatus, badgeType, orders, products, stores, ownedStore, instructorStatus, providerTypeLabel, providerEligible, isAdmin, providerProfileManager, openKyc, openVendor, openInstructor }: Props) {
+export function MemberOverview({ user, kycStatus, badgeType, orders, products, stores, ownedStore, instructorStatus, providerTypeLabel, providerEligible, freelanceEligible, providerHasProfile, isAdmin, providerProfileManager, openKyc, openVendor, openInstructor }: Props) {
   const [providerOpen, setProviderOpen] = useState(false);
   const { count: favorites } = useFavorites();
   const { siteContent } = useAppStore();
@@ -69,7 +71,8 @@ export function MemberOverview({ user, kycStatus, badgeType, orders, products, s
   const instructorSuspended = instructorStatus === "suspended" || instructorStatus === "banned";
   const instructorActive = instructorStatus === "active";
   const instructorWaiting = instructorStatus === "pending";
-  const canEditProvider = providerEligible && !!providerProfileManager;
+  const canEditProvider = providerTypeLabel === "entreprise" && providerEligible && !!providerProfileManager;
+  const freelanceHref = "/freelances/espace";
 
   return <section className={styles.scope}>
     <div className={styles.wrap}>
@@ -105,15 +108,19 @@ export function MemberOverview({ user, kycStatus, badgeType, orders, products, s
           <article className={styles.roleCard} data-role="freelance">
             <div className={styles.roleTop}><span className={styles.roleIcon}><BriefcaseBusiness className={styles.icon} /></span>
               <MemberArt motif="account" className={styles.roleArt} /></div>
-            <span className={styles.roleStatus} data-state={providerTypeLabel ? "active" : "new"}>{providerTypeLabel ? "Profil professionnel créé" : canEditProvider ? "Disponible" : eligibleLabel}</span>
+            <span className={styles.roleStatus} data-state={providerHasProfile ? "active" : "new"}>{providerHasProfile ? "Profil professionnel créé" : canEditProvider || freelanceEligible ? "Disponible" : eligibleLabel}</span>
             <h3>{providerTypeLabel === "entreprise" ? "Espace entreprise" : "Espace freelance"}</h3>
             <p>Présentez votre expertise, vos prestations et votre profil public aux clients.</p>
-            <button type="button" className={styles.roleAction} aria-expanded={canEditProvider ? providerOpen : undefined}
-              aria-controls={canEditProvider ? "provider-profile-section" : undefined}
-              onClick={() => canEditProvider ? setProviderOpen(value => !value) : openKyc()}>
-              {canEditProvider ? providerOpen ? "Fermer mon profil" : providerTypeLabel ? "Gérer mon profil" : "Créer mon profil" : verificationAction}
-              {canEditProvider ? <ChevronDown className={styles.icon} /> : <ArrowRight className={styles.icon} />}
-            </button>
+            {providerTypeLabel !== "entreprise" && (freelanceEligible || providerHasProfile) ?
+              <Link href={freelanceHref} className={styles.roleAction}>
+                {providerTypeLabel === "freelance" ? "Gérer mon profil freelance" : "Ouvrir mon espace freelance"}<ArrowRight className={styles.icon} />
+              </Link> :
+              <button type="button" className={styles.roleAction} aria-expanded={canEditProvider ? providerOpen : undefined}
+                aria-controls={canEditProvider ? "provider-profile-section" : undefined}
+                onClick={() => canEditProvider ? setProviderOpen(value => !value) : openKyc()}>
+                {canEditProvider ? providerOpen ? "Fermer mon profil" : "Gérer mon profil" : verificationAction}
+                {canEditProvider ? <ChevronDown className={styles.icon} /> : <ArrowRight className={styles.icon} />}
+              </button>}
           </article>
 
           <article className={styles.roleCard} data-role="instructor">

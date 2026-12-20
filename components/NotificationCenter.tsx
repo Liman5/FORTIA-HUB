@@ -1,195 +1,129 @@
 "use client";
 
-import React from 'react';
-import { useRouter } from 'next/navigation';
-import { AppNotification } from '../types';
-import {
-  Bell,
-  CheckCheck,
-  Trash2,
-  CheckCircle2,
-  Info,
-  AlertTriangle,
-  X,
-} from 'lucide-react';
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { Bell, BellRing, CheckCheck, ChevronRight, MessageCircle, Trash2 } from "lucide-react";
+import type { AppNotification } from "../types";
+import { getNotificationPermission, requestNotificationPermission } from "@/lib/services/appNotifications";
+import { connectPushDevice } from "@/lib/services/pushDevice";
 
 interface NotificationCenterProps {
   notifications: AppNotification[];
   onMarkAsRead: (id: string) => void;
   onMarkAllAsRead: () => void;
   onDeleteNotification: (id: string) => void;
-  onClearAllNotifications?: () => void;
-  onNavigateTab?: (tab: string) => void;
-  onClose?: () => void;
+  onNavigateTab: (tab: string) => void;
 }
 
-export const NotificationCenter: React.FC<NotificationCenterProps> = ({
-  notifications,
-  onMarkAsRead,
-  onMarkAllAsRead,
-  onDeleteNotification,
-  onClearAllNotifications,
-  onNavigateTab,
-  onClose,
-}) => {
-  const router = useRouter();
-  const unreadCount = notifications.filter(n => !n.read).length;
+export function NotificationCenter({ notifications, onMarkAsRead, onMarkAllAsRead, onDeleteNotification, onNavigateTab }: NotificationCenterProps) {
+  const [filter, setFilter] = useState<"all" | "unread">("all");
+  const [limit, setLimit] = useState(12);
+  const [permission, setPermission] = useState<ReturnType<typeof getNotificationPermission> | null>(null);
+  const [action, setAction] = useState<"enable" | "test" | null>(null);
+  const [feedback, setFeedback] = useState("");
+  useEffect(() => {
+    const update = () => setPermission(getNotificationPermission());
+    update();
+    window.addEventListener("focus", update);
+    return () => window.removeEventListener("focus", update);
+  }, []);
+  const unread = notifications.filter((item) => !item.read);
+  const visible = filter === "unread" ? unread : notifications;
 
-  /** Ouvre la cible d'une notification (conversation précise si lien profond). */
-  const openNotification = (notification: AppNotification) => {
-    if (!notification.read) onMarkAsRead(notification.id);
-    const link = notification.linkTab || "";
-    if (link.startsWith("messages:")) {
-      router.push(`/messages?c=${encodeURIComponent(link.slice("messages:".length))}`);
-      onClose?.();
-      return;
+  async function enable() {
+    setAction("enable");
+    setFeedback("");
+    try {
+      const result = await requestNotificationPermission();
+      setPermission(getNotificationPermission());
+      if (result !== "granted") {
+        setFeedback("Autorisez les notifications dans les réglages du navigateur ou du téléphone.");
+      } else {
+        setFeedback(await connectPushDevice()
+          ? "Cet appareil est connecté. Vous pouvez maintenant envoyer un test."
+          : "Autorisation accordée, mais la connexion push a échoué. Réessayez avec une connexion active.");
+      }
+    } finally {
+      setAction(null);
     }
-    onNavigateTab?.(link);
-  };
+  }
 
-  const getIcon = (type: AppNotification['type']) => {
-    switch (type) {
-      case 'success':
-        return <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />;
-      case 'warning':
-        return <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />;
-      case 'info':
-      default:
-        return <Info className="w-4 h-4 text-sky-400 shrink-0" />;
+  async function test() {
+    setAction("test");
+    setFeedback("");
+    try {
+      const response = await fetch("/api/push/test", { method: "POST" });
+      const result = await response.json().catch(() => null);
+      setFeedback(!response.ok ? result?.error || "Test indisponible." : result?.accepted
+        ? "Test transmis. Vérifiez la notification dans le volet du téléphone."
+        : "Aucun envoi accepté. Reconnectez l’appareil, puis réessayez.");
+    } catch {
+      setFeedback("Test indisponible. Vérifiez votre connexion.");
+    } finally {
+      setAction(null);
     }
-  };
+  }
 
   return (
-    <div className="min-h-screen bg-[#021231] relative overflow-hidden">
-      {/* Background decoration */}
-      <div className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-[#D69E25]/40 to-transparent" />
-      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(214,158,37,0.04)_0%,transparent_50%)]" />
-
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6 relative z-10">
-        {/* Header simple */}
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#D69E25]/15 border border-[#D69E25]/40 text-[#D69E25] flex items-center justify-center">
-              <Bell className="w-5 h-5" />
-            </div>
-            <div>
-              <h1 className="text-lg font-black text-white">Notifications</h1>
-              {unreadCount > 0 && (
-                <span className="text-[10px] text-slate-400 font-semibold">
-                  {unreadCount} non lue{unreadCount > 1 ? 's' : ''}
-                </span>
-              )}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {unreadCount > 0 && (
-              <button
-                onClick={onMarkAllAsRead}
-                className="px-3 py-2 bg-[#D69E25]/10 border border-[#D69E25]/40 text-[#D69E25] hover:bg-[#D69E25] hover:text-[#021231] font-bold text-[10px] rounded-xl transition flex items-center gap-1.5"
-              >
-                <CheckCheck className="w-3.5 h-3.5" />
-                Tout lire
-              </button>
-            )}
-            {onClose && (
-              <button
-                onClick={onClose}
-                className="p-2 rounded-xl bg-white/5 border border-white/10 text-slate-400 hover:text-white hover:bg-white/10 transition"
-                aria-label="Fermer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
+    <main className="mx-auto max-w-3xl space-y-5 px-4 pb-12 pt-6 sm:px-6 sm:pt-9">
+      <header className="rounded-3xl bg-[#0b2443] p-5 text-white sm:p-7">
+        <p className="text-xs font-extrabold uppercase tracking-widest text-[#efc46d]">Votre compte</p>
+        <h1 className="mt-1 flex items-center gap-3 text-2xl font-black sm:text-3xl"><Bell aria-hidden="true" className="size-6 text-[#efc46d]" /> Notifications</h1>
+        <p className="mt-2 text-sm text-slate-200">Messages, commandes et actualités, au même endroit.</p>
+      </header>
+      <section aria-labelledby="notification-device-title" className="rounded-2xl border border-slate-200 bg-white p-4 text-slate-900 sm:p-5">
+        <div className="flex items-start gap-3">
+          <BellRing aria-hidden="true" className="mt-1 size-5 shrink-0 text-amber-800" />
+          <div>
+            <h2 id="notification-device-title" className="font-extrabold">Alertes sur cet appareil</h2>
+            <p className="mt-1 text-sm text-slate-600">
+              {permission === "denied" ? "Les notifications sont bloquées. Autorisez-les dans les réglages du navigateur ou du téléphone."
+                : permission === "unsupported" ? "Ce navigateur ne propose pas les alertes. Sur iPhone, ouvrez Fortia Hub depuis l’écran d’accueil."
+                : "Recevez les nouveaux messages même quand Fortia Hub n’est pas ouvert, si votre appareil autorise les notifications."}
+            </p>
           </div>
         </div>
-
-        {/* Liste simple des notifications */}
-        <div className="space-y-2.5">
-          {notifications.length === 0 ? (
-            <div className="text-center py-16 bg-white/[0.03] backdrop-blur-xl border border-white/10 rounded-3xl space-y-3">
-              <div className="w-14 h-14 rounded-full bg-white/5 border border-white/10 flex items-center justify-center mx-auto">
-                <Bell className="w-6 h-6 text-slate-500" />
-              </div>
-              <p className="text-sm font-bold text-white">Aucune notification</p>
-              <p className="text-xs text-slate-400 max-w-xs mx-auto">
-                Vous recevrez des alertes ici lors de vos achats, inscriptions et mises à jour.
-              </p>
-            </div>
-          ) : (
-            notifications.map((notification) => (
-              <div
-                key={notification.id}
-                className={`flex items-start gap-3 p-4 rounded-2xl border transition-all ${
-                  !notification.read
-                    ? 'bg-[#D69E25]/5 border-[#D69E25]/30'
-                    : 'bg-white/[0.03] border-white/10 hover:border-[#D69E25]/30'
-                }`}
-              >
-                <div className={`mt-0.5 w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                  !notification.read ? 'bg-[#D69E25]/15 border border-[#D69E25]/30' : 'bg-white/5 border border-white/10'
-                }`}>
-                  {getIcon(notification.type)}
-                </div>
-
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <h4 className={`text-sm font-bold ${!notification.read ? 'text-white' : 'text-slate-300'}`}>
-                      {notification.title}
-                    </h4>
-                    {!notification.read && (
-                      <span className="w-2 h-2 rounded-full bg-[#D69E25] shrink-0" />
-                    )}
-                  </div>
-                  <p className="text-xs text-slate-400 leading-relaxed mt-1">
-                    {notification.message}
-                  </p>
-                  <div className="flex items-center gap-3 mt-2">
-                    <span className="text-[10px] text-slate-500 font-medium">{notification.date}</span>
-                    {notification.linkTab && (onNavigateTab || notification.linkTab.startsWith("messages:")) && (
-                      <button
-                        onClick={() => openNotification(notification)}
-                        className="text-[10px] text-[#D69E25] hover:text-amber-300 font-bold"
-                      >
-                        Voir
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-1 shrink-0">
-                  {!notification.read && (
-                    <button
-                      onClick={() => onMarkAsRead(notification.id)}
-                      className="p-1.5 text-slate-500 hover:text-emerald-400 hover:bg-emerald-500/10 rounded-lg transition"
-                      title="Marquer comme lu"
-                    >
-                      <CheckCheck className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                  <button
-                    onClick={() => onDeleteNotification(notification.id)}
-                    className="p-1.5 text-slate-500 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition"
-                    title="Supprimer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-
-        {/* Bouton fermer en bas si onClose fourni */}
-        {onClose && notifications.length > 0 && (
-          <button
-            onClick={onClose}
-            className="w-full py-3 rounded-xl bg-white/5 border border-white/10 text-slate-300 hover:bg-white/10 hover:text-white text-xs font-bold transition"
-          >
-            Fermer
-          </button>
+        {permission && permission !== "denied" && permission !== "unsupported" && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" disabled={!!action} onClick={enable} className="min-h-11 rounded-xl bg-[#e7bb63] px-4 text-sm font-bold text-slate-950 disabled:opacity-50">
+              {action === "enable" ? "Connexion…" : permission === "granted" ? "Reconnecter cet appareil" : "Autoriser les alertes"}
+            </button>
+            {permission === "granted" && <button type="button" disabled={!!action} onClick={test} className="min-h-11 rounded-xl border border-slate-300 px-4 text-sm font-bold disabled:opacity-50">{action === "test" ? "Envoi…" : "Envoyer un test"}</button>}
+          </div>
         )}
-      </div>
-    </div>
+        <p aria-live="polite" className={feedback ? "mt-2 text-sm font-semibold text-slate-700" : "sr-only"}>{feedback}</p>
+      </section>
+      <section aria-label="Historique">
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <button type="button" aria-pressed={filter === "all"} onClick={() => { setFilter("all"); setLimit(12); }} className="min-h-11 rounded-full border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-800 aria-pressed:border-[#0b2443] aria-pressed:bg-[#0b2443] aria-pressed:text-white">Toutes</button>
+          <button type="button" aria-pressed={filter === "unread"} onClick={() => { setFilter("unread"); setLimit(12); }} className="min-h-11 rounded-full border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-800 aria-pressed:border-[#0b2443] aria-pressed:bg-[#0b2443] aria-pressed:text-white">Non lues ({unread.length})</button>
+          {!!unread.length && <button type="button" onClick={onMarkAllAsRead} className="ml-auto min-h-11 px-2 text-sm font-bold text-slate-700 hover:underline">Tout marquer comme lu</button>}
+        </div>
+        {visible.length === 0 ? <p className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm font-semibold text-slate-600">{filter === "unread" ? "Vous êtes à jour." : "Aucune notification pour le moment."}</p> : (
+          <ul className="divide-y divide-slate-200 overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-900">
+            {visible.slice(0, limit).map((item) => {
+              const link = item.linkTab || "";
+              const isMessage = link.startsWith("messages:");
+              return <li key={item.id} className={"flex items-start gap-3 p-4 " + (!item.read ? "bg-amber-50/70" : "")}>
+                {isMessage ? <MessageCircle aria-hidden="true" className="mt-1 size-5 shrink-0 text-amber-800" /> : <Bell aria-hidden="true" className="mt-1 size-5 shrink-0 text-slate-500" />}
+                <div className="min-w-0 flex-1">
+                  <h3 className="break-words text-sm font-extrabold">{item.title}</h3>
+                  <p className="mt-1 break-words text-sm leading-5 text-slate-700">{item.message}</p>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3 text-xs text-slate-600">
+                    <span>{item.date}</span>
+                    {isMessage ? <Link onClick={() => { if (!item.read) onMarkAsRead(item.id); }} href={"/messages?c=" + encodeURIComponent(link.slice(9))} className="inline-flex min-h-9 items-center font-bold text-amber-900">Ouvrir <ChevronRight aria-hidden="true" className="size-3" /></Link> : link && link !== "notifications" ? <button type="button" className="min-h-9 font-bold text-amber-900" onClick={() => { if (!item.read) onMarkAsRead(item.id); onNavigateTab(link); }}>Ouvrir</button> : null}
+                  </div>
+                </div>
+                <div className="flex shrink-0">
+                  {!item.read && <button type="button" onClick={() => onMarkAsRead(item.id)} className="grid size-10 place-items-center rounded-lg text-slate-600 hover:bg-slate-100" aria-label="Marquer comme lue"><CheckCheck aria-hidden="true" className="size-4" /></button>}
+                  <button type="button" onClick={() => onDeleteNotification(item.id)} className="grid size-10 place-items-center rounded-lg text-slate-600 hover:bg-red-50 hover:text-red-700" aria-label="Supprimer la notification"><Trash2 aria-hidden="true" className="size-4" /></button>
+                </div>
+              </li>;
+            })}
+          </ul>
+        )}
+        {visible.length > limit && <button type="button" onClick={() => setLimit(limit + 12)} className="mt-4 inline-flex min-h-11 items-center rounded-xl border border-slate-300 bg-white px-4 text-sm font-bold text-slate-800">Afficher plus</button>}
+      </section>
+    </main>
   );
-};
+}

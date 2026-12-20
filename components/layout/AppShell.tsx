@@ -23,10 +23,10 @@ import {
   showSystemNotification,
   getNotificationPermission,
   requestNotificationPermission,
-  subscribeToPush,
+  getNotifSettings,
 } from "@/lib/services/appNotifications";
 import { pingPresence } from "@/lib/services/messagingClient";
-import { registerFcmToken } from "@/lib/services/fcmClient";
+import { connectPushDevice } from "@/lib/services/pushDevice";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -190,81 +190,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return () => clearInterval(timer);
   }, [isUserLoggedIn]);
 
-  // ===== Notifications : ACTIVATION PAR DÉFAUT sur chaque appareil =====
-  // 1) permission déjà accordée → (ré)enregistrement immédiat du jeton ;
-  // 2) permission « default » → demande immédiate, puis nouvel essai au premier
-  //    geste (les navigateurs exigent un clic pour afficher l'invite) ;
-  // 3) si le navigateur ignore la demande, un bandeau discret reste proposé.
+  // Already granted: refresh registration on launch. Ask only on an explicit tap.
   const [notifPrompt, setNotifPrompt] = React.useState(false);
   const [notifPromptBusy, setNotifPromptBusy] = React.useState(false);
 
-  const subscribeThisDevice = React.useCallback(async () => {
-    // Canal principal : Web Push VAPID (fiable, fonctionne application fermée).
-    // FCM uniquement en appoint si VAPID n'a pas pu s'abonner.
-    const ok = await subscribeToPush();
-    if (!ok) await registerFcmToken();
-    return ok;
-  }, []);
-
   React.useEffect(() => {
-    if (typeof window === "undefined" || !isUserLoggedIn) return;
-
-    const current = getNotificationPermission();
-    if (current === "granted") {
-      subscribeThisDevice().catch(() => {});
-      setNotifPrompt(false);
-      return;
-    }
-    // Refus explicite de l'utilisateur : on respecte son choix.
-    if (current !== "default") return;
-
-    let cancelled = false;
-
-    const askAndSubscribe = async () => {
-      try {
-        const permission = await requestNotificationPermission();
-        if (cancelled) return false;
-        if (permission === "granted") {
-          await subscribeThisDevice();
-          setNotifPrompt(false);
-          return true;
-        }
-        if (permission === "default") setNotifPrompt(true);
-      } catch {
-        setNotifPrompt(true);
-      }
-      return false;
-    };
-
-    // Tentative immédiate (PWA / navigateurs qui l'acceptent sans geste).
-    askAndSubscribe();
-
-    // Premier geste utilisateur : nouvelle tentative (exigée par Chrome/Safari).
-    const events: Array<keyof WindowEventMap> = ["pointerdown", "touchstart", "click", "keydown"];
-    const onFirstGesture = () => {
-      cleanup();
-      if (getNotificationPermission() === "default") askAndSubscribe();
-    };
-    const cleanup = () =>
-      events.forEach((name) => window.removeEventListener(name, onFirstGesture, true));
-    events.forEach((name) => window.addEventListener(name, onFirstGesture, true));
-
-    return () => {
-      cancelled = true;
-      cleanup();
-    };
-  }, [isUserLoggedIn, subscribeThisDevice]);
+    if (!isUserLoggedIn || !getNotifSettings().enabled) return;
+    const permission = getNotificationPermission();
+    setNotifPrompt(permission === "default");
+    if (permission === "granted") void connectPushDevice();
+  }, [isUserLoggedIn]);
 
   const acceptNotifications = async () => {
     setNotifPromptBusy(true);
     try {
       const permission = await requestNotificationPermission();
-      if (permission === "granted") await subscribeThisDevice();
-    } catch {
-      // ignore
+      if (permission === "granted") await connectPushDevice();
+    } finally {
+      setNotifPromptBusy(false);
+      setNotifPrompt(false);
     }
-    setNotifPromptBusy(false);
-    setNotifPrompt(false);
   };
 
   // ===== Notifications "comme une app" : rafraîchissement périodique (quasi temps réel) =====
@@ -335,7 +280,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     notifList.forEach((n) => {
       if (n && n.id && !n.read && !seenNotifIdsRef.current.has(n.id)) {
         seenNotifIdsRef.current.add(n.id);
-        showSystemNotification({
+        if (!n.linkTab?.startsWith("messages:") && document.visibilityState === "visible") showSystemNotification({
           title: n.title || "FORTIA HUB",
           body: n.message || "",
           tag: n.id,

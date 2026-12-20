@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { jsonSafe } from "@/lib/server/json";
 import { prisma } from "@/lib/prisma";
+import { publicFreelanceScope } from "@/lib/data/freelanceWorkspace";
 import { readResponseCache, writeResponseCache } from "@/lib/server/responseCache";
 
 export const dynamic = "force-dynamic";
@@ -59,7 +60,7 @@ export async function GET(req: NextRequest) {
           .findMany({ include: { options: true } })
           .catch(() => [] as never[]),
         prisma.freelanceProfile
-          .findMany({ include: { services: true, portfolio: true } })
+          .findMany({ where: publicFreelanceScope, include: { services: { where: { isActive: true } }, portfolio: true } })
           .catch(() => [] as never[]),
         prisma.enterpriseProfile
           .findMany({ include: { team: true, portfolio: true, services: true } })

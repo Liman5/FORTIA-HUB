@@ -3,8 +3,9 @@
 import React, { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 import { createPortal } from "react-dom";
+import Link from "next/link";
 import styles from "./layout/FortiaNavigation.module.css";
-import { X, Send, User, Headphones, RefreshCw } from "lucide-react";
+import { X, Send, User, Headphones, RefreshCw, Maximize2 } from "lucide-react";
 
 interface ChatMessage {
   id: string;
@@ -29,7 +30,7 @@ export function FloatingAiAssistant({ presentation = "floating" }: { presentatio
     {
       id: "m1",
       sender: "assistant",
-      text: `Bonjour et bienvenue sur **FORTIA HUB** ! 🎓\n\nJe suis votre **Conseiller Académique**.\n\nJe suis à votre disposition pour vous orienter et vous donner toutes les informations sur notre plateforme :\n• 🎓 **Formations Certifiantes** (Cryptomonnaie, IA, Canva Pro, CapCut, Marketing Digital, Entrepreneuriat)\n• 🛍️ **Boutique Numérique** (eBooks PDF, Packs de +1000 Prompts, Templates Canva Pro)\n• 💼 **Prestations de Services Agence** (Logos, Visuels, Montages Vidéo, Rédaction White Paper)\n• 🛡️ **Vérification Officielle de Certificats** avec QR Code\n\nPosez-moi votre question ci-dessous !`,
+      text: "Bonjour ! Je suis Fortia AI. Je peux vous orienter vers une formation, une ressource ou un service.",
       time: new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }),
     },
   ]);
@@ -399,10 +400,13 @@ export function FloatingAiAssistant({ presentation = "floating" }: { presentatio
               <div className="flex-1 min-w-0">
                 <h3 className="text-sm font-black text-white flex items-center gap-1.5">
                   Fortia AI
-                  <span className="text-[8px] font-bold bg-emerald-500/20 text-emerald-400 px-1.5 py-0.5 rounded-full border border-emerald-500/30">EN LIGNE</span>
+                  <span className="text-[9px] font-bold text-[#ebbf64]">Assistant IA</span>
                 </h3>
                 <p className="text-[10px] text-slate-400 truncate">Conseiller Académique & Assistant Intelligent</p>
               </div>
+              <Link href="/ai-assistant" aria-label="Ouvrir Fortia AI en pleine page" title="Pleine page" onClick={() => setIsOpen(false)} className="grid size-9 shrink-0 place-items-center rounded-lg bg-white/5 text-slate-300 hover:bg-white/10">
+                <Maximize2 size={16} aria-hidden="true" />
+              </Link>
               <button
                 type="button"
                 aria-label="Fermer l’assistant"
@@ -433,7 +437,7 @@ export function FloatingAiAssistant({ presentation = "floating" }: { presentatio
                           : "bg-[#011D46] text-slate-100 border border-slate-800 rounded-tl-none"
                       }`}
                     >
-                      <p className="whitespace-pre-line">{msg.text}</p>
+                      <p className="whitespace-pre-wrap break-words" style={{ overflowWrap: "anywhere" }}>{msg.text}</p>
                       <span className={`text-[8px] block text-right mt-1 ${isUser ? "text-[#021231]/70" : "text-slate-500"}`}>
                         {msg.time}
                       </span>
@@ -459,6 +463,7 @@ export function FloatingAiAssistant({ presentation = "floating" }: { presentatio
             >
               <input
                 type="text"
+                maxLength={2000}
                 value={inputPrompt}
                 onChange={(e) => setInputPrompt(e.target.value)}
                 placeholder="Posez votre question..."

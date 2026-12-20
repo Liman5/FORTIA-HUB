@@ -1,7 +1,7 @@
-const CACHE_NAME = 'fortia-hub-cache-v9';
+const CACHE_NAME = 'fortia-hub-cache-v10';
 const PRECACHE_ASSETS = [
-  '/',
-  '/index.html',
+
+
   '/manifest.json',
   '/favicon.svg',
   '/favicon.png',
@@ -110,7 +110,7 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((cacheNames) => {
       return Promise.all(
         cacheNames.map((cache) => {
-          if (cache !== CACHE_NAME) {
+          if (cache.startsWith('fortia-hub-cache-') && cache !== CACHE_NAME) {
             console.log('[SW] Deleting old cache version:', cache);
             return caches.delete(cache);
           }
@@ -120,67 +120,29 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Fetch Event - Smart Caching Strategy
+// Cache only static assets, never account HTML or application data.
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
-
-  // Skip non-GET requests or browser extension URLs
-  if (request.method !== 'GET' || !url.protocol.startsWith('http')) {
-    return;
-  }
-
-  // Bypass API requests to ensure real-time backend communication
-  if (url.pathname.startsWith('/api/')) {
-    return;
-  }
-
-  // HTML Navigation Requests: Network First, Fallback to Cache, then Offline Page
+  if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
   if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request)
-        .then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200) {
-            const responseClone = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, responseClone));
-          }
-          return networkResponse;
-        })
-        .catch(() => {
-          return caches.match(request).then((cachedResponse) => {
-            if (cachedResponse) {
-              return cachedResponse;
-            }
-            return caches.match('/').then((rootResponse) => {
-              if (rootResponse) return rootResponse;
-              return new Response(OFFLINE_URL_RESPONSE, {
-                headers: { 'Content-Type': 'text/html; charset=utf-8' }
-              });
-            });
-          });
-        })
-    );
+    event.respondWith(fetch(request).catch(() => new Response(OFFLINE_URL_RESPONSE, {
+      status: 503,
+      headers: { 'Content-Type': 'text/html; charset=utf-8' },
+    })));
     return;
   }
-
-  // Static Assets (JS, CSS, Images, Fonts, Icons): Stale-While-Revalidate
-  event.respondWith(
-    caches.match(request).then((cachedResponse) => {
-      const fetchPromise = fetch(request)
-        .then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200) {
-            const responseClone = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, responseClone));
-          }
-          return networkResponse;
-        })
-        .catch(() => {
-          // Ignore network errors for static asset background updates
-        });
-
-      return cachedResponse || fetchPromise;
-    })
-  );
+  if (!['script', 'style', 'image', 'font', 'manifest'].includes(request.destination) || url.search) return;
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    const cached = await cache.match(request);
+    if (cached) return cached;
+    const response = await fetch(request);
+    if (response.ok && !/(?:private|no-store)/i.test(response.headers.get('Cache-Control') || '')) {
+      await cache.put(request, response.clone()).catch(() => {});
+    }
+    return response;
+  })());
 });
 
 // Listen for SKIP_WAITING from client
@@ -190,64 +152,46 @@ self.addEventListener('message', (event) => {
   }
 });
 
-// ===== Notifications système (type app) =====
-// Ouvre / met au premier plan l'application quand l'utilisateur clique
-// sur une notification, en fonction de la page cible (data.url ou data.linkTab).
+const NOTIFICATION_PATHS = {
+  academy: '/academy', marketplace: '/marketplace', vendor: '/vendor',
+  services: '/services', member: '/member', notifications: '/notifications',
+  instructor: '/instructor', blog: '/blog',
+};
+
+function pushDestination(data) {
+  if (typeof data.url === 'string' && data.url) {
+    try {
+      const target = new URL(data.url, self.location.origin);
+      const fortiaHost = ['fortiahub.com', 'www.fortiahub.com'];
+      if (target.origin === self.location.origin ||
+          (target.protocol === 'https:' && fortiaHost.includes(target.host) && fortiaHost.includes(self.location.host))) {
+        if (!target.pathname.startsWith('//')) return target.pathname + target.search + target.hash;
+      }
+    } catch {}
+  }
+  if (typeof data.linkTab === 'string' && data.linkTab.startsWith('messages:')) {
+    return '/messages?c=' + encodeURIComponent(data.linkTab.slice(9));
+  }
+  return Object.prototype.hasOwnProperty.call(NOTIFICATION_PATHS, data.linkTab)
+    ? NOTIFICATION_PATHS[data.linkTab] : '/notifications';
+}
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-
-  const data = event.notification.data || {};
-  // Une URL FCM est absolue (https://fortiahub.com/...) : on ne garde que le chemin.
-  let targetPath = '/';
-  if (data.url && typeof data.url === 'string') {
-    if (data.url.startsWith('/')) {
-      targetPath = data.url;
-    } else {
+  const target = new URL(pushDestination(event.notification.data || {}), self.location.origin).href;
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const same = windows.find((client) => client.url === target && typeof client.focus === 'function');
+    if (same) return same.focus();
+    for (const client of windows) {
+      if (typeof client.navigate !== 'function') continue;
       try {
-        const parsed = new URL(data.url);
-        targetPath = `${parsed.pathname}${parsed.search}${parsed.hash}` || '/';
-      } catch (e) {
-        targetPath = '/';
-      }
+        const moved = await client.navigate(target);
+        if (moved && typeof moved.focus === 'function') return moved.focus();
+      } catch {}
     }
-  }
-
-  if (!data.url) {
-    switch (data.linkTab) {
-      case 'academy':
-        targetPath = '/academy';
-        break;
-      case 'marketplace':
-        targetPath = '/marketplace';
-        break;
-      case 'services':
-        targetPath = '/services';
-        break;
-      case 'member':
-      case 'notifications':
-        targetPath = '/member';
-        break;
-      default:
-        targetPath = '/';
-    }
-  }
-
-  event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
-      for (const client of clientList) {
-        if ('focus' in client) {
-          client.focus();
-          if ('navigate' in client) {
-            client.navigate(targetPath);
-          }
-          return;
-        }
-      }
-      if (self.clients.openWindow) {
-        return self.clients.openWindow(targetPath);
-      }
-    })
-  );
+    return self.clients.openWindow(target);
+  })());
 });
 
 // Clôture : marque simplement la notification comme fermée
@@ -259,7 +203,7 @@ self.addEventListener('notificationclose', (event) => {
 self.addEventListener('push', (event) => {
   let payload = {};
   try {
-    payload = event.data ? event.data.json() : {};
+    payload = (event.data ? event.data.json() : {}) || {};
   } catch (e) {
     payload = { title: 'FORTIA HUB', body: event.data ? event.data.text() : '' };
   }
@@ -267,8 +211,8 @@ self.addEventListener('push', (event) => {
   // (notification.title / notification.body + data.url).
   const notification = payload.notification || {};
   const data = payload.data || {};
-  const title = payload.title || notification.title || 'FORTIA HUB';
-  const body = payload.body || notification.body || '';
+  const title = data.title || payload.title || notification.title || 'FORTIA HUB';
+  const body = data.body || payload.body || notification.body || '';
   const url = payload.url || data.url || (payload.fcmOptions && payload.fcmOptions.link) || '';
   const tag = payload.tag || data.tag || '';
   const options = {
@@ -277,10 +221,10 @@ self.addEventListener('push', (event) => {
     badge: '/pwa-96x96.png',
     // tag vide = notifications empilées (une par message) au lieu de se
     // remplacer ; renotify n'est valide que si un tag est fourni.
-    ...(tag ? { tag, renotify: true } : {}),
+    ...(tag ? { tag, renotify: false } : {}),
     vibrate: [120, 60, 120],
     silent: false,
-    data: { url, linkTab: payload.linkTab || '' },
+    data: { url, linkTab: payload.linkTab || data.linkTab || '' },
   };
   event.waitUntil(
     (async () => {
@@ -293,7 +237,7 @@ self.addEventListener('push', (event) => {
           body,
           icon: '/pwa-192x192.png',
           badge: '/pwa-96x96.png',
-          data: { url },
+          ...(tag ? { tag } : {}), data: options.data,
         });
       }
     })()

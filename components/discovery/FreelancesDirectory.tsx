@@ -1,5 +1,7 @@
 "use client";
 
+import { isPublicFreelance } from "@/lib/data/freelanceWorkspace";
+
 import React, { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Search, BadgeCheck, Star, MapPin } from "lucide-react";
@@ -16,7 +18,7 @@ export function FreelancesDirectory() {
   const profiles = useMemo(() => {
     const q = query.trim().toLowerCase();
     return (freelances || []).filter((profile: any) => {
-      if (!profile?.kycVerified && !profile?.canSellServices) return false;
+      if (!profile || !isPublicFreelance(profile)) return false;
       if (!q) return true;
       return `${profile.name || ""} ${profile.title || ""} ${profile.category || ""} ${(profile.skills || []).join(" ")}`.toLowerCase().includes(q);
     });

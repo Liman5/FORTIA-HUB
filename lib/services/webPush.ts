@@ -101,6 +101,7 @@ export async function sendPushToUser(
         await webpush.sendNotification(buildPushSubscription(sub), body, {
           TTL: 60 * 60 * 24, // 24h
           urgency: "high",
+          timeout: 5000,
         });
         sent++;
       } catch (err: any) {
@@ -108,13 +109,13 @@ export async function sendPushToUser(
         // Abonnement obsolète ou révoqué par le navigateur → nettoyage
         // 403 = abonnement créé avec une AUTRE clé VAPID (ex. tentative FCM) :
         // inutilisable pour nous → suppression, le client se réabonne proprement.
-        if (err?.statusCode === 404 || err?.statusCode === 410 || err?.statusCode === 403) {
+        if (err?.statusCode === 404 || err?.statusCode === 410) {
           try {
             await prisma.pushSubscription.delete({ where: { id: sub.id } });
             console.warn(
               "[WEBPUSH] Abonnement inutilisable supprimé (status",
               err?.statusCode + "):",
-              sub.endpoint.slice(0, 60)
+              "abonnement expire"
             );
           } catch (e) {}
         } else {

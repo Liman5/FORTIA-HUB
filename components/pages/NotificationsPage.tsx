@@ -8,12 +8,12 @@ import { NotificationCenter } from "@/components/NotificationCenter";
 import { Lock } from "lucide-react";
 
 export function NotificationsPage() {
-  const { notifications, markNotificationAsRead, markAllNotificationsAsRead, deleteNotification, clearNotifications } = useUi();
+  const { notifications, markNotificationAsRead, markAllNotificationsAsRead, deleteNotification } = useUi();
   const { isUserLoggedIn, myNotifications } = useAuth();
   const router = useRouter();
 
   // Affichage strictement personnel : ses notifications + annonces globales (jamais celles d'un autre)
-  const visibleNotifications = (myNotifications && myNotifications.length > 0 ? myNotifications : notifications) || [];
+  const visibleNotifications = myNotifications ?? notifications ?? [];
 
   const { setActiveTab } = useActiveSection();
 
@@ -47,9 +47,7 @@ export function NotificationsPage() {
       onMarkAsRead={markNotificationAsRead}
       onMarkAllAsRead={markAllNotificationsAsRead}
       onDeleteNotification={deleteNotification}
-      onClearAllNotifications={clearNotifications}
       onNavigateTab={setActiveTab}
-      onClose={() => setActiveTab("landing")}
     />
   );
 }

@@ -13,16 +13,18 @@ export function notifTargetUrl(linkTab?: string): string {
   switch (linkTab) {
     case "academy":
       return "/academy";
-    case "marketplace":
     case "vendor":
+      return "/vendor";
+    case "marketplace":
       return "/marketplace";
     case "services":
       return "/services";
     case "instructor":
       return "/instructor";
     case "member":
-    case "notifications":
       return "/member";
+    case "notifications":
+      return "/notifications";
     default:
       // Lien profond vers une conversation pédagogique : "messages:<id>".
       if (linkTab && linkTab.startsWith("messages:")) {
@@ -43,51 +45,45 @@ export interface NotifyUserData {
  * Crée la notification pour l'utilisateur ET envoie le Web Push.
  * Ne lève jamais : toute erreur est loggée et le flux continue.
  */
+export async function deliverUserPush(userId: string, data: NotifyUserData, tag?: string) {
+  const payload = {
+    title: data.title,
+    // Private conversation text stays in the signed-in notification centre.
+    body: data.linkTab?.startsWith("messages:")
+      ? "Ouvrez Fortia Hub pour lire votre message."
+      : data.message,
+    url: notifTargetUrl(data.linkTab),
+    tag,
+  };
+  const [webpush, fcm] = await Promise.allSettled([
+    sendPushToUser(userId, payload),
+    sendFcmToUser(userId, payload),
+  ]);
+  const counts = (r: typeof webpush) => r.status === "fulfilled" ? r.value : { sent: 0, failed: 1 };
+  return { webpush: counts(webpush), fcm: counts(fcm) };
+}
+
 export async function notifyUser(userId: string, data: NotifyUserData): Promise<string | null> {
   let notifId: string | null = null;
-
-  // 1. Notification en base
   try {
-    const n = await prisma.notification.create({
+    const notification = await prisma.notification.create({
       data: {
         userId,
         title: data.title,
         message: data.message,
-        type: (data.type || "info") as any,
+        type: data.type === "error" ? "warning" : data.type || "info",
         linkTab: data.linkTab || "",
         isGlobal: false,
         isRead: false,
-      } as any,
+      },
+      select: { id: true },
     });
-    notifId = n.id;
-  } catch (e: any) {
-    console.warn("[NOTIFY] Création de la notification en base impossible:", e?.message);
+    notifId = notification.id;
+  } catch (error) {
+    console.warn("[NOTIFY] Notification en base indisponible:", (error as Error)?.message);
   }
 
-  // 2. Web Push vers tous les appareils de l'utilisateur (best-effort)
-  try {
-    await sendPushToUser(userId, {
-      title: data.title,
-      body: data.message,
-      url: notifTargetUrl(data.linkTab),
-      tag: notifId || undefined,
-    });
-  } catch (e: any) {
-    console.warn("[NOTIFY] Envoi Web Push impossible:", e?.message);
-  }
-
-  // 3. Firebase Cloud Messaging (mêmes appareils, canal complémentaire)
-  try {
-    await sendFcmToUser(userId, {
-      title: data.title,
-      body: data.message,
-      url: notifTargetUrl(data.linkTab),
-      tag: notifId || undefined,
-    });
-  } catch (e: any) {
-    console.warn("[NOTIFY] Envoi FCM impossible:", e?.message);
-  }
-
+  await deliverUserPush(userId, data, notifId || crypto.randomUUID());
   return notifId;
 }
 

@@ -10,16 +10,12 @@ import { useActiveSection } from "@/lib/store/useActiveSection";
 import { VendorDashboard } from "@/components/VendorDashboard";
 import { ReviewsManagerPanel } from "@/components/reviews/ReviewsManagerPanel";
 import { fetchUnreadSummary } from "@/lib/services/messagingClient";
+import { storeHref } from "@/lib/data/storeSlug";
 import styles from "@/components/vendor-workspace.module.css";
 
 const subscribeToHydration = () => () => {};
 const getClientSnapshot = () => true;
 const getServerSnapshot = () => false;
-
-function getStoreSlug(store: { slug?: string; name?: string }): string {
-  const base = store.slug && store.slug.trim() ? store.slug : (store.name || "boutique");
-  return base.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "boutique";
-}
 
 function VendorGate({
   title,
@@ -162,7 +158,7 @@ export function VendorPage() {
           onUpdateStore={updateStore}
           onRequestPayout={requestPayout}
           onViewPublicStore={() => {
-            router.push(`/vendorstore/${encodeURIComponent(getStoreSlug(myStore))}`);
+            router.push(storeHref(myStore));
           }}
         />
       ) : (

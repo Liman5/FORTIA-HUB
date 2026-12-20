@@ -1,136 +1,105 @@
-"use client";
+import Link from "next/link";
+import { ArrowLeft, ChevronLeft, ChevronRight, Search, ShieldCheck, ShoppingBag, Store } from "lucide-react";
+import { ContentCard } from "@/components/discovery/ContentCard";
+import { StoreBrand, StoreShare } from "@/components/storefront/StoreIdentity";
+import type { ExplorerItem } from "@/lib/data/explorer";
+import type { MoneyConfig } from "@/lib/data/currency";
+import { storefrontListingHref } from "@/lib/data/storefront";
+import styles from "./VendorStore.module.css";
 
-import React, { useMemo } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
-import { useAppStore } from "@/lib/store/AppStore";
-import { useMarketplace, useAuth, useCommerce } from "@/lib/store/domains/contexts";
-import { VendorStoreView } from "@/components/VendorStoreView";
-import { Store, ArrowLeft } from "lucide-react";
+type Props = {
+  path: string;
+  identity: { name: string; description: string; logo: string; banner: string; isOpen: boolean; isVerified: boolean; categories: string[] };
+  catalogue: { products: ExplorerItem[]; categories: string[]; total: number; resultCount: number; query: string; category: string; page: number; pageCount: number };
+  money: MoneyConfig;
+};
 
-interface VendorStorePageProps {
-  slug: string;
-}
-
-export function VendorStorePage({ slug }: VendorStorePageProps) {
-  const router = useRouter();
-  const searchParams = useSearchParams();
-  const storeIdParam = searchParams?.get("storeId");
-    const { userProfile } = useAuth();
-  const { stores, activeVendorStore, selectedStore, marketplaceProducts } = useMarketplace();
-  const { addToCart } = useCommerce();
-  const { platformLoaded } = useAppStore();
-
-  // Normalisation identique à VendorStoreView/getStoreSlug
-  const normalizeSlug = (value: string): string => {
-    return value.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "boutique";
-  };
-
-  // Trouver la boutique par ID (paramètre URL) puis par slug/nom
-  const store = useMemo(() => {
-    if (!slug) return null;
-    const rawSlug = decodeURIComponent(slug);
-    const normalized = normalizeSlug(rawSlug);
-
-    // 1. Priorité : recherche par ID explicite (le plus fiable)
-    if (storeIdParam) {
-      const byId =
-        stores.find((s) => s.id === storeIdParam || s.id?.toLowerCase() === storeIdParam.toLowerCase()) ||
-        (activeVendorStore?.id === storeIdParam ? activeVendorStore : null) ||
-        (selectedStore?.id === storeIdParam ? selectedStore : null);
-      if (byId) return byId;
-    }
-
-    // 2. Par slug normalisé ou nom
-    const bySlug =
-      stores.find((s) => normalizeSlug(s.slug || "") === normalized) ||
-      stores.find((s) => normalizeSlug(s.name || "") === normalized) ||
-      stores.find((s) => s.id?.toLowerCase() === rawSlug.toLowerCase()) ||
-      (activeVendorStore?.id && normalizeSlug(activeVendorStore.name || "") === normalized ? activeVendorStore : null) ||
-      (activeVendorStore?.id && normalizeSlug(activeVendorStore.slug || "") === normalized ? activeVendorStore : null) ||
-      (selectedStore?.id && normalizeSlug(selectedStore.name || "") === normalized ? selectedStore : null);
-    if (bySlug) return bySlug;
-
-    // 3. Fallback ultime : boutique de l'utilisateur connecté (par email)
-    if (userProfile?.email) {
-      const myStore =
-        stores.find((s) => s.ownerEmail === userProfile.email) ||
-        stores.find((s) => s.ownerEmail?.toLowerCase() === userProfile.email?.toLowerCase()) ||
-        (activeVendorStore?.id && activeVendorStore.ownerEmail?.toLowerCase() === userProfile.email?.toLowerCase() ? activeVendorStore : null);
-      if (myStore) return myStore;
-    }
-
-    return null;
-  }, [stores, slug, storeIdParam, activeVendorStore, selectedStore, userProfile]);
-
-  const products = useMemo(() => {
-    if (!store) return [];
-    return marketplaceProducts.filter(
-      (p) => p.storeId === store.id || p.storeName === store.name
-    );
-  }, [marketplaceProducts, store]);
-
-  const handleInstantBuy = (item: {
-    id: string;
-    type: "course" | "product" | "service";
-    title: string;
-    price: number;
-    image: string;
-    categoryLabel?: string;
-  }) => {
-    // Un seul chemin d'achat : ajout au panier puis étape paiement de la page /cart.
-    addToCart(item);
-    router.push("/cart?payer=1");
-  };
-
-  // Pendant le chargement des données Supabase, on affiche un état de chargement
-  if (!platformLoaded) {
-    return (
-      <div className="min-h-screen bg-[#021231] text-white py-24 px-4 flex items-center justify-center">
-        <div className="text-center space-y-4">
-          <div className="w-14 h-14 mx-auto rounded-2xl bg-[#D69E25]/20 border border-[#D69E25]/40 flex items-center justify-center animate-pulse">
-            <Store className="w-7 h-7 text-[#D69E25] animate-spin" style={{ animationDuration: "2s" }} />
-          </div>
-          <p className="text-xs font-bold text-slate-400">Chargement de la boutique...</p>
-        </div>
-      </div>
-    );
-  }
-
-  // Si la boutique n'existe pas → message élégant
-  if (!store) {
-    return (
-      <div className="min-h-screen bg-[#021231] text-white py-16 px-4">
-        <div className="max-w-md mx-auto text-center space-y-6">
-          <div className="p-8 bg-[#011D46]/90 border-2 border-[#D69E25]/40 rounded-3xl space-y-5 shadow-2xl">
-            <div className="w-16 h-16 rounded-2xl bg-[#D69E25]/20 border border-[#D69E25]/40 text-[#D69E25] flex items-center justify-center mx-auto">
-              <Store className="w-8 h-8" />
-            </div>
-            <div className="space-y-2">
-              <h2 className="text-2xl font-black text-white">Boutique introuvable</h2>
-              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed font-medium max-w-sm mx-auto">
-                La boutique que vous recherchez n'existe pas ou n'est plus disponible sur FORTIA HUB.
-              </p>
-            </div>
-            <button
-              onClick={() => router.push("/marketplace")}
-              className="px-6 py-3 bg-[#D69E25] text-[#021231] font-black rounded-xl text-xs shadow-lg hover:bg-amber-400 transition cursor-pointer inline-flex items-center gap-2"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              Retour à la Marketplace
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
+export function VendorStorePage({ path, identity: shop, catalogue, money }: Props) {
+  const { query, category, page, pageCount, total, resultCount, products, categories } = catalogue;
+  const hasSearch = Boolean(query || category);
+  const productCount = (n: number) => n + (n === 1 ? " produit" : " produits");
+  const pageLink = (target: number) => storefrontListingHref(path, query, category, target) + "#catalogue";
 
   return (
-    <VendorStoreView
-      store={store}
-      products={products}
-      onAddToCart={addToCart}
-      onInstantBuy={handleInstantBuy}
-      onBackToMarketplace={() => router.push("/marketplace")}
-    />
+    <div className={styles.page}>
+      <div className={styles.container}>
+        <nav className={styles.breadcrumb} aria-label="Fil d’Ariane">
+          <Link href="/marketplace"><ArrowLeft size={17} aria-hidden="true" /> Retour à la marketplace</Link>
+          <StoreShare name={shop.name} path={path} className={styles.share} />
+        </nav>
+
+        <section className={styles.hero} aria-labelledby="store-title">
+          <div className={styles.banner}>
+            <StoreBrand src={shop.banner} className={styles.bannerImage} />
+            <div className={styles.bannerTexture} aria-hidden="true" />
+            <span className={styles.bannerLabel}>FORTIA / BOUTIQUES</span>
+          </div>
+          <div className={styles.identity}>
+            <div className={styles.logo} aria-hidden="true">
+              <Store size={32} strokeWidth={1.6} />
+              <StoreBrand src={shop.logo} className={styles.logoImage} />
+            </div>
+            <div className={styles.identityContent}>
+              <p className={styles.eyebrow}>Boutique numérique</p>
+              <h1 id="store-title">{shop.name}</h1>
+              {shop.description.trim() && <p className={styles.description}>{shop.description}</p>}
+              {!!shop.categories.length && <ul className={styles.categories} aria-label="Domaines de la boutique">
+                {Array.from(new Set(shop.categories)).map((label) => <li key={label}>{label}</li>)}
+              </ul>}
+            </div>
+            <div className={styles.badges}>
+              {shop.isVerified && <span className={styles.verified}><ShieldCheck size={15} aria-hidden="true" /> Boutique vérifiée</span>}
+              <span className={shop.isOpen ? styles.open : styles.paused}><i aria-hidden="true" />{shop.isOpen ? "Ouverte" : "Ventes en pause"}</span>
+            </div>
+            {!shop.isOpen && <p className={styles.pauseNote}>Le catalogue reste disponible. Cette boutique ne prend pas de nouvelles commandes pour le moment.</p>}
+          </div>
+        </section>
+
+        <section className={styles.catalogue} id="catalogue" aria-labelledby="catalogue-title">
+          <div className={styles.catalogueHeading}>
+            <div>
+              <p className={styles.eyebrow}>La sélection de la boutique</p>
+              <h2 id="catalogue-title">Catalogue</h2>
+            </div>
+            <span>{hasSearch ? productCount(resultCount) + " sur " + total : productCount(total)}</span>
+          </div>
+          {total > 0 && (
+            <form className={styles.filters} action={path + "#catalogue"} role="search" aria-label="Rechercher dans la boutique">
+              <label className={styles.search}><Search size={18} aria-hidden="true" />
+                <span className={styles.srOnly}>Rechercher dans le catalogue</span>
+                <input type="search" name="q" maxLength={100} defaultValue={query} placeholder="Rechercher un produit" />
+              </label>
+              {!!categories.length && <label className={styles.select}>
+                <span className={styles.srOnly}>Catégorie du produit</span>
+                <select name="categorie" defaultValue={category}>
+                  <option value="">Toutes les catégories</option>
+                  {!!category && !categories.includes(category) && <option value={category}>{category}</option>}
+                  {categories.map((value) => <option value={value} key={value}>{value}</option>)}
+                </select>
+              </label>}
+              <button type="submit">Rechercher</button>
+              {hasSearch && <Link href={path + "#catalogue"}>Réinitialiser</Link>}
+            </form>
+          )}
+          {products.length ? (
+            <div className={styles.grid}>
+              {products.map((item) => <ContentCard key={item.key} item={item} money={money} variant="compact" />)}
+            </div>
+          ) : (
+            <div className={styles.empty}>
+              <ShoppingBag size={25} aria-hidden="true" />
+              <h3>{total === 0 ? "Pas encore de produits" : "Aucun produit ne correspond"}</h3>
+              <p>{total === 0 ? "Les produits publiés par cette boutique apparaîtront ici." : "Essayez une autre recherche ou choisissez une autre catégorie."}</p>
+              <Link href={total === 0 ? "/marketplace" : path + "#catalogue"}>{total === 0 ? "Explorer la marketplace" : "Voir tout le catalogue"}</Link>
+            </div>
+          )}
+          {pageCount > 1 && <nav aria-label="Pages du catalogue" className={styles.pagination}>
+            {page > 1 ? <Link href={pageLink(page - 1)}><ChevronLeft size={18} aria-hidden="true" /> Précédente</Link> : <span />}
+            <span aria-current="page">{page} / {pageCount}</span>
+            {page < pageCount ? <Link href={pageLink(page + 1)}>Suivante <ChevronRight size={18} aria-hidden="true" /></Link> : <span />}
+          </nav>}
+        </section>
+      </div>
+    </div>
   );
 }

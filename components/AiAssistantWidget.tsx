@@ -1,268 +1,116 @@
 "use client";
 
-import React, { useState } from 'react';
-import { Headphones, Send, User, RefreshCw, GraduationCap, ShoppingBag, Briefcase, ShieldCheck, ArrowRight, UserCheck } from 'lucide-react';
+import { useEffect, useRef, useState } from "react";
+import { ArrowUpRight, BookOpen, Briefcase, Copy, GraduationCap, RotateCcw, Send, ShoppingBag, Sparkles } from "lucide-react";
 
-interface ChatMessage {
-  id: string;
-  sender: 'user' | 'assistant';
-  text: string;
-  time: string;
-}
+type Line = { role: "user" | "assistant"; text: string };
+const presets = [
+  { title: "Choisir une formation", prompt: "Quelles formations recommandes-tu pour débuter ?" },
+  { title: "Trouver une ressource", prompt: "Comment trouver un produit numérique dans la boutique ?" },
+  { title: "Demander un devis", prompt: "Comment demander un devis pour une prestation ?" },
+];
+const links = [
+  { label: "Formations", tab: "courses", icon: GraduationCap },
+  { label: "Boutique", tab: "shop", icon: ShoppingBag },
+  { label: "Services", tab: "services", icon: Briefcase },
+  { label: "Certificats", tab: "verifier", icon: BookOpen },
+];
 
-interface AiAssistantWidgetProps {
-  setActiveTab?: (tab: string) => void;
-}
+export function AiAssistantWidget({ setActiveTab }: { setActiveTab?: (tab: string) => void }) {
+  const [lines, setLines] = useState<Line[]>([]);
+  const [draft, setDraft] = useState("");
+  const [error, setError] = useState("");
+  const [copyStatus, setCopyStatus] = useState("");
+  const [pendingPrompt, setPendingPrompt] = useState("");
+  const viewport = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const request = useRef<AbortController | null>(null);
+  const busy = Boolean(pendingPrompt);
 
-export const AiAssistantWidget: React.FC<AiAssistantWidgetProps> = ({ setActiveTab }) => {
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: 'm1',
-      sender: 'assistant',
-      text: `Bonjour et bienvenue sur **FORTIA HUB** ! 🎓
+  useEffect(() => () => { request.current?.abort(); }, []);
+  useEffect(() => {
+    if (viewport.current) viewport.current.scrollTop = viewport.current.scrollHeight;
+  }, [lines, busy, error]);
 
-Je suis votre **Conseiller Académique**.
-
-Je suis à votre disposition pour vous orienter et vous donner toutes les informations sur notre plateforme :
-• 🎓 **Formations Certifiantes** (Cryptomonnaie, IA, Canva Pro, CapCut, Marketing Digital, Entrepreneuriat)
-• 🛍️ **Boutique Numérique** (eBooks PDF, Packs de +1000 Prompts, Templates Canva Pro)
-• 💼 **Prestations de Services Agence** (Logos, Visuels, Montages Vidéo, Rédaction White Paper)
-• 🛡️ **Vérification Officielle de Certificats** avec QR Code
-
-Posez-moi votre question ou cliquez sur un raccourci ci-dessous pour démarrer !`,
-      time: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
-    }
-  ]);
-  const [inputPrompt, setInputPrompt] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
-
-  const promptPresets = [
-    "Qu'est-ce que FORTIA HUB et que propose le site ?",
-    "Quelles sont les formations certifiantes disponibles ?",
-    "Que trouve-t-on dans la Boutique Numérique ?",
-    "Comment demander un devis de prestation agence ?",
-    "Quels sont les moyens de paiement acceptés (Mobile Money, Crypto...) ?"
-  ];
-
-  const handleSendMessage = async (textToSend?: string) => {
-    const prompt = textToSend || inputPrompt;
-    if (!prompt.trim() || isLoading) return;
-
-    const userMsg: ChatMessage = {
-      id: `u-${Date.now()}`,
-      sender: 'user',
-      text: prompt,
-      time: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
-    };
-
-    setMessages(prev => [...prev, userMsg]);
-    setInputPrompt('');
-    setIsLoading(true);
-
+  async function send() {
+    const prompt = draft.trim();
+    if (!prompt || request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setError("");
+    setCopyStatus("");
+    setDraft("");
+    setPendingPrompt(prompt);
     try {
-      const response = await fetch('/api/ai-assistant', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt })
+      const response = await fetch("/api/ai-assistant", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt }),
+        signal: controller.signal,
       });
-
       const data = await response.json();
-
-      const assistantMsg: ChatMessage = {
-        id: `a-${Date.now()}`,
-        sender: 'assistant',
-        text: data.error || data.text || "Désolé, je n'ai pas pu générer de réponse.",
-        time: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
-      };
-
-      setMessages(prev => [...prev, assistantMsg]);
-    } catch (err) {
-      console.error('Erreur assistant IA:', err);
-      const errorMsg: ChatMessage = {
-        id: `e-${Date.now()}`,
-        sender: 'assistant',
-        text: "Désolé, une erreur de communication est survenue. Veuillez vérifier votre connexion ou réessayer.",
-        time: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
-      };
-      setMessages(prev => [...prev, errorMsg]);
+      if (!response.ok || typeof data.text !== "string" || !data.text.trim()) {
+        throw new Error(typeof data.error === "string" ? data.error : "La réponse n’est pas disponible.");
+      }
+      setLines((previous) => [...previous, { role: "user", text: prompt }, { role: "assistant", text: data.text }]);
+    } catch (cause) {
+      if (controller.signal.aborted) return;
+      setError(cause instanceof Error && !(cause instanceof TypeError) && !(cause instanceof SyntaxError) ? cause.message : "Connexion interrompue. Votre question est conservée.");
+      setDraft((current) => current || prompt);
     } finally {
-      setIsLoading(false);
+      if (request.current === controller) {
+        request.current = null;
+        if (!controller.signal.aborted) setPendingPrompt("");
+      }
     }
-  };
+  }
 
   return (
-    <div className="py-8 bg-slate-900 text-white min-h-[650px]">
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
-        
-        {/* Header Banner */}
-        <div className="text-center space-y-2">
-          <div className="inline-flex items-center gap-1.5 bg-[#011D46] border border-[#D69E25]/50 px-3.5 py-1 rounded-full text-xs font-bold text-[#D69E25]">
-            <Headphones className="w-4 h-4 text-[#D69E25]" />
-            <span>Conseiller Académique En Ligne • FORTIA HUB</span>
+    <main className="mx-auto max-w-5xl px-3 py-4 sm:px-6 sm:py-8" aria-labelledby="fortia-ai-title">
+      <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm [--ai-text:#0d2949] dark:border-slate-700 dark:bg-slate-900 dark:[--ai-text:#f0f5ff]">
+        <header className="flex flex-wrap items-center justify-between gap-3 bg-[#0b2443] px-4 py-4 text-white sm:px-6">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-[#ebbf64] text-[#0b2443]"><Sparkles size={21} aria-hidden="true" /></span>
+            <div>
+              <p className="text-xs font-bold uppercase tracking-widest text-[#ebbf64]">Conseiller numérique</p>
+              <h1 id="fortia-ai-title" className="text-xl font-black">Fortia AI</h1>
+            </div>
           </div>
-          <h2 className="text-2xl sm:text-3xl font-black text-white">
-            Conseil, Orientation & Support Académique
-          </h2>
-          <p className="text-xs sm:text-sm text-slate-300 max-w-xl mx-auto">
-            Échangez avec notre équipe de conseillers pour vous guider dans le choix de vos formations, produits digitaux et services agence.
-          </p>
+          {lines.length > 0 && <button type="button" disabled={busy} onClick={() => { setLines([]); setDraft(""); setError(""); setCopyStatus(""); input.current?.focus(); }} className="flex min-h-11 items-center gap-2 rounded-xl border border-white/30 px-3 text-xs font-bold disabled:opacity-50"><RotateCcw size={14} aria-hidden="true" /> Effacer le fil</button>}
+        </header>
+        <div ref={viewport} role="log" aria-label="Réponses de Fortia AI" aria-live="polite" className="min-h-48 max-h-[50dvh] overflow-y-auto bg-slate-50 px-3 py-5 sm:px-6 dark:bg-slate-950">
+          {!lines.length && <div className="mx-auto max-w-xl text-[var(--ai-text)]">
+            <h2 className="text-lg font-extrabold">Comment puis-je vous aider ?</h2>
+            <p className="mt-1 text-sm leading-6">Trouvez une formation, une ressource ou le bon service. Chaque question est traitée indépendamment.</p>
+            <div className="mt-4 grid gap-2 sm:grid-cols-3">
+              {presets.map((item) => <button type="button" key={item.title} disabled={busy} onClick={() => { setDraft(item.prompt); setError(""); input.current?.focus(); }} className="flex min-h-11 items-center justify-between gap-2 rounded-xl border border-slate-300 bg-white px-3 text-left text-xs font-bold dark:border-slate-700 dark:bg-slate-900">{item.title}<ArrowUpRight size={14} aria-hidden="true" /></button>)}
+            </div>
+          </div>}
+          {lines.map((line, i) => <article key={i} className={`mb-3 max-w-[90%] rounded-2xl px-4 py-3 text-sm leading-relaxed sm:max-w-[78%] ${line.role === "user" ? "ml-auto bg-[#0b2443] text-white" : "mr-auto border border-slate-200 bg-white text-[var(--ai-text)] dark:border-slate-700 dark:bg-slate-900"}`}>
+            <p className="mb-1 text-xs font-extrabold">{line.role === "user" ? "Vous" : "Fortia AI"}</p>
+            <p className="whitespace-pre-wrap break-words" style={{ overflowWrap: "anywhere" }}>{line.role === "assistant" ? line.text.split(/(\*\*[^*]+\*\*)/u).map((part, index) => part.startsWith("**") && part.endsWith("**") ? <strong key={index}>{part.slice(2, -2)}</strong> : part) : line.text}</p>
+            {line.role === "assistant" && <button type="button" aria-label="Copier la réponse" onClick={async () => { try { await navigator.clipboard.writeText(line.text); setCopyStatus("Réponse copiée."); } catch { setCopyStatus("Copie indisponible."); } }} className="mt-2 inline-flex min-h-9 items-center gap-2 rounded-lg border border-slate-300 px-2 text-xs font-bold dark:border-slate-700"><Copy size={14} aria-hidden="true" /> Copier</button>}
+          </article>)}
+          {busy && <div className="mb-3 ml-auto max-w-[90%] break-words rounded-2xl bg-[#0b2443] px-4 py-3 text-sm text-white sm:max-w-[78%]">
+            <p className="mb-1 text-xs font-extrabold">Vous</p>
+            <p className="whitespace-pre-wrap" style={{ overflowWrap: "anywhere" }}>{pendingPrompt}</p>
+          </div>}
+          {busy && <p className="py-3 text-sm font-semibold text-[var(--ai-text)]" role="status">Fortia AI prépare la réponse…</p>}
         </div>
-
-        {/* Quick Navigation Shortcut Buttons */}
-        {setActiveTab && (
-          <div className="bg-[#011D46] border border-[#D69E25]/30 rounded-2xl p-3 flex items-center justify-center gap-2 flex-wrap text-xs shadow-lg">
-            <span className="text-slate-400 font-bold text-[11px] uppercase tracking-wider mr-1">Raccourcis du site :</span>
-            <button
-              onClick={() => setActiveTab('courses')}
-              className="px-3 py-1.5 rounded-xl bg-[#021231] hover:bg-[#D69E25] text-slate-200 hover:text-[#021231] font-semibold border border-slate-700 transition flex items-center gap-1.5"
-            >
-              <GraduationCap className="w-3.5 h-3.5 text-[#D69E25]" />
-              <span>Formations</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('shop')}
-              className="px-3 py-1.5 rounded-xl bg-[#021231] hover:bg-[#D69E25] text-slate-200 hover:text-[#021231] font-semibold border border-slate-700 transition flex items-center gap-1.5"
-            >
-              <ShoppingBag className="w-3.5 h-3.5 text-[#D69E25]" />
-              <span>Boutique Numérique</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('services')}
-              className="px-3 py-1.5 rounded-xl bg-[#021231] hover:bg-[#D69E25] text-slate-200 hover:text-[#021231] font-semibold border border-slate-700 transition flex items-center gap-1.5"
-            >
-              <Briefcase className="w-3.5 h-3.5 text-[#D69E25]" />
-              <span>Prestations Agence</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('verifier')}
-              className="px-3 py-1.5 rounded-xl bg-[#021231] hover:bg-[#D69E25] text-slate-200 hover:text-[#021231] font-semibold border border-slate-700 transition flex items-center gap-1.5"
-            >
-              <ShieldCheck className="w-3.5 h-3.5 text-[#D69E25]" />
-              <span>Vérifier Certificat</span>
-            </button>
+        {copyStatus && <p role="status" className="px-4 pt-2 text-xs text-[var(--ai-text)]">{copyStatus}</p>}
+        {error && <p role="alert" className="mx-3 mt-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-900">{error}</p>}
+        <form onSubmit={(event) => { event.preventDefault(); void send(); }} className="border-t border-slate-200 p-3 dark:border-slate-700 sm:p-4">
+          <div className="flex items-end gap-2">
+            <textarea ref={input} rows={2} maxLength={2000} value={draft} onChange={(event) => setDraft(event.target.value)} aria-label="Votre question" placeholder="Posez votre question…" className="min-w-0 flex-1 resize-y rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm text-[var(--ai-text)] dark:border-slate-600" />
+            <button type="submit" aria-label="Envoyer la question" disabled={busy || !draft.trim()} className="grid size-11 shrink-0 place-items-center rounded-xl bg-[#ebbf64] text-[#0b2443] disabled:opacity-50"><Send size={18} aria-hidden="true" /></button>
           </div>
-        )}
-
-        {/* Prompt Presets Chips */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none justify-center flex-wrap">
-          {promptPresets.map((preset, i) => (
-            <button
-              key={i}
-              onClick={() => handleSendMessage(preset)}
-              className="px-3 py-1.5 rounded-full bg-[#011D46] border border-[#D69E25]/30 hover:border-[#D69E25] text-[11px] text-slate-200 hover:text-white transition flex items-center gap-1.5 shadow"
-            >
-              <span>{preset}</span>
-            </button>
-          ))}
-        </div>
-
-        {/* Chat Window Container */}
-        <div className="bg-[#021231] border-2 border-[#D69E25]/40 rounded-2xl shadow-2xl flex flex-col h-[520px] overflow-hidden">
-          
-          {/* Chat Messages Body */}
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
-            {messages.map((msg) => {
-              const isUser = msg.sender === 'user';
-              return (
-                <div
-                  key={msg.id}
-                  className={`flex items-start gap-3 ${isUser ? 'flex-row-reverse' : 'flex-row'}`}
-                >
-                  <div
-                    className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 text-xs font-bold ${
-                      isUser
-                        ? 'bg-[#D69E25] text-[#021231]'
-                        : 'bg-[#011D46] border border-[#D69E25] text-[#D69E25]'
-                    }`}
-                  >
-                    {isUser ? <User className="w-4 h-4" /> : <Headphones className="w-4 h-4" />}
-                  </div>
-
-                  <div
-                    className={`max-w-[88%] sm:max-w-[82%] rounded-2xl p-4 text-xs sm:text-sm leading-relaxed ${
-                      isUser
-                        ? 'bg-[#D69E25] text-[#021231] font-medium rounded-tr-none'
-                        : 'bg-[#011D46] text-slate-100 border border-slate-800 rounded-tl-none space-y-3'
-                    }`}
-                  >
-                    <p className="whitespace-pre-line">{msg.text}</p>
-
-                    {/* Interactive buttons inside assistant messages if user wants navigation */}
-                    {!isUser && setActiveTab && (
-                      <div className="pt-2 border-t border-slate-700/60 flex items-center gap-2 flex-wrap text-[11px]">
-                        <span className="text-slate-400 font-medium">Aller directement à :</span>
-                        <button
-                          onClick={() => setActiveTab('courses')}
-                          className="px-2.5 py-1 rounded-lg bg-[#D69E25]/10 text-[#D69E25] border border-[#D69E25]/40 hover:bg-[#D69E25] hover:text-[#021231] font-bold transition flex items-center gap-1"
-                        >
-                          <span>Formations</span>
-                          <ArrowRight className="w-3 h-3" />
-                        </button>
-                        <button
-                          onClick={() => setActiveTab('shop')}
-                          className="px-2.5 py-1 rounded-lg bg-[#D69E25]/10 text-[#D69E25] border border-[#D69E25]/40 hover:bg-[#D69E25] hover:text-[#021231] font-bold transition flex items-center gap-1"
-                        >
-                          <span>Boutique</span>
-                          <ArrowRight className="w-3 h-3" />
-                        </button>
-                        <button
-                          onClick={() => setActiveTab('services')}
-                          className="px-2.5 py-1 rounded-lg bg-[#D69E25]/10 text-[#D69E25] border border-[#D69E25]/40 hover:bg-[#D69E25] hover:text-[#021231] font-bold transition flex items-center gap-1"
-                        >
-                          <span>Services Agence</span>
-                          <ArrowRight className="w-3 h-3" />
-                        </button>
-                      </div>
-                    )}
-
-                    <span className={`text-[9px] block text-right ${isUser ? 'text-[#021231]/70' : 'text-slate-400'}`}>
-                      {msg.time}
-                    </span>
-                  </div>
-                </div>
-              );
-            })}
-
-            {isLoading && (
-              <div className="flex items-center gap-2 text-xs text-[#D69E25] italic">
-                <RefreshCw className="w-4 h-4 animate-spin" />
-                <span>Votre conseiller prépare votre réponse...</span>
-              </div>
-            )}
-          </div>
-
-          {/* Form Input Bar */}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleSendMessage();
-            }}
-            className="p-3 bg-[#011D46] border-t border-slate-800 flex items-center gap-2"
-          >
-            <input
-              type="text"
-              value={inputPrompt}
-              onChange={(e) => setInputPrompt(e.target.value)}
-              placeholder="Posez votre question à votre conseiller académique..."
-              className="flex-1 bg-[#021231] border border-slate-700 text-white placeholder-slate-400 text-xs sm:text-sm rounded-xl px-4 py-3 focus:outline-none focus:border-[#D69E25]"
-            />
-            <button
-              type="submit"
-              disabled={isLoading || !inputPrompt.trim()}
-              className="p-3 bg-[#D69E25] text-[#021231] font-bold rounded-xl hover:bg-amber-400 disabled:opacity-50 transition flex items-center gap-1 shrink-0"
-            >
-              <Send className="w-4 h-4" />
-              <span className="hidden sm:inline text-xs font-bold">Envoyer</span>
-            </button>
-          </form>
-
-        </div>
-
-      </div>
-    </div>
+          <p className="mt-2 text-xs text-[var(--ai-text)]">Ne partagez pas de mot de passe ni de code de paiement.</p>
+        </form>
+        {setActiveTab && <nav aria-label="Explorer Fortia Hub" className="flex flex-wrap gap-x-4 gap-y-1 border-t border-slate-200 px-4 py-2 dark:border-slate-700">
+          {links.map(({ label, tab, icon: Icon }) => <button key={tab} type="button" onClick={() => setActiveTab(tab)} className="inline-flex min-h-10 items-center gap-1.5 text-xs font-bold text-[var(--ai-text)] hover:underline"><Icon size={14} aria-hidden="true" />{label}</button>)}
+        </nav>}
+      </section>
+    </main>
   );
-};
+}
 

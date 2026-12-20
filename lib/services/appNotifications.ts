@@ -11,6 +11,19 @@
 //   et son ON/OFF (paramètres membre).
 // ============================================================
 
+export async function getReadyPushWorker(): Promise<ServiceWorkerRegistration | null> {
+  if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), 6000); }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 export interface NotifSettings {
   enabled: boolean;
   sound: boolean;
@@ -251,7 +264,8 @@ export async function subscribeToPush(): Promise<boolean> {
     const publicKey = await getVapidPublicKey();
     if (!publicKey) return false;
 
-    const registration = await navigator.serviceWorker.ready;
+    const registration = await getReadyPushWorker();
+    if (!registration) return false;
 
     // Réutilise un abonnement existant SEULEMENT s'il a été créé avec la même
     // clé VAPID que celle du serveur. Sinon les envois sont refusés (403 VAPID
@@ -305,7 +319,8 @@ export async function unsubscribeFromPush(): Promise<boolean> {
   if (typeof window === "undefined" || !("serviceWorker" in navigator)) return false;
 
   try {
-    const registration = await navigator.serviceWorker.ready;
+    const registration = await getReadyPushWorker();
+    if (!registration) return false;
     const subscription = await registration.pushManager.getSubscription();
 
     if (subscription) {

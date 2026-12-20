@@ -1,4 +1,5 @@
 "use client";
+import { getReadyPushWorker } from "./appNotifications";
 
 // ============================================================
 // FORTIA HUB — Firebase Cloud Messaging (client / navigateur)
@@ -138,14 +139,15 @@ export async function registerFcmToken(): Promise<boolean> {
     const messaging = getMessaging(app);
 
     // Le service worker unique de l'application (/sw.js) reçoit les push.
-    const registration = await navigator.serviceWorker.ready;
+    const registration = await getReadyPushWorker();
+    if (!registration) return false;
 
     // ⚠️ On ne touche JAMAIS à l'abonnement Web Push existant : FCM est un
     // canal d'appoint. Si un abonnement VAPID est déjà en place (canal
     // principal, fiable), on ne tente pas FCM pour éviter de le casser.
     try {
       const existing = await registration.pushManager.getSubscription();
-      if (existing) return false;
+      if (existing && !getStoredFcmToken()) return false;
     } catch {
       // ignore
     }

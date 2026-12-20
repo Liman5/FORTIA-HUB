@@ -10,6 +10,7 @@ import {
   ShoppingCart,
   Star,
   Store,
+  ArrowUpRight,
   FileText,
   ShieldCheck,
   Loader2,
@@ -50,6 +51,8 @@ export interface ProductDetailData {
   fileSize: string;
   features: string[];
   storeName: string;
+  storeHref?: string | null;
+  storeAcceptsOrders?: boolean;
   storeLogo: string;
   createdAt: string;
   files: { id: string; fileName: string; fileUrl: string; fileSize: string; mimeType: string }[];
@@ -306,12 +309,17 @@ export function ProductDetail({
           <div className="space-y-5">
             <div className="space-y-2">
               <h1 className="ibx-h1">{product.title}</h1>
-              {product.storeName && (
+              {product.storeHref ? (
+                <Link href={product.storeHref} prefetch={false} className="ibx-small inline-flex w-fit items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-semibold hover:underline" style={{ borderColor: "var(--ibx-border)" }}>
+                  <Store className="h-3.5 w-3.5" aria-hidden="true" /> {product.storeName}
+                  <span className="sr-only"> · Voir la boutique</span>
+                  <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </Link>
+              ) : product.storeName ? (
                 <p className="ibx-small inline-flex items-center gap-1.5">
-                  <Store className="h-3.5 w-3.5" aria-hidden="true" />
-                  {product.storeName}
+                  <Store className="h-3.5 w-3.5" aria-hidden="true" /> {product.storeName}
                 </p>
-              )}
+              ) : null}
             </div>
 
             {/* Notation réelle : moyenne affichée seulement si des avis existent */}
@@ -420,6 +428,13 @@ export function ProductDetail({
                       Produit gratuit — accès immédiat
                     </span>
                   )}
+                  <FavoriteButton resourceType="product" resourceId={product.id} variant="inline" />
+                </>
+              ) : product.storeAcceptsOrders === false ? (
+                <>
+                  <span className="ibx-small inline-flex items-center gap-1.5">
+                    <AlertCircle className="h-4 w-4" aria-hidden="true" /> Cette boutique ne prend pas de nouvelles commandes.
+                  </span>
                   <FavoriteButton resourceType="product" resourceId={product.id} variant="inline" />
                 </>
               ) : (

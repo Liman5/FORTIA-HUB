@@ -1,33 +1,27 @@
 import Link from "next/link";
-import { XCircle } from "lucide-react";
+import { ArrowLeft, CirclePause, ReceiptText } from "lucide-react";
 
-export const metadata = { title: "Paiement annulé — FORTIA HUB" };
+export const metadata = { title: "Paiement interrompu | Fortia Hub" };
 
-/** Page de retour « annulation » : aucun accès n'est accordé ici. */
 export default function PaymentCancelPage() {
   return (
-    <main className="min-h-screen bg-[#021231] text-white flex items-center justify-center px-4 py-10">
-      <section className="w-full max-w-md rounded-3xl bg-[#011D46] border border-slate-700/60 p-6 sm:p-8 text-center space-y-4">
-        <span className="w-16 h-16 mx-auto rounded-2xl bg-red-500/15 border border-red-500/40 flex items-center justify-center">
-          <XCircle className="w-8 h-8 text-red-400" />
+    <main className="mx-auto flex min-h-[60vh] max-w-xl items-center px-4 py-10 sm:px-6 sm:py-16">
+      <section aria-labelledby="payment-cancel-title" className="w-full rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-9">
+        <span className="mb-5 inline-flex size-12 items-center justify-center rounded-2xl bg-amber-100 text-amber-900">
+          <CirclePause aria-hidden="true" className="size-6" />
         </span>
-        <h1 className="text-xl font-black">Paiement annulé</h1>
-        <p className="text-xs text-slate-300 leading-relaxed">
-          Vous avez quitté le paiement avant sa confirmation. Aucun montant n'a été débité et aucun accès
-          n'a été accordé. Votre panier est conservé.
+        <p className="mb-2 text-xs font-extrabold uppercase tracking-widest text-amber-800">Paiement Fortia Hub</p>
+        <h1 id="payment-cancel-title" className="text-2xl font-black tracking-tight text-slate-950 sm:text-3xl">Paiement interrompu</h1>
+        <p className="mb-6 mt-3 text-sm leading-6 text-slate-700">
+          Ce retour ne confirme pas le statut du paiement. Si votre op&eacute;rateur indique un d&eacute;bit,
+          v&eacute;rifiez vos commandes avant de r&eacute;essayer.
         </p>
-        <div className="flex flex-col sm:flex-row gap-2 justify-center">
-          <Link
-            href="/cart"
-            className="px-4 py-3 rounded-xl bg-[#D69E25] text-[#021231] font-black text-xs hover:bg-amber-400 transition"
-          >
-            Retour au panier
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+          <Link href="/cart" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#e7bb63] px-4 py-2.5 text-sm font-extrabold text-slate-950 hover:bg-amber-300">
+            <ArrowLeft aria-hidden="true" className="size-4" /> Retour au panier
           </Link>
-          <Link
-            href="/"
-            className="px-4 py-3 rounded-xl border border-slate-700 text-slate-300 font-bold text-xs hover:border-slate-500 transition"
-          >
-            Accueil
+          <Link href="/library" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-bold text-slate-800 hover:bg-slate-50">
+            <ReceiptText aria-hidden="true" className="size-4" /> Ouvrir ma biblioth&egrave;que
           </Link>
         </div>
       </section>

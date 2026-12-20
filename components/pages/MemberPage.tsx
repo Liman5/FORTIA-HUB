@@ -10,6 +10,7 @@ import { MemberOverview } from "@/components/member/MemberOverview";
 import { ProviderProfileManager } from "@/components/ProviderProfileManager";
 import { MemberArt } from "@/components/member/MemberArt";
 import styles from "@/components/member/MemberExperience.module.css";
+import { canManageFreelance } from "@/lib/data/freelanceWorkspace";
 import type { UserProfile } from "@/lib/types";
 
 const normalized = (value?: string) => (value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -70,8 +71,10 @@ export function MemberPage({ view = "overview", editProfile = false }: { view?: 
     user={userProfile} kycStatus={status} badgeType={freelance?.badge || (enterprise ? "gold" : userProfile.badge)}
     orders={myOrders} products={marketplaceProducts ?? []} stores={stores ?? []} ownedStore={memberStore}
     instructorStatus={center?.status} providerEligible={approved} isAdmin={isAdmin}
-    providerTypeLabel={freelance ? "freelance" : enterprise ? "entreprise" : undefined}
-    providerProfileManager={approved ? <ProviderProfileManager user={userProfile} freelance={freelance} enterprise={enterprise} onSaved={refreshPlatformData} /> : null}
+    providerHasProfile={!!freelance || !!enterprise}
+    freelanceEligible={canManageFreelance({ ...userProfile, isActive: true, badge: userProfile.badge ?? "", kycStatus: userProfile.kycStatus ?? "" }, !!freelance)}
+    providerTypeLabel={freelance || userProfile.accountType === "freelance" ? "freelance" : enterprise ? "entreprise" : undefined}
+    providerProfileManager={approved && !freelance && enterprise && userProfile.accountType !== "freelance" ? <ProviderProfileManager user={userProfile} enterprise={enterprise} onSaved={refreshPlatformData} /> : null}
     openKyc={openKyc} openVendor={() => setActiveTab("vendor")} openInstructor={() => setActiveTab("instructor")}
   />;
 }

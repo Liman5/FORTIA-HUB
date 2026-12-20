@@ -1,10 +1,12 @@
 import { NextRequest } from "next/server";
 import { jsonSafe } from "@/lib/server/json";
 import { prisma } from "@/lib/prisma";
+import { publicFreelanceScope } from "@/lib/data/freelanceWorkspace";
 import { getCurrentUser } from "@/lib/services/authSession";
 import { requireAdmin } from "@/lib/server/requireAdmin";
 import { readResponseCache, writeResponseCache } from "@/lib/server/responseCache";
 import { toPublicProducts } from "@/lib/modules/marketplace/publicView";
+import { projectMarketplaceStores } from "@/lib/modules/marketplace/storePublicPolicy";
 
 export const dynamic = "force-dynamic";
 
@@ -74,7 +76,7 @@ export async function GET(req: NextRequest) {
       prisma.courseCategory.findMany().catch(() => [] as never[]),
       prisma.trainingCenter.findMany().catch(() => [] as never[]),
       prisma.course.count(isAnonymous ? ({ where: { isPublished: true } as any } as any) : undefined).catch(() => 0),
-      prisma.store.findMany({ orderBy: { createdAt: "desc" } as any }).catch(() => [] as never[]),
+      prisma.store.findMany({ orderBy: { createdAt: "desc" }, include: { vendor: { select: { isActive: true, accountStatus: true } } } }).catch(() => [] as never[]),
       prisma.product.findMany({
         where: isAnonymous ? ({ isPublished: true } as any) : undefined,
         orderBy: { createdAt: "desc" } as any,
@@ -82,7 +84,7 @@ export async function GET(req: NextRequest) {
       }).catch(() => [] as never[]),
       prisma.product.count(isAnonymous ? ({ where: { isPublished: true } as any } as any) : undefined).catch(() => 0),
       prisma.servicePackage.findMany({ include: { options: true } as any }).catch(() => [] as never[]),
-      prisma.freelanceProfile.findMany({ include: { services: true, portfolio: true } as any }).catch(() => [] as never[]),
+      prisma.freelanceProfile.findMany({ where: publicFreelanceScope, include: { services: { where: { isActive: true } }, portfolio: true } }).catch(() => [] as never[]),
       prisma.enterpriseProfile.findMany({ include: { team: true, portfolio: true, services: true } as any }).catch(() => [] as never[]),
       prisma.blogPost.findMany({
         include: { blogCategory: true } as any,
@@ -102,9 +104,8 @@ export async function GET(req: NextRequest) {
     ]);
 
     // Les coordonnées de retrait ne sortent JAMAIS de l'API publique.
-    const publicStores = (stores as any[]).map((store) => {
-      const { payoutInfo, ...rest } = store || {};
-      return { ...rest, payoutMethod: payoutInfo?.method || "" };
+    const publicStores = projectMarketplaceStores(stores, {
+      id: viewer?.id, email: viewer?.email, isAdmin: !!admin,
     });
     const safeProducts = toPublicProducts(products as Record<string, any>[], {
       viewerId: viewer?.id,

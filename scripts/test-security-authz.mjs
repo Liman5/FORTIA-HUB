@@ -365,14 +365,12 @@ try {
   console.log("\n=== 3. KYC et flags de vérification ===");
   const freelance = await api(
     "update-freelance-profile",
-    { name: "Freelance Test" },
+    { title: "Freelance Test", bio: "Présentation fictive" },
     { cookie: owner.token }
   );
-  check(freelance.status === 200, "membre crée son profil freelance", freelance.text);
+  check(freelance.status === 403, "un membre non vérifié ne peut pas publier une fiche freelance", freelance.text);
   const profile = await prisma.freelanceProfile.findFirst({ where: { userId: owner.id } });
-  state.profiles.push(profile);
-  check(profile?.kycVerified === false, "KYC non auto-attribué (freelance)");
-  check(profile?.canSellServices === false, "vente non auto-activée (freelance)");
+  check(!profile, "aucune fiche freelance créée sans vérification");
 
   const kycByFinance = await api(
     "approve-kyc",
@@ -587,9 +585,3 @@ try {
 
 console.log(`\n=== RÉSULTAT : ${passed} réussis / ${failed} échoués ===`);
 process.exit(failed === 0 ? 0 : 1);
-
-
-
-
-
-

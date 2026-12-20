@@ -115,12 +115,10 @@ export function MemberSettings({ user, onLogout, editProfile = false, orders = [
       if (!res.ok || !json?.success) {
         setPushTestMsg(json?.error || 'Test impossible.');
       } else {
-        const total = Number(json.devices?.total || 0);
-        setPushTestMsg(
-          total > 0
-            ? `Notification envoyée sur ${total} appareil(s) — FCM : ${json.devices.fcm}, Web Push : ${json.devices.webpush}.`
-            : "Aucun appareil abonné : appuyez d'abord sur « Autoriser » sur cet appareil."
-        );
+        const accepted = Number(json.accepted || 0);
+        setPushTestMsg(accepted > 0
+          ? "Test transmis. La réception se vérifie dans les notifications du système."
+          : "Aucun envoi accepté. Vérifiez l’autorisation et reconnectez cet appareil.");
       }
       refreshPushStatus();
     } catch {

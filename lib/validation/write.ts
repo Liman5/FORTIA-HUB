@@ -38,6 +38,24 @@ export const writeActionSchemas: Record<string, z.ZodTypeAny> = {
     })
     .passthrough(),
 
+  "update-freelance-profile": z.object({
+    userId: uuidSchema.optional(),
+    title: shortText(1, 160).optional(),
+    bio: z.string().trim().max(3000).optional(),
+    category: z.string().trim().max(120).optional(),
+    location: z.string().trim().max(120).optional(),
+    hourlyRate: z.number().finite().min(0).max(99_999_999.99).optional(),
+    skills: z.array(shortText(1, 60)).max(30).optional(),
+    services: z.array(z.object({
+      id: uuidSchema.optional(),
+      title: shortText(1, 160),
+      category: z.string().trim().max(120).optional(),
+      description: z.string().trim().max(2000).optional(),
+      startingPrice: z.number().finite().min(0).max(99_999_999.99).optional(),
+      deliveryDays: z.number().int().min(1).max(3650).optional(),
+    })).max(50).optional(),
+  }),
+
   "submit-quote": z
     .object({
       clientName: shortText(2, 120),

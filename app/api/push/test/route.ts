@@ -1,38 +1,32 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getCurrentUser } from "@/lib/services/authSession";
 import { prisma } from "@/lib/prisma";
-import { notifyUser } from "@/lib/services/notifyUser";
+import { rateLimitPersistent } from "@/lib/server/rateLimit";
+import { getCurrentUser } from "@/lib/services/authSession";
+import { deliverUserPush } from "@/lib/services/notifyUser";
 
 export const dynamic = "force-dynamic";
 
-/**
- * POST /api/push/test
- * Envoie une notification de test à l'utilisateur connecté (base + Web Push +
- * FCM) sur ses propres appareils, et retourne le nombre d'appareils abonnés.
- */
 export async function POST(request: NextRequest) {
   const user = await getCurrentUser(request).catch(() => null);
-  if (!user) {
-    return NextResponse.json({ error: "Non authentifié." }, { status: 401 });
-  }
+  if (!user) return NextResponse.json({ error: "Connexion requise." }, { status: 401 });
+  const retry = await rateLimitPersistent("push-test:" + user.id, 3, 60_000);
+  if (retry) return NextResponse.json({ error: "Attendez un instant avant un nouveau test." }, {
+    status: 429, headers: { "Retry-After": String(retry) },
+  });
 
   const [fcm, webpush] = await Promise.all([
     prisma.fcmToken.count({ where: { userId: user.id } }),
     prisma.pushSubscription.count({ where: { userId: user.id } }),
   ]);
-
-  const notificationId = await notifyUser(user.id, {
-    title: "Test de notification FORTIA HUB",
-    message: "Si vous voyez ce message, les notifications fonctionnent 🎉",
-    type: "info",
-    linkTab: "member",
-  });
-
+  const delivery = await deliverUserPush(user.id, {
+    title: "Test de notification Fortia Hub",
+    message: "Cet appareil vient de recevoir une notification de test.",
+    linkTab: "notifications",
+  }, crypto.randomUUID());
   return NextResponse.json({
     success: true,
-    notificationId,
     devices: { fcm, webpush, total: fcm + webpush },
-    fcmConfigured: !!process.env.FIREBASE_CLIENT_EMAIL && !!process.env.FIREBASE_PRIVATE_KEY,
-    vapidConfigured: !!process.env.VAPID_PUBLIC_KEY,
+    delivery,
+    accepted: delivery.webpush.sent + delivery.fcm.sent,
   });
 }

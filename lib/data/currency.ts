@@ -65,3 +65,14 @@ export function formatPricePair(
   })} USD`;
   return { primary, secondary };
 }
+
+/** Presentation of the actual gateway amount; no estimate or currency conversion. */
+export function formatGatewayAmount(minor: number, currency?: string): string {
+  const normalized = String(currency || "").trim().toUpperCase();
+  const value = Number(minor);
+  if (!Number.isFinite(value)) return "—";
+  if (normalized === "XOF") return value.toLocaleString("fr-FR") + " FCFA";
+  if (!/^[A-Z]{3}$/.test(normalized)) return "—";
+  const formatter = new Intl.NumberFormat("fr-FR", { style: "currency", currency: normalized });
+  return formatter.format(value / (10 ** (formatter.resolvedOptions().maximumFractionDigits ?? 2)));
+}

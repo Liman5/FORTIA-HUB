@@ -63,6 +63,7 @@ async function getAccessToken(sa: ServiceAccount): Promise<string | null> {
 
     const response = await fetch("https://oauth2.googleapis.com/token", {
       method: "POST",
+            signal: AbortSignal.timeout(5000),
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
         grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
@@ -140,6 +141,7 @@ export async function sendFcmToUser(
           `https://fcm.googleapis.com/v1/projects/${sa.projectId}/messages:send`,
           {
             method: "POST",
+            signal: AbortSignal.timeout(5000),
             headers: {
               Authorization: `Bearer ${accessToken}`,
               "Content-Type": "application/json",
@@ -181,9 +183,9 @@ export async function sendFcmToUser(
         failed++;
         const detail = await response.text().catch(() => "");
         // Jeton obsolète / désinstallé → suppression (comme le Web Push).
-        if (response.status === 404 || /UNREGISTERED|NOT_FOUND|INVALID_ARGUMENT/i.test(detail)) {
+        if (response.status === 404 || /UNREGISTERED/i.test(detail)) {
           await prisma.fcmToken.delete({ where: { id: row.id } }).catch(() => null);
-          console.warn("[FCM] Jeton invalide supprimé:", row.token.slice(0, 24));
+          console.warn("[FCM] Jeton invalide supprimé:", "enregistrement expire");
         }
       } catch (error) {
         failed++;

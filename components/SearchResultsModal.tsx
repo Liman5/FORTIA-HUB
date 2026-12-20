@@ -29,19 +29,8 @@ import {
   CornerDownLeft,
 } from "lucide-react";
 import { courseDetailHref } from "@/lib/data/courseLearnLink";
+import { storeHref } from "@/lib/data/storeSlug";
 import { useUi, useAuth, useCatalog, useMarketplace } from "@/lib/store/domains/contexts";
-
-/** Slug d'une boutique (même règle que la marketplace). */
-function getStoreSlug(store: { slug?: string; name?: string }): string {
-  const base = store.slug && store.slug.trim() ? store.slug : store.name || "boutique";
-  return (
-    base
-      .toLowerCase()
-      .trim()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "") || "boutique"
-  );
-}
 
 /** Une entrée affichable dans la palette. */
 interface PaletteEntry {
@@ -274,7 +263,7 @@ export function SearchResultsModal({ onClose, onNavigate }: SearchResultsModalPr
         title: store.name,
         subtitle: `${store.ownerName || "Vendeur"} · ${store.salesCount || 0} ventes`,
         image: store.logo,
-        run: () => go(`/vendorstore/${encodeURIComponent(getStoreSlug(store))}`),
+        run: () => go(storeHref(store)),
       })),
     });
   }

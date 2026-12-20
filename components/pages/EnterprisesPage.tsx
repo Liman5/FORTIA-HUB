@@ -1,37 +1,29 @@
 "use client";
 
-import React from "react";
 import { useRouter } from "next/navigation";
+import { useAppStore } from "@/lib/store/AppStore";
 import { useMarketplace, useAuth, useUi } from "@/lib/store/domains/contexts";
 import { EnterpriseDirectory } from "@/components/EnterpriseDirectory";
 
 export function EnterprisesPage() {
   const router = useRouter();
-    const { setKycModalOpen } = useUi();
+  const { setKycModalOpen } = useUi();
   const { feeConfig, isUserLoggedIn, userProfile } = useAuth();
   const { enterprises } = useMarketplace();
-
-  // Compte déjà vérifié (badge / KYC validé) : plus d'appel à soumettre un KYC.
-  const kycVerified =
-    userProfile?.kycStatus === "approuve" ||
-    userProfile?.badge === "green" ||
-    userProfile?.badge === "gold";
-
-  const handleOpenKyc = () => {
-    if (!isUserLoggedIn) {
-      // La connexion est une PAGE dédiée : on y navigue, plus de pop-up.
-      router.push("/login");
-    } else {
-      setKycModalOpen(true);
-    }
-  };
+  const { platformLoaded } = useAppStore();
+  const hasVerifiedEnterprise = userProfile?.badge === "gold" ||
+    (userProfile?.accountType === "enterprise" && userProfile.kycStatus === "approuve");
 
   return (
     <EnterpriseDirectory
       enterprises={enterprises}
       feeConfig={feeConfig}
-      onOpenKycModal={handleOpenKyc}
-      hideKycCta={kycVerified}
+      onOpenKycModal={() => {
+        if (isUserLoggedIn) setKycModalOpen(true);
+        else router.push("/login?next=%2Fenterprises");
+      }}
+      hideKycCta={hasVerifiedEnterprise}
+      loading={!platformLoaded}
     />
   );
 }

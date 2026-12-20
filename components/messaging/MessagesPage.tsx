@@ -99,7 +99,9 @@ export function MessagesPage() {
   const [messages, setMessages] = useState<LocalMessage[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
-  const [draft, setDraft] = useState("");
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const draft = drafts[activeId] || "";
+  const setDraft = (value: string) => setDrafts((current) => ({ ...current, [activeId]: value }));
   const [sending, setSending] = useState(false);
   const [threadError, setThreadError] = useState("");
   const [threadLoading, setThreadLoading] = useState(false);
@@ -107,7 +109,12 @@ export function MessagesPage() {
   const [menuOpen, setMenuOpen] = useState(false);
 
   // ---- Pièces jointes (images / PDF) ----
-  const [pendingFile, setPendingFile] = useState<ChatAttachmentItem | null>(null);
+  const [pendingAttachment, setPendingAttachment] = useState<{ thread: string; file: ChatAttachmentItem } | null>(null);
+  const pendingFile = pendingAttachment?.thread === activeId ? pendingAttachment.file : null;
+  const setPendingFile = (file: ChatAttachmentItem | null) =>
+    setPendingAttachment((current) => file ? { thread: activeId, file } : current?.thread === activeId ? null : current);
+  const activeThread = useRef(activeId);
+  useEffect(() => { activeThread.current = activeId; }, [activeId]);
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -142,7 +149,16 @@ export function MessagesPage() {
   const [quoteStep, setQuoteStep] = useState<"select" | "review">("select");
   const [quoteSearch, setQuoteSearch] = useState("");
 
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const followLatest = useRef(true);
+  const olderRequested = useRef(false);
+  const [awayFromLatest, setAwayFromLatest] = useState(false);
+  const jumpToLatest = () => {
+    const element = scrollRef.current;
+    if (element) element.scrollTop = element.scrollHeight;
+    followLatest.current = true;
+    setAwayFromLatest(false);
+  };
   const menuRef = useRef<HTMLDivElement>(null);
   const lastIncomingIdRef = useRef<string>("");
 
@@ -216,6 +232,7 @@ export function MessagesPage() {
       setNotice(result.error || "Pièce jointe non envoyée.");
       return;
     }
+    if (activeThread.current !== activeId) return;
     setPendingFile({
       url: result.url,
       name: result.fileName || file.name,
@@ -410,41 +427,59 @@ export function MessagesPage() {
     setDetail(null);
     setPurchases([]);
     setThreadLoading(true);
+    followLatest.current = true;
+    olderRequested.current = false;
+    lastIncomingIdRef.current = "";
+    setAwayFromLatest(false);
+    setLoadingOlder(false);
+    let loading = false;
+    let initial = true;
     const loadThread = async () => {
-      const [detailRes, messagesRes] = await Promise.all([
-        fetchConversationDetail(activeId),
-        fetchMessages(activeId, { limit: 30 }),
-      ]);
-      if (cancelled) return;
-      setThreadLoading(false);
-      if (!detailRes.success || !messagesRes.success) {
-        setThreadError(detailRes.error || messagesRes.error || "Conversation indisponible.");
-        return;
-      }
-      setThreadError("");
-      setDetail(detailRes.conversation || null);
-      setPurchases(detailRes.purchases || (detailRes.purchase ? [detailRes.purchase] : []));
-      setMessages((current) => {
-        const pending = current.filter((m) => m.pending || m.failed);
-        const server = messagesRes.messages;
-        const seen = new Set(server.map((m) => m.id));
-        return [...server, ...pending.filter((m) => !seen.has(m.id))];
-      });
-
-      // Petit son à la réception d'un nouveau message de l'autre participant.
-      const lastIncoming = [...messagesRes.messages].reverse().find((m) => !m.mine);
-      if (lastIncoming) {
-        if (lastIncomingIdRef.current && lastIncomingIdRef.current !== lastIncoming.id) {
-          playChatPopSound();
+      if (loading || document.visibilityState !== "visible") return;
+      loading = true;
+      try {
+        const [detailRes, messagesRes] = await Promise.all([
+          fetchConversationDetail(activeId),
+          fetchMessages(activeId, { limit: 30 }),
+        ]);
+        if (cancelled) return;
+        setThreadLoading(false);
+        if (!detailRes.success || !messagesRes.success) {
+          setThreadError(detailRes.error || messagesRes.error || "Conversation indisponible.");
+          return;
         }
-        lastIncomingIdRef.current = lastIncoming.id;
-      }
+        setThreadError("");
+        setDetail(detailRes.conversation || null);
+        setPurchases(detailRes.purchases || (detailRes.purchase ? [detailRes.purchase] : []));
+        setMessages((current) => {
+          const pending = current.filter((m) => m.pending || m.failed);
+          const server = messagesRes.messages;
+          const seen = new Set(server.map((m) => m.id));
+          const oldest = server[0]?.createdAt;
+          const older = olderRequested.current && oldest
+            ? current.filter((m) => !m.pending && !m.failed && m.createdAt < oldest && !seen.has(m.id))
+            : [];
+          return [...older, ...server, ...pending.filter((m) => !seen.has(m.id))];
+        });
 
-      setHasMore(messagesRes.hasMore);
-      // Accusé de lecture : uniquement s'il reste des messages reçus non lus
-      // (évite un POST toutes les 6 s sans nécessité).
-      if (messagesRes.messages.some((m) => !m.mine && !m.readAt)) {
-        await markConversationReadApi(activeId);
+        // Petit son à la réception d'un nouveau message de l'autre participant.
+        const lastIncoming = [...messagesRes.messages].reverse().find((m) => !m.mine);
+        if (lastIncoming) {
+          if (lastIncomingIdRef.current && lastIncomingIdRef.current !== lastIncoming.id) {
+            playChatPopSound();
+          }
+          lastIncomingIdRef.current = lastIncoming.id;
+        }
+
+        if (initial || !olderRequested.current) setHasMore(messagesRes.hasMore);
+        initial = false;
+        // Accusé de lecture : uniquement s'il reste des messages reçus non lus
+        // (évite un POST toutes les 6 s sans nécessité).
+        if (messagesRes.messages.some((m) => !m.mine && !m.readAt)) {
+          if (document.visibilityState === "visible" && followLatest.current) await markConversationReadApi(activeId);
+        }
+      } finally {
+        loading = false;
       }
     };
     loadThread();
@@ -461,7 +496,7 @@ export function MessagesPage() {
   }, [activeId]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ block: "end" });
+    if (followLatest.current) jumpToLatest();
   }, [messages.length, activeId]);
 
   // ---- Navigation --------------------------------------------------------
@@ -503,13 +538,20 @@ export function MessagesPage() {
 
   const loadOlder = async () => {
     if (!activeId || loadingOlder || messages.length === 0) return;
+    followLatest.current = false;
+    olderRequested.current = true;
     setLoadingOlder(true);
     const oldest = messages.find((m) => !m.pending && !m.failed)?.createdAt;
     const result = await fetchMessages(activeId, { before: oldest, limit: 30 });
+    if (activeThread.current !== activeId) return;
     setLoadingOlder(false);
     if (!result.success) return;
     setHasMore(result.hasMore);
-    setMessages((current) => [...result.messages, ...current]);
+    setMessages((current) => {
+      if (current.some((item) => item.conversationId !== activeId)) return current;
+      const seen = new Set(current.map((item) => item.id));
+      return [...result.messages.filter((item) => !seen.has(item.id)), ...current];
+    });
   };
 
   // ---- Envoi (optimiste + reprise, persistance serveur) ------------------
@@ -520,15 +562,16 @@ export function MessagesPage() {
   ) => {
     if (!activeId) return;
     const result = await sendChatMessage(activeId, text, attachment);
-    setMessages((current) =>
-      current.map((message) =>
-        message.id !== tempId
-          ? message
-          : result.success && result.message
-            ? { ...result.message }
-            : { ...message, pending: false, failed: true }
-      )
-    );
+    if (activeThread.current !== activeId) return;
+    setMessages((current) => {
+      const confirmed = result.success ? result.message : null;
+      if (confirmed && current.some((message) => message.id === confirmed.id)) {
+        return current.filter((message) => message.id !== tempId);
+      }
+      return current.map((message) => message.id !== tempId
+        ? message
+        : confirmed ? { ...confirmed } : { ...message, pending: false, failed: true });
+    });
     if (result.success) {
       playChatPopSound(); // petit « pop » discret d'envoi
       loadConversations();
@@ -539,6 +582,7 @@ export function MessagesPage() {
     event?.preventDefault();
     const text = draft.trim();
     if ((!text && !pendingFile) || !activeId || sending) return;
+    followLatest.current = true;
     setSending(true);
     const tempId = `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const attachment = pendingFile;
@@ -966,7 +1010,12 @@ export function MessagesPage() {
 
             {/* Zone des messages : SEULE partie qui défile (barre de défilement masquée) */}
             <div className={styles.threadStage}>
-            <div className={styles.messageScroll} role="log" aria-label="Messages de la conversation" aria-live="polite" aria-busy={threadLoading}>
+            <div ref={scrollRef} onScroll={(event) => {
+              const element = event.currentTarget;
+              const nearBottom = element.scrollHeight - element.scrollTop - element.clientHeight < 72;
+              followLatest.current = nearBottom;
+              setAwayFromLatest(!nearBottom);
+            }} className={styles.messageScroll} role="log" aria-label="Messages de la conversation" aria-live="polite" aria-busy={threadLoading}>
               {hasMore && (
                 <div className="text-center pb-2">
                   <button
@@ -1143,9 +1192,15 @@ export function MessagesPage() {
                   </React.Fragment>
                 );
               })}
-              <div ref={bottomRef} />
+
             </div>
             </div>
+
+            {awayFromLatest && (
+              <button type="button" className={styles.textButton} onClick={jumpToLatest}>
+                Aller aux derniers messages
+              </button>
+            )}
 
             {notice && (
               <p className={styles.notice} role="status">

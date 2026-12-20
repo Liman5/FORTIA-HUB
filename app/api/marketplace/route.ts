@@ -5,6 +5,7 @@ import { getCurrentUser } from "@/lib/services/authSession";
 import { requireAdmin } from "@/lib/server/requireAdmin";
 import { readResponseCache, writeResponseCache } from "@/lib/server/responseCache";
 import { toPublicProducts } from "@/lib/modules/marketplace/publicView";
+import { projectMarketplaceStores } from "@/lib/modules/marketplace/storePublicPolicy";
 
 
 export const dynamic = "force-dynamic";
@@ -77,14 +78,12 @@ export async function GET(req: NextRequest) {
           take: limit,
         })
         .catch(() => [] as never[]),
-      prisma.store.findMany({ orderBy: { createdAt: "desc" } }).catch(() => [] as never[]),
+      prisma.store.findMany({ orderBy: { createdAt: "desc" }, include: { vendor: { select: { isActive: true, accountStatus: true } } } }).catch(() => [] as never[]),
     ]);
 
     // Les coordonnées de retrait (Wave / OM / IBAN / USDT) ne sortent JAMAIS ici
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const publicStores = (stores as any[]).map((store) => {
-      const { payoutInfo, ...rest } = store || {};
-      return { ...rest, payoutMethod: payoutInfo?.method || "" };
+    const publicStores = projectMarketplaceStores(stores, {
+      id: viewer?.id, email: viewer?.email, isAdmin: !!admin,
     });
 
     const safeProducts = toPublicProducts(products as Record<string, any>[], {
