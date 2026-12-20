@@ -72,7 +72,6 @@ export function CategoryHub({ kind }: { kind: Kind }) {
             <p>{heading.description}</p>
           </div>
           {kind === "product" ? (
-            // eslint-disable-next-line @next/next/no-img-element
             <img className={styles.productPhoto} src="/fortia-banners/fortia-boutique-creatrice.webp" alt=""
               width={660} height={430} fetchPriority="high" decoding="async" />
           ) : <FortiaArtwork label={heading.overline} kind={kind === "course" ? "course" : "product"} className={styles.heroArt} />}

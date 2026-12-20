@@ -1,0 +1,375 @@
+"use client";
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { usePathname } from "next/navigation";
+import { useAppStore } from "@/lib/store/AppStore";
+import {
+  channels,
+  due,
+  eligible,
+  settings,
+  target,
+  type Settings,
+  type Campaign,
+} from "@/lib/data/campaigns";
+import { Creative, Decoration } from "./Visual";
+import css from "./Display.module.css";
+
+const Header = createContext<Campaign | undefined>(undefined);
+export function HeaderSeason() {
+  const event = useContext(Header);
+  return event ? <Decoration c={event} /> : null;
+}
+const memory = new Map<string, string>();
+function storage(session: boolean, key: string, value?: string) {
+  const name = "fortia.ads." + key;
+  try {
+    const store = session ? sessionStorage : localStorage;
+    if (value !== undefined) store.setItem(name, value);
+    return store.getItem(name) || "";
+  } catch {
+    if (value !== undefined) memory.set(name, value);
+    return memory.get(name) || "";
+  }
+}
+type Display = { c: Campaign; token: string; path: string; started: number };
+function track({ c, token }: Display, type: string) {
+  fetch("/api/campaigns", {
+    method: "POST",
+    keepalive: true,
+    headers: { "x-fortia": "campaigns", "Content-Type": "application/json" },
+    body: JSON.stringify({ id: c.id, type, token }),
+  }).catch(() => undefined);
+}
+function seen(c: Campaign, now: number, mark = false) {
+  const session = c.frequency === "Session";
+  const key = (session ? "session" : "persistent") + "." + c.id;
+  if (mark) storage(session, key, String(now));
+  const time = Number(storage(session, key));
+  if (session && time < Number(storage(true, "epoch"))) return false;
+  return !due(c, time, now);
+}
+function resume(idle: number) {
+  const last = Number(storage(true, "hidden"));
+  if (!storage(true, "epoch") || (last && Date.now() - last >= idle * 60000)) {
+    storage(true, "epoch", String(Date.now()));
+    storage(true, "opened", "");
+    storage(true, "count", "0");
+    storage(true, "gap", "0");
+  }
+  storage(true, "hidden", "");
+}
+export function CampaignRuntime({ children }: { children: React.ReactNode }) {
+  const path = usePathname();
+  const {
+    userProfile: user,
+    isUserLoggedIn: logged,
+    stores,
+    courses,
+    sessionChecking,
+    isKycModalOpen,
+    isVendorApplicationModalOpen,
+    isAdminAuthModalOpen,
+  } = useAppStore();
+  const [config, setConfig] = useState<Settings>();
+  const [splash, setSplash] = useState(false);
+  const [show, setShow] = useState<Display>();
+  const [, setTick] = useState(0);
+  const [visible, setVisible] = useState(true);
+  const initial = useRef(path);
+  const launchPending = useRef(true);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const blocked =
+    isKycModalOpen || isVendorApplicationModalOpen || isAdminAuthModalOpen;
+  const roles = logged ? ["Connecté"] : ["Visiteur"];
+  if (logged && user.id) {
+    if (
+      user.purchasedProductIds?.length ||
+      user.paymentHistory?.some((p) => p.status === "Validé") ||
+      user.accountType === "buyer"
+    )
+      roles.push("Acheteur");
+    if (stores.some((s) => s.vendorId === user.id)) roles.push("Vendeur");
+    if (courses.some((c) => c.instructorId === user.id))
+      roles.push("Formateur");
+  }
+  useLayoutEffect(() => {
+    let dead = false;
+    const safe = target(initial.current === "/home" ? "/" : initial.current);
+    resume(Number(storage(true, "idle") || 30));
+    if (!safe) {
+      launchPending.current = false;
+      storage(true, "opened", "1");
+    }
+    if (safe && !storage(true, "opened")) setSplash(true);
+    const timeout = setTimeout(() => {
+      setSplash(false);
+      launchPending.current = false;
+      storage(true, "opened", "1");
+    }, 2400);
+    async function load() {
+      if (document.hidden) return;
+      try {
+        const res = await fetch("/api/campaigns", {
+          signal: AbortSignal.timeout(2200),
+        });
+        if (!res.ok) throw Error();
+        const data = settings.parse(await res.json());
+        if (dead) return;
+        if (document.hidden) return;
+
+        setConfig(data);
+      } catch {
+        if (!dead) {
+          setSplash(false);
+          launchPending.current = false;
+        }
+      }
+    }
+    void load();
+    const refresh = setInterval(load, 30000);
+
+    function hide() {
+      storage(true, "hidden", String(Date.now()));
+      setVisible(false);
+    }
+    function visibility() {
+      if (document.hidden) {
+        hide();
+        return;
+      }
+      const last = Number(storage(true, "hidden"));
+      if (
+        last &&
+        Date.now() - last >= Number(storage(true, "idle") || 30) * 60000
+      ) {
+        resume(Number(storage(true, "idle") || 30));
+        launchPending.current = true;
+        setSplash(target(location.pathname));
+        initial.current = location.pathname;
+        setShow(undefined);
+        setConfig(undefined);
+        void load();
+      } else storage(true, "hidden", "");
+      setVisible(true);
+      setTick(Date.now());
+    }
+    document.addEventListener("visibilitychange", visibility);
+    window.addEventListener("pagehide", hide);
+    window.addEventListener("pageshow", visibility);
+    return () => {
+      dead = true;
+      clearTimeout(timeout);
+      clearInterval(refresh);
+
+      document.removeEventListener("visibilitychange", visibility);
+      window.removeEventListener("pagehide", hide);
+      window.removeEventListener("pageshow", visibility);
+    };
+  }, []);
+  // Tick only for an active countdown, expiry or a custom interval.
+  const timed =
+    !!show ||
+    config?.items.some(
+      (c) => c.end || c.frequency === "Intervalle" || c.frequency === "Jour",
+    );
+  useEffect(() => {
+    if (!visible || !timed) return;
+    const clock = setInterval(() => setTick(Date.now()), 1000);
+    return () => clearInterval(clock);
+  }, [visible, timed, show]);
+  const now = Date.now();
+  const list = config && !blocked ? eligible(config, path, roles, now) : [];
+  const header = list.find((c) => c.channel === channels[2]);
+  const active =
+    show && show.path === path && list.some((c) => c.id === show.c.id)
+      ? show
+      : undefined;
+  const launch = active?.c.channel === channels[0];
+  const candidate = list.find((item) => item.channel === channels[0]);
+  function finish(clicked = false) {
+    if (!show) return;
+    if (show.c.channel === channels[0])
+      storage(true, "gap", String(Date.now() + 3000));
+    track(show, clicked ? "click" : "close");
+    setShow(undefined);
+    setTick(Date.now());
+  }
+  useEffect(() => {
+    if (
+      !config ||
+      !visible ||
+      show ||
+      (sessionChecking && launchPending.current)
+    )
+      return;
+    storage(true, "idle", String(config.idle));
+    const open = (c: Campaign) => {
+      const started = Date.now();
+      const item = { c, started, path, token: crypto.randomUUID() };
+      seen(c, started, true);
+      storage(true, "gap", String(started + c.duration * 1000 + 3000));
+      setShow(item);
+      track(item, "view");
+    };
+    function done() {
+      launchPending.current = false;
+      storage(true, "opened", "1");
+      setSplash(false);
+    }
+    if (
+      !launchPending.current ||
+      storage(true, "opened") ||
+      path !== initial.current ||
+      !candidate ||
+      seen(candidate, Date.now())
+    ) {
+      done();
+      return;
+    }
+    // Decode only the winning image. A failed download must never hold the app.
+    const image = new Image();
+    image.fetchPriority = "high";
+    image.src = candidate.image;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      cancelled = true;
+      done();
+    }, 1600);
+    Promise.all([
+      image.decode(),
+      new Promise((resolve) => setTimeout(resolve, 300)),
+    ])
+      .then(() => {
+        if (cancelled || !launchPending.current || document.hidden) return;
+        clearTimeout(timer);
+        done();
+        if (!candidate.end || Date.parse(candidate.end) > Date.now())
+          open(candidate);
+      })
+      .catch(() => {
+        if (!cancelled) done();
+      });
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [config, visible, sessionChecking, show, path, candidate]);
+  const popup = list.find((c) => c.channel === channels[1] && !seen(c, now));
+  const latestPopup = useRef(popup);
+  useLayoutEffect(() => {
+    latestPopup.current = popup;
+  }, [popup]);
+  const available =
+    !!config &&
+    !sessionChecking &&
+    visible &&
+    !show &&
+    !splash &&
+    !launchPending.current &&
+    Number(storage(true, "count")) < config.limit;
+  useEffect(() => {
+    if (!available || !popup) return;
+    let timer = setTimeout(
+      function attempt() {
+        const popup = latestPopup.current;
+        if (!popup || document.hidden || seen(popup, Date.now())) return;
+        if (
+          document.querySelector(
+            "dialog[open], [aria-modal=true], input:focus, textarea:focus, [contenteditable=true]:focus",
+          )
+        ) {
+          timer = setTimeout(attempt, 1000);
+          return;
+        }
+        const started = Date.now();
+        if (popup.end && Date.parse(popup.end) <= started) return;
+        const item = { c: popup, started, path, token: crypto.randomUUID() };
+        seen(popup, started, true);
+        storage(true, "count", String(Number(storage(true, "count")) + 1));
+        setShow(item);
+        track(item, "view");
+      },
+      Math.max(popup.delay * 1000, Number(storage(true, "gap")) - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [available, popup?.id, popup?.delay, popup?.end, path]);
+  useEffect(() => {
+    if (show && !active) {
+      setShow(undefined);
+      return;
+    }
+    if (!active) return;
+    if (!launch) {
+      if (!dialog.current?.open) dialog.current?.showModal();
+      return;
+    }
+    const timeout = setTimeout(
+      () => finish(),
+      Math.max(0, active.started + active.c.duration * 1000 - Date.now()),
+    );
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") finish();
+    };
+    window.addEventListener("keydown", key);
+    return () => {
+      clearTimeout(timeout);
+      window.removeEventListener("keydown", key);
+    };
+  }, [show, !!active, launch]);
+  const full = splash || launch;
+  const visual = active && (
+    <Creative
+      c={active.c}
+      now={now}
+      seconds={Math.min(
+        active.c.duration,
+        Math.max(
+          0,
+          Math.ceil((active.started + active.c.duration * 1000 - now) / 1000),
+        ),
+      )}
+      close={() => finish()}
+      click={() => finish(true)}
+    />
+  );
+  return (
+    <Header.Provider value={active ? undefined : header}>
+      <div inert={full} style={{ display: full ? "none" : "contents" }}>
+        {children}
+      </div>
+      {full ? (
+        <div data-campaign-visible className={css.full}>
+          {splash ? (
+            <img
+              className={css.splash}
+              src="/pwa-192x192.png"
+              alt="FORTIA HUB"
+            />
+          ) : (
+            visual
+          )}
+        </div>
+      ) : active ? (
+        <dialog
+          data-campaign-visible
+          ref={dialog}
+          aria-label={active.c.title || "Annonce"}
+          className={css.modal}
+          onCancel={(e) => {
+            e.preventDefault();
+            finish();
+          }}
+        >
+          {visual}
+        </dialog>
+      ) : null}
+    </Header.Provider>
+  );
+}

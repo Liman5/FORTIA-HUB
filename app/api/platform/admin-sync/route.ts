@@ -69,7 +69,9 @@ export async function GET(req: NextRequest) {
       prisma.serviceQuote.findMany({ orderBy: { createdAt: "desc" } }),
       prisma.instructorCommission.findMany({ orderBy: { createdAt: "desc" } }),
       prisma.instructorStoragePurchase.findMany({ orderBy: { createdAt: "desc" } }),
-      prisma.platformConfig.findMany(),
+      prisma.platformConfig.findMany({
+        where: { NOT: [{ key: { startsWith: "campaign-counts:" } }, { key: "campaigns:v2" }] },
+      }),
       prisma.store.findMany({ orderBy: { createdAt: "desc" } }),
       prisma.course.findMany({
         include: { category: true, chapters: { include: { lessons: true } } },

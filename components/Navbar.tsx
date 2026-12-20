@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useTheme } from "@/lib/store/ThemeProvider";
 import styles from "./layout/FortiaNavigation.module.css";
 import { FloatingAiAssistant } from "./FloatingAiAssistant";
-import { HeaderSeason } from "./campaign/HeaderSeason";
+import { HeaderSeason } from "./campaign/Runtime";
 import { AppNotification } from "../types";
 import {
   Search,
@@ -137,10 +137,9 @@ export const Navbar: React.FC<NavbarProps> = ({
       )}
 
       <header id="app-header" className={styles.header}>
-        <HeaderSeason value={siteContent?.seasonalCampaign} />
+        <HeaderSeason />
         <div className={styles.headerRow}>
           <Link href="/" className={styles.brand} aria-label="Accueil FORTIA HUB">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/pwa-96x96.png" alt="" width={36} height={36} />
             <span><strong>FORTIA <b>HUB</b></strong><small>Apprendre. Bâtir. Réussir.</small></span>
           </Link>

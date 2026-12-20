@@ -26,7 +26,6 @@ export function ContentCover({
       <FortiaArtwork label={label} slug={slug} kind={kind} format={format} className={[styles.fallback, className].filter(Boolean).join(" ")} />
       {usable && url !== failedUrl && (
         // Published seller covers keep their original host; fallback is decorative.
-        // eslint-disable-next-line @next/next/no-img-element
         <img ref={attachImage} src={url} alt="" className={[className, styles.image].filter(Boolean).join(" ")} data-ready={loadedUrl === url}
           loading={priority ? "eager" : "lazy"} decoding="async" onLoad={() => setLoadedUrl(url)} onError={() => setFailedUrl(url)} />
       )}

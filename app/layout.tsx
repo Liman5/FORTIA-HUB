@@ -3,6 +3,7 @@ import { AppStoreProvider } from "@/lib/store/AppStore";
 import { ActiveSectionProvider } from "@/lib/store/useActiveSection";
 import { ThemeProvider } from "@/lib/store/ThemeProvider";
 import "./globals.css";
+import { CampaignRuntime } from "@/components/campaign/Runtime";
 
 export const metadata: Metadata = {
   title: "FORTIA HUB | Formation, Boutique Digitale & Services Experts",
@@ -44,7 +45,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="min-h-screen bg-[#021231] dark font-sans antialiased text-slate-100">
         <ThemeProvider>
           <AppStoreProvider>
-            <ActiveSectionProvider>{children}</ActiveSectionProvider>
+            <ActiveSectionProvider><CampaignRuntime>{children}</CampaignRuntime></ActiveSectionProvider>
           </AppStoreProvider>
         </ThemeProvider>
       </body>

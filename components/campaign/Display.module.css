@@ -1,0 +1,287 @@
+.full,
+.modal {
+  container-type: size;
+}
+.full {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  background: #041b39;
+  display: grid;
+  place-items: center;
+}
+.splash {
+  width: 94px;
+  border-radius: 23px;
+}
+.modal {
+  margin: auto;
+  padding: 0;
+  width: min(92vw, 410px);
+  max-height: 86dvh;
+  border: none;
+  border-radius: 24px;
+  background: transparent;
+  container-type: inline-size;
+}
+.modal::backdrop {
+  background: #00102bbd;
+  backdrop-filter: blur(4px);
+}
+.full,
+.modal {
+  overscroll-behavior: contain;
+}
+.screen,
+.card {
+  isolation: isolate;
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.screen {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: max(env(safe-area-inset-top), 76px)
+    max(6cqw, env(safe-area-inset-right)) max(5cqh, env(safe-area-inset-bottom))
+    max(6cqw, env(safe-area-inset-left));
+}
+.photo,
+.photo img,
+.photo video,
+.photo:after {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  overflow: hidden;
+}
+.photo {
+  z-index: -1;
+}
+.photo img,
+.photo video,
+.photo:after {
+  pointer-events: none;
+}
+.screen .photo:after {
+  content: "";
+  background: linear-gradient(
+    #01153088,
+    transparent 23%,
+    transparent 39%,
+    var(--base) 97%
+  );
+}
+.screen[data-layout="Affiche complète"] .photo:after {
+  background: none;
+}
+.screen[data-layout="Affiche complète"] .photo :is(img, video) {
+  object-fit: contain;
+}
+.brand,
+.skip {
+  position: absolute;
+  top: max(16px, env(safe-area-inset-top));
+  display: flex;
+  align-items: center;
+  height: 44px;
+  font-weight: 800;
+  font-size: 14px;
+  z-index: 2;
+}
+.brand {
+  left: max(4%, env(safe-area-inset-left));
+  gap: 4px;
+  color: white;
+  text-shadow: 0 1px 5px #001b38;
+}
+.brand img {
+  width: 34px;
+  border-radius: 10px;
+}
+.brand b,
+.copy strong,
+.link {
+  color: var(--gold);
+}
+.skip {
+  right: max(12px, env(safe-area-inset-right));
+  padding: 0 15px;
+  border: 1px solid #ffffff55;
+  border-radius: 32px;
+  color: white;
+  background: #001229cf;
+  font-size: 13px;
+  cursor: pointer;
+}
+.skip[data-light="true"] {
+  background: #fff;
+  color: #041b39;
+}
+.copy {
+  overflow: auto;
+  min-height: 0;
+  max-width: 620px;
+  scrollbar-width: thin;
+}
+.copy h2 {
+  font-weight: 850;
+  letter-spacing: -0.035em;
+  line-height: 1.05;
+  text-wrap: balance;
+  font-size: clamp(25px, min(10cqw, 6cqh), 64px);
+  color: inherit;
+}
+.copy p {
+  font-size: clamp(15px, 4.4cqw, 21px);
+  margin-top: 14px;
+  white-space: pre-line;
+  color: inherit;
+}
+.copy strong,
+.link {
+  display: block;
+  padding: 10px 0;
+  font-weight: 700;
+}
+.link {
+  border-bottom: 1px solid #ffffff33;
+}
+.cta {
+  display: inline-block;
+  margin-top: 22px;
+  padding: 14px 26px;
+  background: var(--gold);
+  color: #031838;
+  font-weight: 800;
+  max-width: 100%;
+  text-align: center;
+}
+.screen[data-layout="Découverte"] h2:before {
+  content: "";
+  display: block;
+  width: 60px;
+  height: 5px;
+  background: var(--gold);
+  margin-bottom: 16px;
+  border-radius: 6px;
+}
+.screen[data-layout="Boutique"] .copy {
+  border-left: 5px solid var(--gold);
+  padding-left: 20px;
+}
+.screen[data-layout="Boutique"] h2 {
+  color: var(--gold);
+  max-width: 9ch;
+}
+.screen[data-layout="Formateur"] .copy {
+  padding: 6%;
+  background: color-mix(in srgb, var(--base) 91%, transparent);
+  border-top: 2px solid var(--gold);
+  border-radius: 0 40px 0 0;
+}
+.screen[data-layout="Créatrice"] .copy {
+  margin-left: auto;
+}
+.screen[data-layout="Fêtes"] .copy {
+  margin-inline: auto;
+}
+[data-layout="Fêtes"] .copy h2 {
+  font-family: Georgia, serif;
+  color: var(--gold);
+}
+.card .copy {
+  padding: 62px 20px 22px;
+  max-height: 82dvh;
+}
+.card .skip {
+  top: 10px;
+}
+.card h2 {
+  font-size: 27px;
+}
+.card p {
+  font-size: 15px;
+}
+.card .photo {
+  position: relative;
+  aspect-ratio: 1.8;
+  border-radius: 15px;
+  margin-bottom: 18px;
+  z-index: 0;
+}
+.card[data-layout="Carte"] .photo {
+  aspect-ratio: 1;
+  width: 42%;
+}
+.card[data-layout="Bannière"] .photo {
+  width: calc(100% + 40px);
+  margin: -62px -20px 18px;
+  border-radius: 0;
+}
+.card[data-layout="Événement"] strong {
+  background: #ffffff15;
+  border-radius: 10px;
+  margin-top: 14px;
+  text-align: center;
+  font-size: 22px;
+}
+.card[data-layout="Sélection"] .link {
+  background: #ffffff12;
+  padding: 12px;
+  border-radius: 10px;
+  margin-top: 8px;
+}
+.trim {
+  background-size: auto 100%;
+  background-repeat: repeat-x;
+  pointer-events: none;
+  margin-top: env(safe-area-inset-top);
+}
+@container (aspect-ratio > 1/1) {
+  .screen:not([data-layout="Affiche complète"]) .photo {
+    left: 46%;
+    width: 54%;
+  }
+  .screen:not([data-layout="Affiche complète"]) .photo:after {
+    background: linear-gradient(90deg, var(--base), transparent 35%);
+  }
+  .screen:not([data-layout="Affiche complète"]) .copy {
+    width: 48%;
+    margin-inline: 0;
+    padding: 2cqw 0 2cqw 2cqw;
+  }
+  .screen h2 {
+    font-size: clamp(24px, 4.6cqw, 76px);
+  }
+  .screen .copy p {
+    font-size: clamp(14px, 1.55cqw, 23px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .trim[data-motion="true"] {
+    animation: glow 3s ease-in-out infinite alternate;
+  }
+  .screen[data-motion="true"],
+  .card[data-motion="true"] {
+    animation: enter 0.28s ease-out;
+  }
+}
+@keyframes glow {
+  to {
+    filter: brightness(1.25);
+    opacity: 0.78;
+  }
+}
+@keyframes enter {
+  from {
+    opacity: 0.3;
+    transform: translateY(5px);
+  }
+}

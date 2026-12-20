@@ -30,6 +30,7 @@ export type AdminModuleKey =
   | "formations"
   | "produits"
   | "services"
+  | "campagnes"
   | "bannieres"
   | "boutiques"
   | "marketplace"
@@ -100,6 +101,10 @@ const MODULES: {
     icon: Briefcase,
     color: "text-purple-400",
     activeBg: "bg-purple-500 text-white",
+  },
+  {
+    key: "campagnes", label: "Campagnes & Événements", icon: Images,
+    color: "text-amber-400", activeBg: "bg-amber-400 text-slate-950",
   },
   {
     // MODULE INDÉPENDANT : bandeau animé du site (images R2, animation,

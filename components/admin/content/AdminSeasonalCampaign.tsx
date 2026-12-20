@@ -74,7 +74,7 @@ export function AdminSeasonalCampaign() {
         </span>
         <div>
           <h4 className="ibx-h3" id="seasonal-campaign-title">Campagne saisonnière</h4>
-          <p className="ibx-small mt-1">Choisissez un événement, puis décidez séparément où l’afficher. Vos réglages sont publics après enregistrement.</p>
+          <p className="ibx-small mt-1">Réglez ici la page /campagne. Les décors et pop-up se gèrent dans Campagnes & Événements.</p>
         </div>
       </div>
 
@@ -108,14 +108,6 @@ export function AdminSeasonalCampaign() {
         <label className="ibx-small flex items-start gap-2">
           <input className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--ibx-accent)]" type="checkbox" checked={selectedEvent && values.enabled} onChange={(e) => edit("enabled", e.target.checked)} />
           Activer la page de campagne
-        </label>
-        <label className="ibx-small flex items-start gap-2">
-          <input className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--ibx-accent)]" type="checkbox" checked={selectedEvent && values.showHomeIntro} disabled={!values.enabled} onChange={(e) => edit("showHomeIntro", e.target.checked)} />
-          Afficher l’intro sur l’accueil
-        </label>
-        <label className="ibx-small flex items-start gap-2">
-          <input className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--ibx-accent)]" type="checkbox" checked={selectedEvent && values.decorateNavbar} onChange={(e) => edit("decorateNavbar", e.target.checked)} />
-          Décorer la barre de navigation
         </label>
       </fieldset>
 

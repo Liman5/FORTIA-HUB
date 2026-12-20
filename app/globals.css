@@ -1134,3 +1134,4 @@ html.light .glass-card:hover {
 html.light .home-bottom-nav {
   background-color: #021231 !important;
 }
+body:has([data-campaign-visible]) { overflow: hidden; }

@@ -7,6 +7,7 @@ import { AdminHeader } from "./AdminHeader";
 import { AdminSidebar, AdminModuleKey } from "./AdminSidebar";
 import { AdminStatsModule } from "./AdminStatsModule";
 import { AdminCourseCategoriesPanel } from "./AdminCourseCategoriesPanel";
+import { CampaignStudio } from "./CampaignStudio";
 import { AdminBannersPanel } from "./AdminBannersPanel";
 import { AdminVendorVerificationsPanel } from "./AdminVendorVerificationsPanel";
 import { AdminAdminsPanel } from "./AdminAdminsPanel";
@@ -295,6 +296,7 @@ export function AdminModernPage() {
     // Le module « Bannières du Site » rend SON PROPRE panneau : la valeur de
     // repli ci-dessous n'est jamais utilisée (AdminDashboard n'est pas monté
     // pour ce module) — aucune intégration au CMS.
+    campagnes: "site_content",
     bannieres: "site_content",
     // Le module « Vérification Boutique » rend son propre panneau.
     boutiques: "marketplace",
@@ -326,6 +328,7 @@ export function AdminModernPage() {
     formations: { title: "Gestion des Formations", subtitle: "Catalogue des formations certifiantes de l'académie" },
     produits: { title: "Gestion des Produits Numériques", subtitle: "Produits digitaux disponibles sur la marketplace" },
     services: { title: "Services Agence", subtitle: "Packages de services proposés par l'agence FORTIA" },
+    campagnes: {title:"Campagnes & Événements",subtitle:"Programmation, créations et statistiques"},
     bannieres: {
       title: "Bannières du Site",
       subtitle: "Bandeau animé du haut de site : image R2, animation, bouton (lien interne/externe) et durée d'affichage",
@@ -452,7 +455,7 @@ export function AdminModernPage() {
               trainingCenters={trainingCenters}
               instructorCommissions={instructorCommissions}
             />
-          ) : activeModule === "bannieres" ? (
+          ) : activeModule === "campagnes" ? <CampaignStudio/> : activeModule === "bannieres" ? (
             /* ===== MODULE INDÉPENDANT : BANNIÈRES DU SITE =====
                Panneau dédié — aucun passage par le tableau de bord CMS. */
             <AdminBannersPanel

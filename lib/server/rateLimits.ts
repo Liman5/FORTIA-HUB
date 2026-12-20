@@ -35,6 +35,7 @@ export const RATE_LIMITS = {
   refund: { limit: 10, windowMs: 60_000 },
   subscriptionWrite: { limit: 20, windowMs: 60_000 },
   adminSensitive: { limit: 30, windowMs: 60_000 },
+  campaignEvent: { limit: 60, windowMs: 60_000 },
   publicForm: { limit: 10, windowMs: 60_000 },
   kyc: { limit: 5, windowMs: 10 * 60_000 },
   academyProgress: { limit: 120, windowMs: 60_000 },

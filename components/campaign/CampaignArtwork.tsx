@@ -32,7 +32,6 @@ export function CampaignArtwork({ event, imageUrl, priority = false }: { event: 
         <path d="M303 392H172m131 8H172" stroke="#e6f1fc" strokeWidth="3" strokeLinecap="round"/>
       </svg>
       {imageUrl && (
-        // eslint-disable-next-line @next/next/no-img-element
         <img src={imageUrl} alt="" loading={priority ? "eager" : "lazy"} decoding="async" referrerPolicy="no-referrer" />
       )}
     </div>

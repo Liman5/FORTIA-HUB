@@ -12,7 +12,6 @@ import { buildProductCategories, NON_DIGITAL_TYPES } from "@/lib/data/productCat
 import { formatPricePair, resolveMoneyConfig, type MoneyConfig } from "@/lib/data/currency";
 import { ContentCard } from "@/components/discovery/ContentCard";
 import { FortiaArtwork } from "@/components/discovery/FortiaArtwork";
-import { HomeCampaign } from "@/components/campaign/HomeCampaign";
 import { storeHref } from "@/lib/data/storeSlug";
 import { buildMixedFeed, listFreeCourses, listFreeProducts, toCourseItem, toProductItem, type ExplorerItem } from "@/lib/data/explorer";
 import { prepareHomeBanners, type HomeBanner } from "@/lib/data/homeBanners";
@@ -46,7 +45,6 @@ function HomeIntro() {
         <Link href="/academy" className={styles.introAction}>Explorer les formations <ArrowRight size={16} aria-hidden="true" /></Link>
       </div>
       {/* Static, optimized editorial artwork; the administrator’s carousel remains separate. */}
-        {/* eslint-disable-next-line @next/next/no-img-element */}
         <img className={styles.introPhoto} src="/fortia-banners/fortia-accueil-personnes.webp" alt=""
           width={785} height={429} fetchPriority="high" decoding="async" />
     </section>
@@ -107,7 +105,6 @@ function ManagedBanners({ slides }: { slides: HomeBanner[] }) {
 
   const image = (
     // Published assets keep their admin-selected focal point and link.
-    // eslint-disable-next-line @next/next/no-img-element
     <img src={slide.image} alt={slide.label} style={{ objectPosition: slide.position }} draggable={false} />
   );
   return (
@@ -287,7 +284,6 @@ export function HomePage() {
   return (
     <div className={styles.page}>
       <div className={styles.flow}>
-        <HomeCampaign />
         <div className={styles.heroStack + (banners.length ? " " + styles.heroWithBanner : "")}>
           <HomeIntro />
           {banners.length > 0 && <ManagedBanners slides={banners} />}

@@ -7,7 +7,6 @@ export function StoreBrand({ src, className }: { src: string; className: string 
   if (!src) return null;
   return (
     // Seller-controlled public asset; hidden if missing so the visual fallback remains.
-    // eslint-disable-next-line @next/next/no-img-element
     <img src={src} alt="" className={className} referrerPolicy="no-referrer" onError={(event) => { event.currentTarget.hidden = true; }} />
   );
 }
