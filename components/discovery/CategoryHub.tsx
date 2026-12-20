@@ -65,13 +65,17 @@ export function CategoryHub({ kind }: { kind: Kind }) {
     <main className={styles.page}>
       <div className={styles.wrap}>
         <Link href={heading.path} className={styles.back}><ArrowLeft size={16} aria-hidden="true" /> {heading.back}</Link>
-        <header className={styles.header}>
+        <header className={kind === "product" ? styles.header + " " + styles.productHeader : styles.header}>
           <div>
             <p className={styles.eyebrow}>{heading.overline}</p>
             <h1>{heading.title}</h1>
             <p>{heading.description}</p>
           </div>
-          <FortiaArtwork label={heading.overline} kind={kind === "course" ? "course" : "product"} className={styles.heroArt} />
+          {kind === "product" ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img className={styles.productPhoto} src="/fortia-banners/fortia-boutique-creatrice.webp" alt=""
+              width={660} height={430} fetchPriority="high" decoding="async" />
+          ) : <FortiaArtwork label={heading.overline} kind={kind === "course" ? "course" : "product"} className={styles.heroArt} />}
         </header>
         <label className={styles.search}>
           <Search aria-hidden="true" size={18} />

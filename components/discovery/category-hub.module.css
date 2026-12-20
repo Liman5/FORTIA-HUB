@@ -26,3 +26,30 @@
 .arrow { flex: none; color: var(--ibx-fg-muted); }
 .empty { text-align: center; color: var(--ibx-fg-muted); border: 1px dashed var(--ibx-border); border-radius: 15px; padding: 1.5rem; font-size: .85rem; }
 @media (prefers-reduced-motion: reduce) { .item { transition: none; } }
+.productHeader {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-height: clamp(10rem, 19vw, 14rem);
+}
+.productHeader > div {
+  max-width: 61%;
+  position: relative;
+  z-index: 1;
+}
+.productPhoto {
+  position: absolute;
+  inset: 0 0 0 auto;
+  z-index: 0;
+  display: block;
+  pointer-events: none;
+  width: 45%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 54% center;
+  mask-image: linear-gradient(90deg, transparent, #000 28%);
+}
+@media (max-width: 400px) {
+  .productHeader > div { max-width: 66%; }
+  .productPhoto { width: 50%; mask-image: linear-gradient(90deg, transparent, #000 40%); }
+}

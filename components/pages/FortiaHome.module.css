@@ -74,12 +74,6 @@
   font-size: clamp(.75rem, 1.16vw, 1rem);
   line-height: 1.45;
 }
-.heroArt {
-  width: 118%;
-  max-width: 295px;
-  justify-self: center;
-  transform: translateX(-3%);
-}
 .introAction {
   display: inline-flex;
   min-height: 42px;
@@ -370,7 +364,6 @@
   .heroWithBanner { grid-template-columns: minmax(0, 1.13fr) minmax(0, 1fr); }
   .heroWithBanner .intro { grid-template-columns: minmax(0, 1.15fr) minmax(0, .8fr); }
   .heroWithBanner .intro h1 { font-size: clamp(1.75rem, 3vw, 3.1rem); }
-  .heroWithBanner .heroArt { width: 139%; }
   .heroStack:not(.heroWithBanner) .intro { grid-template-columns: minmax(0, 1fr) minmax(0, .6fr); }
   .bannerArt { aspect-ratio: 2.4 / 1; }
   .railPrev, .railNext { display: grid; }
@@ -378,4 +371,25 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .page *, .page *::before, .page *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
+}
+/* Keep the editorial image beside live text, independent of managed slides. */
+.introPhoto {
+  position: absolute;
+  inset: 0 0 0 auto;
+  z-index: 0;
+  pointer-events: none;
+  display: block;
+  width: 50%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 55% center;
+  mask-image: linear-gradient(90deg, transparent, #000 22%);
+}
+@media (max-width: 639px) {
+  .introPhoto {
+    width: 50%;
+    object-fit: contain;
+    object-position: right center;
+    mask-image: linear-gradient(90deg, transparent, #000 13%);
+  }
 }

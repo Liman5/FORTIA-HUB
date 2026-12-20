@@ -35,37 +35,6 @@ const resources = [
   { type: "business_plan", label: "Business plans" },
 ] as const;
 
-function LearnIllustration() {
-  return (
-    <svg viewBox="0 0 260 184" className={styles.heroArt} aria-hidden="true" fill="none">
-      <path d="M20 153.5h225M33 36h210M43 12v161M121 6v171M199 12v161" stroke="#4F6A8A" strokeOpacity=".24" strokeDasharray="4 5" />
-      <ellipse cx="146" cy="150" rx="101" ry="20" fill="#050F21" fillOpacity=".55" />
-      <path d="m61 128 71-24 78 27-69 29z" fill="#224D9C" />
-      <path d="M61 128v9l80 31v-8z" fill="#123168" />
-      <path d="m141 160 69-29v8l-69 29z" fill="#2B61B2" />
-      <path d="m76 116 70 24 64-25-63-26z" fill="#E8DCC4" />
-      <path d="M76 116v12l70 24v-12z" fill="#F3EAD8" />
-      <path d="M210 115v12l-64 25v-12z" fill="#BDAA87" />
-      <path d="m76 112 70 24 65-25-63-25z" fill="#DAA744" />
-      <path d="m86 101 1-17 49 13 55-23 4 27-54 22z" fill="#1E3F7E" />
-      <path d="m86 101 55 22v-12L87 88z" fill="#2B59A0" />
-      <path d="M91 90V43l48 13 48-13v47l-48 18z" fill="#F7F0DD" />
-      <path d="M139 56v52L91 90V43z" fill="#FFF6E2" />
-      <path d="M139 57c-12-10-27-14-45-13v46c20 1 34 7 45 16 12-11 29-17 44-18V44c-17 1-31 6-44 13Z" stroke="#D6C5A4" strokeWidth="1.7" />
-      <path d="m102 57 25 10m-25-2 25 10m-25-2 19 8m29-14 24-8m-24 16 24-8m-24 16 17-6" stroke="#A99163" strokeOpacity=".6" strokeWidth="2" strokeLinecap="round" />
-      <path d="m82 43 55-20 60 18-55 25z" fill="#E1B761" />
-      <path d="m82 43 60 23 55-25v5l-55 26-60-24z" fill="#A97624" />
-      <path d="m166 55 17 4v19" stroke="#E7BC67" strokeWidth="2.8" strokeLinecap="round" />
-      <path d="m180 81 3-5 4 5v10h-7z" fill="#D7A646" />
-      <path d="M44 86V65l18-5v21zM209 104V81l18-6v23z" fill="#335FAD" />
-      <path d="m44 65 18-5 9 4-18 6zm165 16 18-6 10 5-18 6z" fill="#6285C6" />
-      <path d="m209 104 10 4V86l-10-5zM44 86l9 4V70l-9-5z" fill="#22487E" />
-      <circle cx="213" cy="42" r="6" fill="#E1B761" fillOpacity=".72" />
-      <circle cx="58" cy="110" r="3.8" fill="#E1B761" fillOpacity=".6" />
-    </svg>
-  );
-}
-
 function HomeIntro() {
   return (
     <section className={styles.intro} aria-labelledby="home-title">
@@ -75,7 +44,10 @@ function HomeIntro() {
         <p>Des formations, des ressources et des experts pour avancer à votre rythme.</p>
         <Link href="/academy" className={styles.introAction}>Explorer les formations <ArrowRight size={16} aria-hidden="true" /></Link>
       </div>
-      <LearnIllustration />
+      {/* Static, optimized editorial artwork; the administrator’s carousel remains separate. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img className={styles.introPhoto} src="/fortia-banners/fortia-accueil-personnes.webp" alt=""
+          width={785} height={429} fetchPriority="high" decoding="async" />
     </section>
   );
 }
