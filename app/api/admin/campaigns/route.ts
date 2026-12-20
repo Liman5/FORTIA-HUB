@@ -4,6 +4,7 @@ import sharp from "sharp";
 import { prisma } from "@/lib/prisma";
 import { settings } from "@/lib/data/campaigns";
 import { readSettings, key, metrics } from "@/lib/server/campaigns";
+import { campaignRevisionPattern, writeCampaignConfig } from "@/lib/server/campaignRevision";
 import { invalidateResponseCache } from "@/lib/server/responseCache";
 import { requireAdmin } from "@/lib/server/requireAdmin";
 import { canWriteDomain, isReadOnlyAdmin } from "@/lib/server/adminRoles";
@@ -70,7 +71,7 @@ export async function PUT(req: NextRequest) {
   if (denied) return denied;
   const result = z
     .object({
-      revision: z.union([z.literal(""), z.iso.datetime()]),
+      revision: z.union([z.literal(""), z.string().regex(campaignRevisionPattern), z.iso.datetime()]),
       config: settings,
     })
     .safeParse(await req.json().catch(() => null));
@@ -82,23 +83,18 @@ export async function PUT(req: NextRequest) {
         result.error.issues[0].message,
     );
   const { revision, config } = result.data;
-  const updatedAt = new Date();
-  const saved = revision
-    ? await prisma.platformConfig.updateMany({
-        where: { key, updatedAt: new Date(revision) },
-        data: { value: config, updatedAt },
-      })
-    : await prisma.platformConfig.createMany({
-        data: [{ key, value: config, updatedAt }],
-        skipDuplicates: true,
-      });
-  if (!saved.count)
+  if (revision && !campaignRevisionPattern.test(revision))
+    return fail("Rechargez la page pour utiliser le nouveau formulaire d’enregistrement.", 409);
+  const [saved] = await prisma.$queryRaw<{ revision: string }[]>(
+    writeCampaignConfig(config, revision),
+  );
+  if (!saved)
     return fail(
       "Une autre modification a été enregistrée. Rechargez la page.",
       409,
     );
   invalidateResponseCache(key);
-  return Response.json({ revision: updatedAt.toISOString() });
+  return Response.json({ revision: saved.revision });
 }
 export async function POST(req: NextRequest) {
   const denied = await authorize(req);

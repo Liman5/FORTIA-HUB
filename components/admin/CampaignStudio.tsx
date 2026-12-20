@@ -554,6 +554,16 @@ function Editor({ initial }: { initial: Data }) {
               <>
                 <h3>{decor ? "En-têtes à décorer" : "Pages où le pop-up peut s’afficher"}</h3>
                 <p className={css.explain}>Sélectionnez au moins une page pour diffuser cette campagne.</p>
+                {decor && (
+                  <div className={css.full}>
+                    <p className={css.explain}>
+                      Pages enregistrées : {published?.pages.length
+                        ? published.pages.map((path) => pages[path] || path).join(" · ")
+                        : "Aucune"}
+                    </p>
+                    <p className={css.explain}>La guirlande s’affiche sur ces pages, pas sur leurs sous-pages non sélectionnées ni sur les écrans sans en-tête, comme la messagerie.</p>
+                  </div>
+                )}
                 {Object.entries(pages).map(([v, label]) => (
                   <label key={v}>
                     <input
@@ -564,6 +574,16 @@ function Editor({ initial }: { initial: Data }) {
                     {label}
                   </label>
                 ))}
+                {decor && (
+                  <div className={css.full}>
+                    <button type="button" onClick={save} disabled={!isDirty(channel)}>
+                      Enregistrer les pages du bandeau
+                    </button>
+                    <p role="status" className={css.explain}>
+                      {busy ? "Enregistrement…" : message || (isDirty(channel) ? "Modifications non enregistrées" : "")}
+                    </p>
+                  </div>
+                )}
               </>
             )}
             <h3>{launch ? "Affiche plein écran" : pop ? "Contenu de la promotion" : "Style du bandeau"}</h3>

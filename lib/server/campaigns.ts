@@ -5,14 +5,16 @@ import { readResponseCache, writeResponseCache } from "./responseCache";
 import { normalizeSeasonalCampaign } from "@/lib/data/seasonalCampaign";
 import { SEASONAL_CAMPAIGN_KEY } from "./seasonalCampaign";
 
-export const key = "campaigns:v2";
+import { campaignConfigKey, readCampaignConfig } from "./campaignRevision";
+
+export const key = campaignConfigKey;
 export const metrics = "campaign-counts:";
 export async function readSettings() {
-  const row = await prisma.platformConfig.findUnique({ where: { key } });
+  const [row] = await prisma.$queryRaw<{ value: unknown; revision: string }[]>(readCampaignConfig);
   if (row)
     return {
       config: settings.parse(row.value),
-      revision: row.updatedAt.toISOString(),
+      revision: row.revision,
     };
   const config = defaults();
   // Import explicit CMS choices only. The historical automatic intro is superseded.
