@@ -26,7 +26,7 @@ import css from "./Display.module.css";
 const Header = createContext<Campaign | undefined>(undefined);
 export function HeaderSeason() {
   const event = useContext(Header);
-  return event ? <Decoration c={event} /> : null;
+  return event ? <Decoration c={event} placement="header" /> : null;
 }
 const memory = new Map<string, string>();
 function storage(session: boolean, key: string, value?: string) {

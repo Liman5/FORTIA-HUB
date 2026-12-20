@@ -396,7 +396,7 @@ function Editor({ initial }: { initial: Data }) {
             >
               {decor ? (
                 <span className={css.headerTile} aria-label={i.theme}>
-                  <Decoration c={{ ...i, animated: false }} />
+                  <Decoration c={{ ...i, animated: false }} placement="header" />
                 </span>
               ) : (
                 i.image && <img alt="" src={i.image} loading="lazy" />
@@ -494,7 +494,7 @@ function Editor({ initial }: { initial: Data }) {
             {decor ? (
               <div className={css.headerPreview}>
                 <div className={css.headerNav}>
-                  <Decoration c={c} />
+                  <Decoration c={c} placement="header" />
                   <div className={css.brandRow}>
                     <img width="30" height="30" src="/pwa-96x96.png" alt="" />
                     <b>FORTIA HUB</b><span aria-hidden="true">☰</span>

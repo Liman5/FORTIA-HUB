@@ -4,14 +4,18 @@ import type { Campaign } from "@/lib/data/campaigns";
 import { channels, hasDecoration, themes } from "@/lib/data/campaigns";
 import css from "./Display.module.css";
 
-export function Decoration({ c }: { c: Campaign }) {
+export function Decoration({ c, placement = "creative" }: {
+  c: Campaign;
+  placement?: "header" | "creative";
+}) {
   if (!hasDecoration(c)) return null;
   const custom = c.theme === "Personnalisé";
   return (
     <div
       aria-hidden
       className={css.trim}
-      data-header-decoration
+      data-header-decoration={placement === "header" ? "" : undefined}
+      data-placement={placement}
       data-intensity={c.intensity}
       data-motion={c.animated}
       data-custom={custom}

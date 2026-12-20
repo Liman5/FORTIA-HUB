@@ -6,12 +6,15 @@
   z-index: 40;
   top: 0;
   padding-top: env(safe-area-inset-top, 0px);
+  --header-trim-top: env(safe-area-inset-top, 0px);
   color: #f4f7fd;
   background: #082344;
   border-bottom: 1px solid #23456a;
   box-shadow: 0 2px 14px rgb(8 35 68 / 9%);
 }
 .headerRow {
+  position: relative;
+  z-index: 1;
   display: flex;
   min-height: 3.45rem;
   max-width: 82rem;

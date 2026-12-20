@@ -287,6 +287,30 @@
   background: linear-gradient(105deg, transparent 20%, rgb(255 226 156 / .28) 50%, transparent 78%);
   transform: translateX(-105%);
 }
+/* The navbar decoration lives on its existing navy background, not in a row. */
+.trim[data-placement="header"] {
+  --trim-height: 9px;
+  --trim-opacity: .82;
+  position: absolute;
+  inset: var(--header-trim-top, 0px) 0 auto;
+  background: none;
+  border: 0;
+  mask-image: linear-gradient(to bottom, #000 0%, #000 63%, transparent);
+}
+.trim[data-placement="header"][data-intensity="1"] {
+  --trim-height: 6px;
+  --trim-opacity: .65;
+}
+.trim[data-placement="header"][data-intensity="3"] {
+  --trim-height: 12px;
+  --trim-opacity: .98;
+}
+.trim[data-placement="header"]:not([data-custom="true"])::before {
+  background-size: auto 100%;
+}
+.trim[data-placement="header"]::after {
+  background: linear-gradient(105deg, transparent 25%, rgb(255 226 156 / .16) 50%, transparent 75%);
+}
 @media (prefers-reduced-motion: reduce) {
   .trim, .trim::before { transition: none; }
 }
