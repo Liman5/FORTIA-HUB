@@ -28,6 +28,7 @@ import {
   ArrowRight,
   CornerDownLeft,
 } from "lucide-react";
+import { courseDetailHref } from "@/lib/data/courseLearnLink";
 import { useUi, useAuth, useCatalog, useMarketplace } from "@/lib/store/domains/contexts";
 
 /** Slug d'une boutique (même règle que la marketplace). */
@@ -63,7 +64,7 @@ interface SearchResultsModalProps {
 export function SearchResultsModal({ onClose, onNavigate }: SearchResultsModalProps) {
   const router = useRouter();
   const reduceMotion = useReducedMotion();
-  const { searchQuery, setSearchQuery, setSelectedCourseForPlayer } = useUi();
+  const { searchQuery, setSearchQuery } = useUi();
   const { isAdmin } = useAuth();
   const { courses } = useCatalog();
   const {
@@ -237,10 +238,7 @@ export function SearchResultsModal({ onClose, onNavigate }: SearchResultsModalPr
         title: course.title,
         subtitle: `${course.categoryLabel || "Formation"} · ${course.instructor?.name || "FORTIA HUB"}`,
         image: course.image,
-        run: () => {
-          setSelectedCourseForPlayer(course);
-          onNavigate();
-        },
+        run: () => go(courseDetailHref(course)),
       })),
     });
   }

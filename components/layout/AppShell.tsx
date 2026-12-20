@@ -4,14 +4,12 @@ import React from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useAppStore } from "@/lib/store/AppStore";
 import { useActiveSection } from "@/lib/store/useActiveSection";
-import type { Certificate } from "@/lib/types";
 import { Navbar } from "@/components/Navbar";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { BottomNavbar } from "@/components/BottomNavbar";
 import { PWAInstallBanner } from "@/components/PWAInstallBanner";
 import { AppUpdateWatcher } from "@/components/AppUpdateWatcher";
 import { AdminAuthModal } from "@/components/AdminAuthModal";
-import { CoursePlayerModal } from "@/components/CoursePlayerModal";
 import { KycModal } from "@/components/KycModal";
 import { VendorApplicationModal } from "@/components/VendorApplicationModal";
 import { Sidebar } from "@/components/layout/Sidebar";
@@ -39,7 +37,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // (pas d'en-tête, pas de barre du bas, pas de marge basse : le composeur
   //  reste collé au bas de l'écran et rien ne recouvre la conversation).
   const isMessagesPage = pathname === "/messages";
-  const isImmersivePage = isAdminPage || isLandingPage || isMessagesPage;
+  const isCourseReader = /^\/course\/[^/]+\/learn\/?$/.test(pathname);
+  const isImmersivePage = isAdminPage || isLandingPage || isMessagesPage || isCourseReader;
   // Pages où la barre de recherche de l'en-tête est MASQUÉE : parcours dédiés
   // (espace membre, prestations, espace vendeur, espace formateur).
   const hideHeaderSearch =
@@ -70,8 +69,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     markAllNotificationsAsRead,
     deleteNotification,
     clearNotifications,
-    selectedCourseForPlayer,
-    setSelectedCourseForPlayer,
     isKycModalOpen,
     setKycModalOpen,
     isVendorApplicationModalOpen,
@@ -81,11 +78,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     myKycSubmissions,
     kycSubmissions,
     submitVendorApplication,
-    addToCart,
-    rateCourse,
-    recordCourseProgress,
-    grantCertificate,
-    ensureCourseEnrollment,
     isAdminAuthModalOpen,
     setAdminAuthModalOpen,
     searchQuery,
@@ -132,47 +124,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const handleOpenAuthModal = (mode: "login" | "signup" = "signup") => {
     if (isUserLoggedIn) return;
     router.push(mode === "login" ? "/login" : "/register");
-  };
-
-  // ===== Accès à une formation : obligatoirement payée / achetée =====
-  const playerCourse = selectedCourseForPlayer;
-  const playerHasAccess =
-    !!playerCourse &&
-    isUserLoggedIn &&
-    !!userProfile &&
-    (Number(playerCourse.price) === 0 ||
-      (userProfile.enrolledCourseIds || []).includes(playerCourse.id) ||
-      (userProfile.purchasedProductIds || []).includes(playerCourse.id) ||
-      (store.marketplaceOrders || []).some(
-        (o) =>
-          (o.productId === playerCourse.id ||
-            (o.productTitle || "").toLowerCase() === (playerCourse.title || "").toLowerCase()) &&
-          (o.buyerEmail || "").toLowerCase() === (userProfile.email || "").toLowerCase()
-      ));
-
-  const handleBuyCourseFromPlayer = () => {
-    if (!playerCourse) return;
-    addToCart({
-      id: playerCourse.id,
-      type: "course",
-      title: playerCourse.title,
-      price: Number(playerCourse.price) || 0,
-      image: playerCourse.image || "",
-      categoryLabel: playerCourse.categoryLabel,
-    });
-    setSelectedCourseForPlayer(null);
-    // Un seul chemin d'achat : le panier, avec l'étape paiement déjà ouverte.
-    router.push("/cart?payer=1");
-  };
-
-  // Progression déjà enregistrée + délivrance de l'attestation (compte membre)
-  const playerInitialProgress =
-    playerCourse && userProfile?.courseProgress ? userProfile.courseProgress[playerCourse.id] || 0 : 0;
-
-  const handleEarnedCertificate = (certificate: Certificate) => {
-    if (!playerCourse) return;
-    grantCertificate(certificate);
-    ensureCourseEnrollment(playerCourse.id);
   };
 
   // Sidebar state
@@ -483,29 +434,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         }}
       />
 
-      {/* Course Player Modal */}
-      {selectedCourseForPlayer && (
-        <CoursePlayerModal
-          course={selectedCourseForPlayer}
-          onClose={() => setSelectedCourseForPlayer(null)}
-          studentName={userProfile.name}
-          onRateCourse={(courseId, rating) => rateCourse(courseId, rating)}
-          hasAccess={playerHasAccess}
-          isLoggedIn={isUserLoggedIn}
-          onBuyCourse={handleBuyCourseFromPlayer}
-          onRequireLogin={() => handleOpenAuthModal("login")}
-          initialProgress={playerInitialProgress}
-          onProgressChanged={(pct) => {
-            if (playerCourse) {
-              recordCourseProgress(playerCourse.id, pct);
-              ensureCourseEnrollment(playerCourse.id);
-            }
-          }}
-          onCertificateEarned={handleEarnedCertificate}
-          userAccountId={userProfile?.id}
-        />
-      )}
-
       {/* KYC Modal */}
       <KycModal
         isOpen={isKycModalOpen}
@@ -551,7 +479,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Bandeau de secours : uniquement si le navigateur a ignoré la demande
           automatique (sinon l'appareil est déjà abonné sans aucune action). */}
-      {notifPrompt && !isMessagesPage && (
+      {notifPrompt && !isMessagesPage && !isCourseReader && (
         <div className="fixed bottom-24 sm:bottom-28 left-1/2 -translate-x-1/2 z-[85] w-[calc(100%-2rem)] max-w-sm rounded-2xl bg-[#011D46] border border-[#D69E25]/40 shadow-2xl p-4">
           <p className="text-xs font-black text-white flex items-center gap-2">
             🔔 Activer les notifications

@@ -29,13 +29,16 @@ import {
   AlertTriangle,
   Info,
 } from "lucide-react";
-import { TrainingCenter, Course, InstructorCommission, InstructorStoragePurchase } from "@/lib/types";
+import { TrainingCenter, Course, InstructorStoragePurchase } from "@/lib/types";
 import { CategorySelect, buildCourseCategoryOptions } from "@/components/CategorySelect";
 import { useCatalog } from "@/lib/store/domains/contexts";
 import { uploadCourseVideoDirect, uploadFileToR2, deleteFileFromR2, resolveStorageUrl } from "@/lib/services/clientUpload";
 import { hashSecret } from "@/lib/services/offlineVideo";
 import { SuccessConfirmationModal } from "./SuccessConfirmationModal";
 import { SellerOverview } from "./dashboard/SellerOverview";
+import { InstructorCourseList } from "./InstructorCourseList";
+import { formatFcfa, resolveMoneyConfig } from "@/lib/data/currency";
+import w from "./InstructorWorkspace.module.css";
 import { useAppStore } from "@/lib/store/AppStore";
 import { apiWritePlatform } from "@/lib/services/platformWrite";
 import { clearCache } from "@/lib/services/api/http";
@@ -46,12 +49,9 @@ interface InstructorDashboardProps {
    *  si aucun centre de formation n'a encore été enregistré. */
   userId?: string;
   courses: Course[];
-  commissions: InstructorCommission[];
   storagePurchases: InstructorStoragePurchase[];
   isUserLoggedIn: boolean;
   userEmail?: string;
-  /** Photo de profil du membre connecté (source UNIQUE du visuel du formateur). */
-  userAvatar?: string;
   onCreateCenter: (data: { centerName: string; description: string }) => void;
   onAddCourse: (
     course: Course
@@ -71,11 +71,9 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
   center: providedCenter,
   userId,
   courses,
-  commissions,
   storagePurchases,
   isUserLoggedIn,
   userEmail,
-  userAvatar,
   onCreateCenter,
   onAddCourse,
   onUpdateCourse,
@@ -86,6 +84,8 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
   onOpenAuthModal,
 }) => {
   const [activeTab, setActiveTab] = useState<"overview" | "lectures" | "add" | "storage">("overview");
+  const [showCenterSetup, setShowCenterSetup] = useState(false);
+  useEffect(() => { if (providedCenter?.id) setShowCenterSetup(false); }, [providedCenter?.id]);
   const [showCourseSuccess, setShowCourseSuccess] = useState(false);
   const [editingCourseId, setEditingCourseId] = useState<string | null>(null);
   const [editingCourse, setEditingCourse] = useState<Course | null>(null);
@@ -251,7 +251,7 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
   const logoFileRef = useRef<HTMLInputElement>(null);
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [logoPreview, setLogoPreview] = useState<string>("");
-  const { setTrainingCenters, refreshPlatformData } = useAppStore();
+  const { setTrainingCenters, refreshPlatformData, siteContent } = useAppStore();
 
   /** Applique la mise à jour du centre dans le store (affichage instantané). */
   const patchCenter = (updates: Partial<TrainingCenter>) => {
@@ -306,7 +306,7 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
     setActiveTab("add");
     if (typeof window !== "undefined") {
       window.setTimeout(() => {
-        document.getElementById("course-form")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        document.getElementById("course-form")?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
       }, 80);
     }
   };
@@ -351,657 +351,188 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
     setUsedBytes(Number(center?.storageUsedBytes || 0));
   }, [center?.id, center?.storageUsedBytes]);
 
-  const myCourses = (courses || []).filter(
-    (c) =>
-      // Formation rattachée à MOI (cas d'un cours publié avant la création du
-      // centre) : sans ce test, un formateur dont le centre n'est pas encore
-      // enregistré ne voyait AUCUNE de ses formations.
-      (!!userId && c.instructorId === userId) ||
-      c.instructorId === center?.ownerId ||
-      c.centerId === center?.id
+
+  const myCourses = (courses ?? []).filter(course =>
+    (!!userId && course.instructorId === userId) ||
+    (!!center?.ownerId && course.instructorId === center.ownerId) ||
+    (!!center?.id && course.centerId === center.id)
   );
-  const totalStudents = myCourses.reduce((s, c) => s + (c.studentsCount || 0), 0);
-  const totalEarnings = (commissions || [])
-    .filter((c) => c.instructorId === center?.ownerId)
-    .reduce((s, c) => s + c.instructorEarningsUsd, 0);
+  const totalStudents = myCourses.reduce((sum, course) => sum + (Number(course.studentsCount) || 0), 0);
+  const uploadQuotaGb = center?.storageQuotaGb || 4;
+  const quotaBytes = uploadQuotaGb * 1024 ** 3;
+  const quotaGb = center?.id ? Number(center.storageQuotaGb) : 0;
+  const hasRealQuota = Number.isFinite(quotaGb) && quotaGb > 0;
+  const usedGb = Math.max(0, usedBytes) / (1024 ** 3);
+  const usedPct = hasRealQuota ? Math.min((usedGb / quotaGb) * 100, 100) : 0;
+  const usedLabel = hasRealQuota ? usedGb.toLocaleString("fr-FR", { maximumFractionDigits: 2 }) + " / " + quotaGb + " Go" : "Non renseigné";
+  const rate = resolveMoneyConfig(siteContent).rate;
+  const centerFee = Number(center?.feeAmountUsd);
+  const feeLabel = Number.isFinite(centerFee) && centerFee > 0 ? formatFcfa(centerFee, rate) : "";
+  const canActivateCenter = !!center?.id && !center.feePaid && center.status === "pending" && !!onPayCenterFee;
+  const accountStoragePurchases = center?.ownerId ? storagePurchases.filter(purchase => purchase.instructorId === center.ownerId) : [];
+  const editorLessonCount = chapters.reduce((sum, chapter) => sum + chapter.lessons.length, 0);
 
-  const quotaGb = center?.storageQuotaGb || 4;
-  const quotaBytes = quotaGb * 1024 * 1024 * 1024;
-  const usedGb = usedBytes / (1024 * 1024 * 1024);
-  const usedPct = quotaBytes > 0 ? Math.min((usedBytes / quotaBytes) * 100, 100) : 0;
-
-  if (!isUserLoggedIn) {
-    return (
-      <div className="py-16 px-4 max-w-2xl mx-auto text-center space-y-6">
-        <div className="p-8 sm:p-10 bg-[#011D46]/90 border-2 border-[#D69E25]/40 rounded-3xl space-y-5 shadow-2xl relative overflow-hidden">
-          <div className="w-16 h-16 rounded-2xl bg-[#D69E25]/20 border border-[#D69E25]/40 text-[#D69E25] flex items-center justify-center mx-auto shadow-inner">
-            <GraduationCap className="w-8 h-8" />
-          </div>
-          <h2 className="text-2xl font-black text-white">Espace Formateur Réservé aux Membres</h2>
-          <p className="text-xs sm:text-sm text-slate-300 leading-relaxed font-medium max-w-lg mx-auto">
-            Connectez-vous à votre compte pour ouvrir votre Centre de Formation, publier vos
-            formations et suivre vos revenus.
-          </p>
-          <button
-            onClick={onOpenAuthModal}
-            className="px-6 py-3 bg-[#D69E25] text-[#021231] font-black rounded-xl text-xs shadow-lg hover:bg-amber-400 transition cursor-pointer"
-          >
-            Se Connecter / S'inscrire
-          </button>
-        </div>
-      </div>
-    );
+  function editCourse(course: Course) {
+    setEditingCourseId(course.id);
+    setEditingCourse(course);
+    setTitle(course.title);
+    setCategory(String(course.category || (course as Course & { categoryId?: string }).categoryId || "ai"));
+    setCategoryLabel(String(course.categoryLabel || course.category || "Intelligence Artificielle"));
+    setPrice(course.price != null && Number.isFinite(Number(course.price)) ? Number(course.price) : 25);
+    setDescription(course.description || "");
+    setImage(course.image || "");
+    setDurationHours(course.durationHours || 1);
+    setLessonsCount(course.lessonsCount || 1);
+    setLevel(String(course.level || "Debutant").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, "_").replace(/[^a-zA-Z0-9_]/g, ""));
+    setChapters((course.chapters || []).map(chapter => ({
+      title: chapter.title,
+      lessons: (chapter.lessons || []).map(lesson => ({
+        title: lesson.title, duration: lesson.duration || "15 min", type: toLocalLessonType(lesson),
+        videoUrl: lesson.videoUrl || "", content: lesson.content || "", videoProtected: lesson.videoProtected,
+        videoCodeHash: lesson.videoCodeHash || "",
+      })),
+    })));
+    setQuizQuestions((course.quiz || []).map(question => ({ ...question, correctAnswer: question.correctAnswer ?? 0 })));
+    setActiveChapterIdx(null);
+    goToCourseForm();
   }
 
-  // Sans centre ET sans formation : on propose la création du centre.
-  if (!center) {
-    return (
-      <div className="py-12 px-4 sm:px-6 lg:px-8 max-w-3xl mx-auto space-y-8">
-        {/* Bouton retour */}
-        <button
-          onClick={() => {
-            if (typeof window !== "undefined") {
-              window.location.href = "/member";
-            }
-          }}
-          className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#011D46] border border-[#D69E25]/40 text-[#D69E25] text-xs font-black rounded-xl hover:bg-[#032454] hover:border-[#D69E25]/70 transition shadow-lg"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>← Retour à mon Espace Membre</span>
-        </button>
-
-        <div className="text-center space-y-3">
-          <div className="inline-flex items-center gap-1.5 bg-[#011D46] border border-[#D69E25]/50 px-4 py-1.5 rounded-full text-xs font-bold text-[#D69E25] shadow-lg">
-            <GraduationCap className="w-4 h-4" />
-            <span>Devenir Formateur FORTIA HUB</span>
-          </div>
-          <h1 className="text-3xl font-black text-white tracking-tight">
-            Ouvrez votre <span className="text-[#D69E25]">Centre de Formation</span>
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-400 max-w-xl mx-auto font-medium">
-            Créez votre centre de formation en payant <strong className="text-[#D69E25]">2 $ US</strong>.
-            Obtenez <strong className="text-[#D69E25]">4 GB de stockage vidéo</strong> offert pour vos cours.
-          </p>
-        </div>
-
-        <div className="bg-[#011D46] border border-[#D69E25]/40 rounded-3xl p-6 sm:p-8 space-y-5 shadow-2xl">
-          <div>
-            <label className="text-xs text-slate-300 block mb-1 font-bold">Nom de votre Centre de Formation *</label>
-            <input
-              type="text"
-              value={centerName}
-              onChange={(e) => setCenterName(e.target.value)}
-              placeholder="Ex: Académie Digital Pro"
-              className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 text-white focus:outline-none focus:border-[#D69E25]"
-            />
-          </div>
-          <div>
-            <label className="text-xs text-slate-300 block mb-1 font-bold">Description du centre (bio)</label>
-            <textarea
-              rows={3}
-              value={centerDesc}
-              onChange={(e) => setCenterDesc(e.target.value)}
-              placeholder="Présentez votre centre et vos formations..."
-              className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 text-white focus:outline-none focus:border-[#D69E25]"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-slate-300">
-            <div className="bg-[#021231] border border-slate-700 rounded-xl p-3">
-              <span className="text-slate-400 block text-[10px] font-semibold uppercase">Frais d'ouverture</span>
-              <span className="text-xl font-black text-[#D69E25]">2 $ US</span>
-            </div>
-            <div className="bg-[#021231] border border-slate-700 rounded-xl p-3">
-              <span className="text-slate-400 block text-[10px] font-semibold uppercase">Stockage vidéo inclus</span>
-              <span className="text-xl font-black text-emerald-400">4 GB</span>
-            </div>
-          </div>
-
-          <button
-            onClick={() => {
-              if (!centerName.trim()) {
-                alert("Veuillez indiquer le nom de votre centre.");
-                return;
-              }
-              onCreateCenter({ centerName, description: centerDesc });
-            }}
-            className="w-full py-3.5 bg-[#D69E25] text-[#021231] font-black text-xs rounded-xl hover:bg-amber-400 transition shadow-lg flex items-center justify-center gap-2"
-          >
-            Ouvrir mon Centre (2 $ US) — Démarrer
-          </button>
-        </div>
-      </div>
-    );
+  async function appealCourse(course: Course) {
+    const message = window.prompt("Expliquez pourquoi votre formation respecte les règles (contenu authentique, droits d’auteur, pas de fausses promesses…).", "");
+    if (message === null) return;
+    if (!message.trim()) {
+      alert("La demande doit contenir une explication.");
+      return;
+    }
+    const res = await apiWritePlatform("appeal-moderation", { targetType: "course", targetId: course.id, message: message.trim() });
+    if (res.success) {
+      alert("Demande d'examen envoyée à l'administration.");
+      window.location.reload();
+    } else alert(res.error || "Envoi impossible.");
   }
 
-  /**
-   * Gains des 7 derniers jours (barres) : calculé sur les commissions réelles
-   * du formateur — aucune donnée inventée, zéro si rien n'a été vendu.
-   */
-  const weeklyEarnings = Array.from({ length: 7 }, (_, i) => {
-    const day = new Date();
-    day.setHours(0, 0, 0, 0);
-    day.setDate(day.getDate() - (6 - i));
-    const next = new Date(day);
-    next.setDate(next.getDate() + 1);
-    const amount = (commissions || [])
-      .filter((c) => {
-        const t = new Date(c.createdAt).getTime();
-        return t >= day.getTime() && t < next.getTime();
-      })
-      .reduce((sum, c) => sum + (Number(c.instructorEarningsUsd) || 0), 0);
-    return { day, amount };
-  });
-  const weeklyMax = Math.max(...weeklyEarnings.map((d) => d.amount), 1);
-  const weeklyTotal = weeklyEarnings.reduce((s, d) => s + d.amount, 0);
+  if (!isUserLoggedIn) return (
+    <div className={w.studioHero}>
+      <span className={w.eyebrow}>Fortia Hub · Studio pédagogique</span>
+      <div><h1>Espace formateur</h1><p>Connectez-vous pour gérer votre centre, publier vos formations et suivre leur activité.</p></div>
+      <div><button type="button" className={w.primary} onClick={onOpenAuthModal}>Se connecter <ArrowRight className={w.icon} /></button></div>
+    </div>
+  );
 
+  if (!center || showCenterSetup) return (
+    <div className={w.frame}>
+      <header className={w.studioHero}>
+        <span className={w.eyebrow}>Fortia Hub · Studio pédagogique</span>
+        <div><h1>Ouvrir un centre de formation</h1><p>Configurez votre espace pour publier vos cours et retrouver vos inscriptions au même endroit.</p></div>
+        {showCenterSetup && <div><button type="button" className={w.heroSecondary} onClick={() => setShowCenterSetup(false)}><ArrowLeft className={w.icon} />Retour à mes formations</button></div>}
+      </header>
+      <div className={w.setupGrid}>
+        <form className={w.panel + " " + w.structured} onSubmit={event => {
+          event.preventDefault();
+          if (!centerName.trim()) { alert("Veuillez indiquer le nom de votre centre."); return; }
+          onCreateCenter({ centerName: centerName.trim(), description: centerDesc });
+        }}>
+          <div><h2 className={w.sectionTitle}>Informations du centre</h2><p className={w.muted}>Votre nom de centre sera visible dans l’Académie.</p></div>
+          <label className={w.formLabel}>Nom du centre <input type="text" required value={centerName} onChange={event => setCenterName(event.target.value)} placeholder="Ex. Académie Digital Pro" /></label>
+          <label className={w.formLabel}>Présentation du centre <textarea rows={4} value={centerDesc} onChange={event => setCenterDesc(event.target.value)} placeholder="Présentez les formations que vous proposez." /></label>
+          <div><button type="submit" className={w.primary}>Créer mon centre <ArrowRight className={w.icon} /></button></div>
+        </form>
+        <aside className={w.panel + " " + w.setupExplainer}>
+          <h2 className={w.sectionTitle}>Les prochaines étapes</h2>
+          <ol>
+            <li><span>1</span><div><strong>Créez votre centre</strong><p className={w.muted}>Indiquez son nom et sa présentation.</p></div></li>
+            <li><span>2</span><div><strong>Activez votre espace</strong><p className={w.muted}>Le montant des frais s’affichera sur l’écran de paiement avant confirmation.</p></div></li>
+            <li><span>3</span><div><strong>Préparez vos formations</strong><p className={w.muted}>Organisez vos chapitres, vos leçons et vos quiz.</p></div></li>
+          </ol>
+        </aside>
+      </div>
+    </div>
+  );
+
+  const centerStatus = !center.id ? "legacy" : center.status;
+  const centerStatusText = !center.id ? "Centre non configuré" : center.status === "active" ? "Centre actif" :
+    center.status === "suspended" || center.status === "banned" ? "Centre suspendu" : "Activation en attente";
+  const courseListProps = {
+    courses: myCourses, rate, onEdit: editCourse, onSuspend: onSuspendCourse, onDelete: askDeleteCourse,
+    onAppeal: (course: Course) => void appealCourse(course), onCreate: goToCourseForm,
+  };
   return (
-    <div className="bg-[#021231] text-white min-h-screen pb-16 space-y-8 fortia-flat">
-      {/* ===== En-tête STUDIO : identité du centre + actions ===== */}
-      <div className="instructor-header-banner bg-[#011D46] border-b border-[#D69E25]/30">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-7 space-y-4">
-          <button
-            onClick={() => {
-              if (typeof window !== "undefined") {
-                window.location.href = "/member";
-              }
-            }}
-            className="inline-flex items-center gap-2 px-3 py-1.5 bg-[#021231] border border-[#D69E25]/40 text-[#D69E25] text-[11px] font-black rounded-xl hover:bg-[#032454] hover:border-[#D69E25]/70 transition"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Mon espace membre</span>
+    <div className={w.frame}>
+      <header className={w.studioHero}>
+        <div className={w.centerIdentity}>
+          <span className={w.picture}>
+            {logoPreview || center.logo ? <img src={logoPreview || center.logo} alt="" /> : <GraduationCap size={26} />}
+            {center.id && <button type="button" className={w.pictureButton} aria-label="Changer la photo du centre"
+              disabled={uploadingLogo} onClick={() => logoFileRef.current?.click()}>
+              {uploadingLogo ? <Loader2 className={w.icon + " motion-safe:animate-spin"} /> : <Camera className={w.icon} />}
+            </button>}
+          </span>
+          <input ref={logoFileRef} type="file" accept="image/*" className="hidden" onChange={event => handleLogoUpload(event.target.files?.[0])} />
+          <div><span className={w.eyebrow}>Fortia Hub · Espace formateur</span><h1>{center.centerName || "Mon centre de formation"}</h1>
+            <span className={w.heroState} data-status={centerStatus}>{centerStatusText}</span>
+            {center.description && <p className="line-clamp-2 mt-2">{center.description}</p>}
+          </div>
+        </div>
+        <div className={w.heroActions}>
+          <button type="button" className={w.primary} onClick={goToCourseForm}><Plus className={w.icon} />{editingCourseId ? "Ouvrir l’éditeur" : "Créer une formation"}</button>
+          {center.id ? <button type="button" className={w.heroSecondary} onClick={() => {
+            setProfileName(center.centerName); setProfileBio(center.description || ""); setIsProfileOpen(true);
+          }}><Pencil className={w.icon} />Modifier le centre</button>
+            : <button type="button" className={w.heroSecondary} onClick={() => setShowCenterSetup(true)}>Configurer mon centre</button>}
+          <button type="button" className={w.heroSecondary} onClick={() => setShowRules(true)}><Info className={w.icon} />Règles de publication</button>
+        </div>
+      </header>
+
+      <nav className={w.nav} aria-label="Outils du formateur">
+        {([
+          ["overview", "Vue d’ensemble", TrendingUp],
+          ["lectures", "Formations", BookOpen],
+          ["add", "Éditeur", Pencil],
+          ["storage", "Stockage", HardDrive],
+        ] as const).map(([key, label, Icon]) => (
+          <button key={key} type="button" aria-pressed={activeTab === key} onClick={() => setActiveTab(key)}>
+            <Icon className={w.icon} />{label}{key === "lectures" && <span className={w.navCount}>{myCourses.length}</span>}
           </button>
+        ))}
+      </nav>
 
-          <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-5">
-            {/* Photo du centre : import R2, aperçu immédiat, image par défaut */}
-            <div className="shrink-0 self-start">
-              <button
-                type="button"
-                onClick={() => logoFileRef.current?.click()}
-                disabled={uploadingLogo}
-                title="Changer la photo de mon centre de formation"
-                className="group relative h-20 w-20 overflow-hidden rounded-2xl border-2 border-[#D69E25] bg-[#021231] sm:h-24 sm:w-24"
-              >
-                <img
-                  src={logoPreview || center.logo || "/pwa-192x192.png"}
-                  alt={center.centerName}
-                  className="h-full w-full object-cover"
-                />
-                <span className="absolute inset-0 flex items-center justify-center bg-black/55 opacity-0 transition group-hover:opacity-100">
-                  {uploadingLogo ? (
-                    <Loader2 className="h-5 w-5 animate-spin text-white" />
-                  ) : (
-                    <Camera className="h-5 w-5 text-white" />
-                  )}
-                </span>
-              </button>
-              <input
-                ref={logoFileRef}
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => handleLogoUpload(e.target.files?.[0])}
-              />
-              <p className="mt-1 text-center text-[10px] font-bold text-[#D69E25]">
-                {center.logo || logoPreview ? "Changer" : "Ajouter une photo"}
-              </p>
-            </div>
+      {canActivateCenter && <div className={w.notice}>
+        <div><strong>Activez votre centre</strong><p className={w.muted}>Vérifiez le montant et réglez les frais d’ouverture sur l’écran de paiement.</p></div>
+        <button type="button" className={w.primary} onClick={() => onPayCenterFee?.(center)}>{feeLabel ? "Payer " + feeLabel : "Voir les frais d’ouverture"}</button>
+      </div>}
 
-            {/* Identité */}
-            <div className="min-w-0 flex-1 space-y-1.5">
-              <h1
-                className="text-lg sm:text-2xl font-black leading-tight break-words"
-                style={{ color: "#FFFFFF", textShadow: "0 1px 2px rgba(0,0,0,0.35)" }}
-              >
-                {center.centerName}
-              </h1>
-              <p className="text-[11px] sm:text-xs break-all" style={{ color: "#B6C2D4" }}>
-                {userEmail}
-              </p>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded-full">
-                  <CheckCircle2 className="w-3 h-3" /> Centre actif
-                </span>
-                <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-[#D69E25]/15 text-[#D69E25] border border-[#D69E25]/35 px-2 py-0.5 rounded-full">
-                  <BookOpen className="w-3 h-3" /> {myCourses.length} formation{myCourses.length > 1 ? "s" : ""}
-                </span>
-                {/* Point d'information : icône vectorielle (lucide Info) */}
-                <button
-                  onClick={() => setShowRules(true)}
-                  title="Règles de publication (important)"
-                  aria-label="Règles de publication"
-                  className="inline-flex items-center gap-1 rounded-full border border-[#D69E25]/60 bg-[#D69E25]/10 px-2 py-0.5 text-[10px] font-bold text-[#D69E25] hover:bg-[#D69E25] hover:text-[#021231] transition"
-                >
-                  <Info className="h-3 w-3" />
-                  Règles
-                </button>
-              </div>
-              {center.description ? (
-                <p className="text-[11px] sm:text-xs line-clamp-2 max-w-xl" style={{ color: "#CBD5E1" }}>
-                  {center.description}
-                </p>
-              ) : (
-                <button
-                  onClick={() => {
-                    setProfileName(center.centerName);
-                    setProfileBio(center.description || "");
-                    setIsProfileOpen(true);
-                  }}
-                  className="text-[11px] font-bold text-[#D69E25] hover:underline inline-flex items-center gap-1"
-                >
-                  <Pencil className="w-3 h-3" /> Ajouter une présentation de mon centre
-                </button>
-              )}
-            </div>
-
-            {/* Actions */}
-            <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
-              <button
-                onClick={goToCourseForm}
-                className="px-4 py-2.5 bg-[#D69E25] hover:bg-amber-400 text-[#021231] font-black text-xs rounded-xl transition flex items-center justify-center gap-2"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Créer une formation</span>
-              </button>
-              <button
-                onClick={() => {
-                  setProfileName(center.centerName);
-                  setProfileBio(center.description || "");
-                  setIsProfileOpen(true);
-                }}
-                className="px-4 py-2.5 bg-[#021231] border border-[#D69E25]/40 text-[#D69E25] font-black text-xs rounded-xl hover:bg-[#032454] transition flex items-center justify-center gap-2"
-              >
-                <Pencil className="w-3.5 h-3.5" />
-                <span>Modifier ma présentation</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Rappel : une photo de centre rassure les apprenants (disparaît dès
-              qu'une photo est importée). */}
-          {!center.logo && !logoPreview && (
-            <div className="flex items-start gap-2 rounded-xl border border-[#D69E25]/40 bg-[#D69E25]/10 px-3 py-2">
-              <Camera className="mt-0.5 h-4 w-4 shrink-0 text-[#D69E25]" />
-              <p className="text-[11px] leading-tight" style={{ color: "#F3E3BF" }}>
-                <strong>Ajoutez une photo à votre centre de formation :</strong> elle inspire confiance
-                et met en valeur vos formations. Cliquez sur le logo pour importer votre image.
-              </p>
-            </div>
-          )}
-        </div>
-      </div>
-
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
-        {/* ===== Indicateurs clés ===== */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      {activeTab === "overview" && <div className={w.structured}>
+        <div className={w.summary}>
           {[
-            { label: "Formations", value: String(myCourses.length), icon: BookOpen, tint: "text-[#D69E25]", bg: "bg-[#D69E25]/12" },
-            { label: "Étudiants", value: String(totalStudents), icon: Users, tint: "text-sky-300", bg: "bg-sky-500/12" },
-            { label: "Revenus", value: `$${totalEarnings}`, icon: DollarSign, tint: "text-emerald-300", bg: "bg-emerald-500/12" },
-            { label: "Stockage", value: `${usedGb.toFixed(1)} Go`, icon: HardDrive, tint: "text-violet-300", bg: "bg-violet-500/12", sub: `/ ${center.storageQuotaGb} Go` },
-          ].map((kpi) => (
-            <div key={kpi.label} className="bg-[#011D46] border border-slate-800 rounded-2xl p-3.5 sm:p-4">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wide text-slate-400">
-                  {kpi.label}
-                </span>
-                <span className={`w-7 h-7 rounded-lg ${kpi.bg} flex items-center justify-center shrink-0`}>
-                  <kpi.icon className={`w-3.5 h-3.5 ${kpi.tint}`} />
-                </span>
-              </div>
-              <p className="text-lg sm:text-2xl font-black tabular-nums truncate">{kpi.value}</p>
-              {kpi.sub && <p className="text-[10px] text-slate-500 truncate">{kpi.sub}</p>}
-            </div>
-          ))}
+            { icon: BookOpen, name: "Formations rattachées", value: String(myCourses.length) },
+            { icon: Users, name: "Inscriptions aux cours", value: myCourses.some(course => Number.isFinite(course.studentsCount)) ? String(totalStudents) : "—" },
+            { icon: HardDrive, name: "Stockage vidéo", value: usedLabel },
+          ].map(({ icon: Icon, name, value }) => <div key={name} className={w.stat}>
+            <span className={w.statIcon}><Icon className={w.icon} /></span><div><strong>{value}</strong><p>{name}</p></div>
+          </div>)}
         </div>
-
-        {/* ===== Gains des 7 derniers jours ===== */}
-        <div className="bg-[#011D46] border border-slate-800 rounded-2xl p-4 sm:p-5">
-          <div className="flex items-start justify-between gap-3 mb-4">
-            <div>
-              <h3 className="text-xs sm:text-sm font-black flex items-center gap-2">
-                <TrendingUp className="w-4 h-4 text-[#D69E25]" />
-                Gains — 7 derniers jours
-              </h3>
-              <p className="text-[10px] text-slate-500 mt-0.5">
-                Part formateur des ventes enregistrées (net de commission)
-              </p>
-            </div>
-            <div className="text-right shrink-0">
-              <p className="text-lg sm:text-xl font-black text-emerald-300 tabular-nums">${weeklyTotal.toFixed(2)}</p>
-              <p className="text-[10px] text-slate-500">cette semaine</p>
-            </div>
-          </div>
-
-          <div className="flex items-end justify-between gap-1.5 h-28">
-            {weeklyEarnings.map((d, i) => (
-              <div key={i} className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end">
-                <span className="text-[9px] font-bold text-slate-400 tabular-nums">
-                  {d.amount > 0 ? `$${d.amount.toFixed(0)}` : ""}
-                </span>
-                <div
-                  className="w-full rounded-t-md bg-gradient-to-t from-[#AB6F10] to-[#D69E25] transition-all"
-                  style={{ height: `${Math.max((d.amount / weeklyMax) * 100, d.amount > 0 ? 6 : 2)}%`, minHeight: 3 }}
-                  title={`${d.amount.toFixed(2)} $`}
-                />
-              </div>
-            ))}
-          </div>
-          <div className="flex items-center justify-between gap-1.5 mt-1.5">
-            {weeklyEarnings.map((d, i) => (
-              <span key={i} className="flex-1 text-center text-[9px] font-bold uppercase text-slate-500">
-                {d.day.toLocaleDateString("fr-FR", { weekday: "short" }).replace(".", "")}
-              </span>
-            ))}
-          </div>
-        </div>
-
-        {/* Navigation (onglets) — même langage visuel que l'espace vendeur */}
-        <div className="flex items-center gap-1.5 overflow-x-auto border-b border-slate-800 pb-2 [scrollbar-width:none]">
-          {[
-            { id: "overview" as const, label: "Tableau de bord", icon: TrendingUp },
-            { id: "lectures" as const, label: `Formations (${myCourses.length})`, icon: BookOpen },
-            { id: "storage" as const, label: "Stockage & vidéos", icon: HardDrive },
-          ].map((tab) => {
-            const Icon = tab.icon;
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-[11px] font-bold transition-colors sm:text-xs ${
-                  isActive
-                    ? "bg-[#D69E25] text-[#021231]"
-                    : "border border-transparent text-slate-400 hover:bg-white/5 hover:text-white"
-                }`}
-              >
-                <Icon className={`h-4 w-4 ${isActive ? "text-[#021231]" : "text-[#D69E25]"}`} />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Overview */}
-        {activeTab === "overview" && (
-          <div className="space-y-6">
-            {/* Vue d'ensemble : chiffres et courbes issus de la base */}
-            <SellerOverview role="instructor" />
-
-            {!center.feePaid && (
-              <div className="bg-amber-500/10 border border-amber-500/40 rounded-3xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <p className="text-sm font-black text-amber-200">Centre en attente d'activation</p>
-                  <p className="text-xs text-amber-100/80">
-                    Réglez les frais d'ouverture (2 $ US) pour activer votre centre.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onPayCenterFee?.(center)}
-                  className="shrink-0 px-4 py-2.5 rounded-xl bg-[#D69E25] text-[#021231] font-black text-xs hover:bg-amber-400 transition"
-                >
-                  Payer les frais (2 $ US)
-                </button>
-              </div>
-            )}
-            <div className="bg-[#011D46] border border-slate-800 rounded-3xl p-6 space-y-4">
-              <h3 className="font-bold text-sm flex items-center gap-2">
-                <HardDrive className="w-4 h-4 text-[#D69E25]" /> Stockage Vidéo (4 GB inclus)
-              </h3>
-              <div className="w-full bg-slate-800 rounded-full h-2.5 overflow-hidden">
-                <div className="bg-[#D69E25] h-2.5 rounded-full" style={{ width: `${usedPct}%` }} />
-              </div>
-              <p className="text-xs text-slate-300">
-                {usedGb.toFixed(2)} GB utilisés sur {center.storageQuotaGb} GB
-                {usedPct >= 90 ? " — Vous avez atteint la limite, ajoutez de l'espace." : " — Vidéos de vos formations hébergées sur Cloudflare R2."}
-              </p>
-              {usedPct >= 90 && (
-                <button
-                  onClick={() => setActiveTab("storage")}
-                  className="px-4 py-2 bg-[#D69E25] text-[#021231] font-bold text-xs rounded-xl hover:bg-amber-400 transition"
-                >
-                  Acheter plus d'espace
-                </button>
-              )}
-            </div>
-
-            {myCourses.length === 0 ? (
-              <div className="bg-[#011D46] border border-slate-800 rounded-3xl p-12 text-center space-y-4">
-                <BookOpen className="w-12 h-12 text-slate-500 mx-auto" />
-                <h3 className="text-lg font-bold">Aucune formation publiée</h3>
-                <p className="text-xs text-slate-400">Ajoutez votre première formation pour commencer à vendre.</p>
-                <button onClick={() => setActiveTab("add")} className="px-6 py-3 bg-[#D69E25] text-[#021231] font-bold text-xs rounded-xl hover:bg-amber-400 transition">
-                  Ajouter une Formation
-                </button>
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4 lg:gap-6">
-                {myCourses.map((c) => (
-                  <div key={c.id} className="bg-[#011D46] border border-slate-800 rounded-3xl overflow-hidden">
-                    {/* ===== Suspension : motif, fonds gelés, demande d'examen ===== */}
-                    {c.moderationStatus === "suspended" && (
-                      <div className="space-y-2 border-b border-red-500/40 bg-red-500/10 p-3">
-                        <p className="flex items-center gap-1.5 text-[11px] font-black text-red-300">
-                          <EyeOff className="w-3.5 h-3.5" /> Formation suspendue
-                          {c.fundsFrozen ? " — fonds gelés" : ""}
-                        </p>
-                        <p className="text-[10px] leading-tight text-red-200/90">
-                          Motif : {c.moderationReason || "Non-conformité aux règles de la plateforme."}
-                        </p>
-                        {c.appealStatus === "pending" ? (
-                          <p className="text-[10px] font-bold text-amber-300">
-                            Demande d'examen envoyée — en attente de l'administration.
-                          </p>
-                        ) : (
-                          <button
-                            onClick={async () => {
-                              const message = window.prompt(
-                                "Expliquez pourquoi votre formation respecte les règles (contenu authentique, droits d'auteur, pas de fausses promesses…).",
-                                ""
-                              );
-                              if (message === null) return;
-                              if (!message.trim()) {
-                                alert("La demande doit contenir une explication.");
-                                return;
-                              }
-                              const res = await apiWritePlatform("appeal-moderation", {
-                                targetType: "course",
-                                targetId: c.id,
-                                message: message.trim(),
-                              });
-                              if (res.success) {
-                                alert("Demande d'examen envoyée à l'administration.");
-                                window.location.reload();
-                              } else {
-                                alert(res.error || "Envoi impossible.");
-                              }
-                            }}
-                            className="w-full rounded-lg bg-[#D69E25] px-2 py-1.5 text-[10px] font-black text-[#021231] hover:bg-amber-400 transition"
-                          >
-                            Demander un examen
-                          </button>
-                        )}
-                      </div>
-                    )}
-                    {c.image ? (
-                      <img src={c.image} alt={c.title} className="w-full h-32 object-cover" />
-                    ) : (
-                      <div className="w-full h-32 bg-slate-800 flex items-center justify-center">
-                        <Video className="w-8 h-8 text-slate-600" />
-                      </div>
-                    )}
-                    <div className="p-4 space-y-2">
-                      <span className="text-[10px] text-[#D69E25] font-bold uppercase">{c.categoryLabel}</span>
-                      <h4 className="font-bold text-sm line-clamp-2">{c.title}</h4>
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-black text-[#D69E25]">${c.price}</span>
-                        <span className="text-slate-400">{c.studentsCount} étudiants</span>
-                      </div>
-                      <div className="flex items-center gap-2 pt-2">
-                        <button
-                          onClick={() => {
-                            setEditingCourseId(c.id);
-                            setEditingCourse(c);
-                            setTitle(c.title);
-                            setCategory(String(c.category || (c as any).categoryId || "ai"));
-    setCategoryLabel(String(c.categoryLabel || c.category || "Intelligence Artificielle"));
-                            setPrice(c.price || 25);
-                            setDescription(c.description || "");
-                            setImage(c.image || "");
-                            setDurationHours(c.durationHours || 1);
-                            setLessonsCount(c.lessonsCount || 1);
-                            setLevel(
-                              String(c.level || (c as any).level || "Debutant")
-                                .normalize("NFD")
-                                .replace(/[\u0300-\u036f]/g, "")
-                                .replace(/\s+/g, "_")
-                                .replace(/[^a-zA-Z0-9_]/g, "")
-                            );
-                            setChapters(
-                              (c.chapters || []).map((ch: any) => ({
-                                title: ch.title,
-                                lessons: (ch.lessons || []).map((l: any) => ({
-                                  title: l.title,
-                                  duration: l.duration || "15 min",
-                                  type: toLocalLessonType(l),
-                                  videoUrl: l.videoUrl || "",
-                                  content: l.content || "",
-                                  videoProtected: (l as any).videoProtected,
-                                  videoCodeHash: (l as any).videoCodeHash || "",
-                                })),
-                              }))
-                            );
-                            setQuizQuestions(
-                              (c.quiz || []).map((question) => ({
-                                ...question,
-                                correctAnswer: question.correctAnswer ?? 0,
-                              }))
-                            );
-                            setActiveTab("add");
-                          }}
-                          className="px-2 py-1.5 bg-sky-500/20 text-sky-300 border border-sky-500/30 rounded-lg text-[10px] font-bold"
-                        >
-                          Modifier
-                        </button>
-                        <button onClick={() => onSuspendCourse(c.id)} className="flex-1 py-1.5 bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1">
-                          <EyeOff className="w-3 h-3" /> Suspendre
-                        </button>
-                        <button onClick={() => askDeleteCourse(c.id, c.title)} className="p-1.5 bg-red-500/20 text-red-400 rounded-lg">
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Lectures list */}
-        {activeTab === "lectures" && (
-          <div className="space-y-3">
-            {myCourses.map((c) => (
-              <div key={c.id} className="bg-[#011D46] border border-slate-800 rounded-2xl p-4 flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <Video className="w-5 h-5 text-[#D69E25]" />
-                  <div>
-                    <p className="font-bold text-sm">{c.title}</p>
-                    <p className="text-[10px] text-slate-400">{c.lessonsCount} leçons • {c.durationHours}h • ${c.price}</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => {
-                      setEditingCourseId(c.id);
-                      setEditingCourse(c);
-                      setTitle(c.title);
-                      setCategory(String(c.category || (c as any).categoryId || "ai"));
-    setCategoryLabel(String(c.categoryLabel || c.category || "Intelligence Artificielle"));
-                      setPrice(c.price || 25);
-                      setDescription(c.description || "");
-                      setImage(c.image || "");
-                      setDurationHours(c.durationHours || 1);
-                      setLessonsCount(c.lessonsCount || 1);
-                      setLevel(
-                        String(c.level || (c as any).level || "Debutant")
-                          .normalize("NFD")
-                          .replace(/[\u0300-\u036f]/g, "")
-                          .replace(/\s+/g, "_")
-                          .replace(/[^a-zA-Z0-9_]/g, "")
-                      );
-                      setChapters(
-                        (c.chapters || []).map((ch: any) => ({
-                          title: ch.title,
-                          lessons: (ch.lessons || []).map((l: any) => ({
-                            title: l.title,
-                            duration: l.duration || "15 min",
-                            type: toLocalLessonType(l),
-                            videoUrl: l.videoUrl || "",
-                            content: l.content || "",
-                            videoProtected: (l as any).videoProtected,
-                            videoCodeHash: (l as any).videoCodeHash || "",
-                          })),
-                        }))
-                      );
-                      setQuizQuestions(
-                        (c.quiz || []).map((question) => ({
-                          ...question,
-                          correctAnswer: question.correctAnswer ?? 0,
-                        }))
-                      );
-                      setActiveTab("add");
-                    }}
-                    className="px-3 py-1.5 bg-sky-500/20 text-sky-300 border border-sky-500/30 rounded-lg text-[10px] font-bold"
-                  >
-                    Modifier
-                  </button>
-                  <button onClick={() => onSuspendCourse(c.id)} className="px-3 py-1.5 bg-amber-500/20 text-amber-300 rounded-lg text-[10px] font-bold">Suspendre</button>
-                  <button onClick={() => askDeleteCourse(c.id, c.title)} className="px-3 py-1.5 bg-red-500/20 text-red-400 rounded-lg text-[10px] font-bold">Supprimer</button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
+        <section className={w.panel} aria-label="Activité réelle"><SellerOverview role="instructor" /></section>
+        <InstructorCourseList {...courseListProps} compact onViewAll={() => setActiveTab("lectures")} />
+      </div>}
+      {activeTab === "lectures" && <InstructorCourseList {...courseListProps} />}
         {/* Add course */}
         {activeTab === "add" && (
           <div
             id="course-form"
-            className="bg-[#011D46] border border-[#D69E25]/40 rounded-3xl p-6 sm:p-8 space-y-5 max-w-2xl"
+            className={w.panel + " " + w.editor + " space-y-5"}
           >
             <h3 className="font-bold text-base flex items-center gap-2">
-              <Plus className="w-5 h-5 text-[#D69E25]" /> Publier une nouvelle Formation
+              <Plus className={w.icon} /> {editingCourseId ? "Modifier la formation" : "Préparer une nouvelle formation"}
             </h3>
 
-            {/* Mode d'emploi : l'ordre des étapes évite les blocages */}
-            <div className="rounded-2xl border border-[#D69E25]/30 bg-[#D69E25]/10 p-4 space-y-2">
-              <p className="text-xs font-black text-[#D69E25] flex items-center gap-2">
-                <Info className="w-4 h-4" /> Comment publier une formation (dans cet ordre)
-              </p>
-              <ol className="list-inside list-decimal space-y-1 text-[11px] text-slate-200">
-                <li>
-                  <strong>Informations</strong> : titre, catégorie, prix et image de couverture.
-                </li>
-                <li>
-                  <strong>Chapitre</strong> : créez d&apos;abord un chapitre (ex. « Fondamentaux »).
-                </li>
-                <li>
-                  <strong>Leçons</strong> : ajoutez ensuite les leçons (vidéo, PDF ou article)
-                  <em> à l&apos;intérieur de ce chapitre</em>.
-                </li>
-                <li>
-                  <strong>Publication</strong> : vérifiez le programme puis publiez — la formation
-                  apparaît dans l&apos;Académie.
-                </li>
-              </ol>
-              <p className="text-[10px] text-amber-200/90">
-                Une leçon ne peut pas être ajoutée sans chapitre : c&apos;est ce qui garantit un
-                programme clair pour les apprenants.
-              </p>
-            </div>
-            <div>
+            <ol className={w.steps} aria-label="Préparation de la formation">
+              <li><a href="#cours-informations" data-complete={!!title.trim()}><strong>1. Informations</strong><small>{title.trim() ? "Titre renseigné" : "Titre à renseigner"}</small></a></li>
+              <li><a href="#cours-programme" data-complete={editorLessonCount > 0}><strong>2. Programme</strong><small>{chapters.length} chapitre(s) · {editorLessonCount} leçon(s)</small></a></li>
+              <li><a href="#cours-quiz" data-complete={quizQuestions.length > 0}><strong>3. Quiz</strong><small>{quizQuestions.length} question(s)</small></a></li>
+              <li><a href="#cours-publication"><strong>4. Publication</strong><small>Vérifier puis enregistrer</small></a></li>
+            </ol>
+            <p className={w.muted}>Ajoutez au moins un chapitre pour organiser vos leçons. Vérifiez le programme avant de publier.</p>
+            <div id="cours-informations">
               <label className="text-xs text-slate-300 block mb-1 font-bold">Titre de la formation *</label>
               <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Ex: Masterclass IA 2026" className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 text-white" />
             </div>
@@ -1103,7 +634,7 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
             </div>
 
             {/* ===== ÉDITEUR CHAPITRES & LEÇONS (vidéos) ===== */}
-            <div className="pt-4 border-t border-slate-800 space-y-4">
+            <div id="cours-programme" className="pt-4 border-t border-slate-800 space-y-4">
               <h4 className="font-bold text-sm text-[#D69E25] flex items-center gap-2">
                 <Video className="w-4 h-4" /> Chapitres & Leçons (Vidéos, PDF & Articles)
               </h4>
@@ -1267,7 +798,7 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
                             }
                             if (usedBytes + file.size > quotaBytes) {
                               alert(
-                                `Stockage du centre atteint (${quotaGb} Go utilisés) : supprimez d'abord des vidéos pour libérer de l'espace avant d'en uploader de nouvelles.`
+                                `Stockage du centre atteint (${uploadQuotaGb} Go utilisés) : supprimez d'abord des vidéos pour libérer de l'espace avant d'en uploader de nouvelles.`
                               );
                               if (videoFileRef.current) videoFileRef.current.value = "";
                               return;
@@ -1421,7 +952,7 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
                             }
                             if (usedBytes + file.size > quotaBytes) {
                               alert(
-                                `Stockage du centre atteint (${quotaGb} Go utilisés) : supprimez d'abord des fichiers pour libérer de l'espace avant d'en uploader de nouveaux.`
+                                `Stockage du centre atteint (${uploadQuotaGb} Go utilisés) : supprimez d'abord des fichiers pour libérer de l'espace avant d'en uploader de nouveaux.`
                               );
                               if (pdfFileRef.current) pdfFileRef.current.value = "";
                               return;
@@ -1584,7 +1115,7 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
             </div>
 
             {/* ===== ÉDITEUR QUIZ D'ÉVALUATION ===== */}
-            <div className="pt-4 border-t border-slate-800 space-y-4">
+            <div id="cours-quiz" className="pt-4 border-t border-slate-800 space-y-4">
               <h4 className="font-bold text-sm text-[#D69E25] flex items-center gap-2">
                 <DollarSign className="w-4 h-4" /> Quiz d'Évaluation
               </h4>
@@ -1663,7 +1194,7 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
               </div>
             </div>
 
-            <button
+            <button id="cours-publication"
               onClick={async () => {
                 if (!title.trim()) { alert("Veuillez indiquer un titre."); return; }
                 // AJOUT AUTOMATIQUE : la leçon en cours est enregistrée sans obliger
@@ -1842,7 +1373,7 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
                 setShowCourseSuccess(true);
                 // On affiche immédiatement la liste des formations : le formateur
                 // voit sa publication sans avoir à changer d'onglet.
-                setActiveTab("overview");
+                setActiveTab("lectures");
               }}
               className="w-full py-3.5 bg-[#D69E25] text-[#021231] font-black text-xs rounded-xl hover:bg-amber-400 transition shadow-lg flex items-center justify-center gap-2"
             >
@@ -1852,61 +1383,34 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
           </div>
         )}
 
-        {/* Storage */}
-        {activeTab === "storage" && (
-          <div className="space-y-6">
-            <div className="bg-[#011D46] border border-slate-800 rounded-3xl p-6 space-y-4 max-w-2xl">
-              <h3 className="font-bold text-sm flex items-center gap-2">
-                <HardDrive className="w-4 h-4 text-[#D69E25]" /> Quota de Stockage Vidéo
-              </h3>
-              <div className="w-full bg-slate-800 rounded-full h-3 overflow-hidden">
-                <div className="bg-[#D69E25] h-3 rounded-full" style={{ width: `${usedPct}%` }} />
-              </div>
-              <p className="text-xs text-slate-300">{usedGb.toFixed(2)} GB / {center.storageQuotaGb} GB utilisés — {usedPct.toFixed(0)}%</p>
-            </div>
 
-            <div className="bg-[#011D46] border border-slate-800 rounded-3xl p-6 space-y-4 max-w-2xl">
-              <h3 className="font-bold text-sm">Acheter de l'espace supplémentaire</h3>
-              <p className="text-xs text-slate-400">Augmentez votre quota au-delà des 4 GB offerts. Tarifs configurables par l'admin.</p>
-              <div className="grid grid-cols-3 gap-3">
-                {[
-                  { gb: 10, usd: 3 },
-                  { gb: 25, usd: 6 },
-                  { gb: 50, usd: 10 },
-                ].map((p) => (
-                  <button
-                    key={p.gb}
-                    onClick={() => onBuyStorage(center, p.gb, p.usd)}
-                    className="p-4 border border-slate-700 rounded-2xl text-center hover:border-[#D69E25] transition bg-[#021231]"
-                  >
-                    <span className="block text-xl font-black text-[#D69E25]">{p.gb} GB</span>
-                    <span className="block text-[10px] text-slate-300">${p.usd} US</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {storagePurchases.length > 0 && (
-              <div className="bg-[#011D46] border border-slate-800 rounded-3xl p-6 space-y-2 max-w-2xl">
-                <h4 className="font-bold text-sm">Historique d'achat d'espace</h4>
-                {storagePurchases.filter((p) => p.instructorId === center.ownerId).map((p) => (
-                  <div key={p.id} className="flex items-center justify-between text-xs border-b border-slate-800 pb-2">
-                    <span className="text-slate-300">{p.amountGb} GB</span>
-                    <span className="text-[#D69E25] font-bold">${p.amountUsd}</span>
-                    <span className="text-emerald-400">{p.status}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
+      {activeTab === "storage" && <div className={w.structured}>
+        <section className={w.panel}>
+          <div className={w.headerRow}><div><h2 className={w.sectionTitle}>Stockage vidéo</h2><p className={w.muted}>{hasRealQuota ? usedLabel + " utilisés" : "Aucun quota confirmé pour cet espace."}</p></div><HardDrive className={w.icon} /></div>
+          {hasRealQuota && <progress className={w.storageProgress} aria-label="Utilisation du stockage vidéo" value={usedPct} max={100} />}
+        </section>
+        {center.id ? <section className={w.panel}>
+          <h2 className={w.sectionTitle}>Ajouter de l’espace</h2><p className={w.muted}>Vérifiez le montant définitif à l’étape du paiement.</p>
+          <div className={w.planGrid}>{[{ gb: 10, usd: 3 }, { gb: 25, usd: 6 }, { gb: 50, usd: 10 }].map(plan => (
+            <button key={plan.gb} type="button" className={w.secondary} onClick={() => onBuyStorage(center, plan.gb, plan.usd)}><strong>{plan.gb} Go</strong><small>Voir le prix et le paiement</small></button>
+          ))}</div>
+        </section> : <div className={w.notice}><div><strong>Configurez d’abord votre centre</strong><p className={w.muted}>Vous pourrez ensuite consulter et augmenter son quota.</p></div>
+          <button type="button" className={w.secondary} onClick={() => setShowCenterSetup(true)}>Configurer mon centre</button>
+        </div>}
+        {accountStoragePurchases.length > 0 && <section className={w.panel}>
+          <h2 className={w.sectionTitle}>Historique d’achat</h2>
+          <ul className={w.structured + " mt-3"}>{accountStoragePurchases.map(purchase => <li className={w.notice} key={purchase.id}>
+            <strong>{purchase.amountGb} Go</strong><span className={w.muted}>{formatFcfa(purchase.amountUsd, rate)}</span><span className={w.badge}>{purchase.status}</span>
+          </li>)}</ul>
+        </section>}
+      </div>}
 
         {/* Popup de confirmation d'enregistrement de la formation */}
         <SuccessConfirmationModal
           isOpen={showCourseSuccess}
           onClose={() => setShowCourseSuccess(false)}
           title="Formation enregistrée !"
-          message="Votre formation a bien été enregistrée en base et publiée. Elle est maintenant visible dans la liste de vos formations ci-dessus (et sur la plateforme)."
+          message="Votre formation est enregistrée. Retrouvez son statut de publication dans la liste de vos formations."
         />
 
         {/* ===== Règles de publication (anti-abus) ===== */}
@@ -2054,7 +1558,6 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
             </div>
           </div>
         )}
-      </div>
     </div>
   );
 };

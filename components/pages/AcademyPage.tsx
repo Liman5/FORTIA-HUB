@@ -2,6 +2,7 @@
 
 import React, { useSyncExternalStore } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { courseDetailHref } from "@/lib/data/courseLearnLink";
 import { useAppStore } from "@/lib/store/AppStore";
 import { useCatalog, useCommerce, useUi } from "@/lib/store/domains/contexts";
 import { CourseCatalog } from "@/components/CourseCatalog";
@@ -35,7 +36,7 @@ const getServerSnapshot = () => false;
 export function AcademyPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { setSelectedCourseForPlayer, searchQuery, setSearchQuery } = useUi();
+  const { searchQuery, setSearchQuery } = useUi();
   const {
     courses,
     trainingCenters,
@@ -96,7 +97,7 @@ export function AcademyPage() {
 
   const handleOpenFirstCourse = () => {
     if (courses.length > 0) {
-      setSelectedCourseForPlayer(courses[0]);
+      router.push(courseDetailHref(courses[0]));
     }
   };
 

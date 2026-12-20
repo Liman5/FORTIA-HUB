@@ -14,10 +14,10 @@ import {
   Star,
   UserCheck,
 } from "lucide-react";
-import { useAuth, useCommerce, useUi } from "@/lib/store/domains/contexts";
-import type { Course } from "@/lib/types";
-
-const FCFA_RATE = 600;
+import { useAuth, useCommerce } from "@/lib/store/domains/contexts";
+import { courseLearnHref } from "@/lib/data/courseLearnLink";
+import { useAppStore } from "@/lib/store/AppStore";
+import { formatPricePair, resolveMoneyConfig } from "@/lib/data/currency";
 
 export interface CourseDetailData {
   id: string;
@@ -59,41 +59,17 @@ export function CourseDetail({
 }) {
   const router = useRouter();
   const { addToCart } = useCommerce();
-  const { setSelectedCourseForPlayer } = useUi();
-  const { isUserLoggedIn } = useAuth();
+  const { isUserLoggedIn, userProfile } = useAuth();
+  const { siteContent } = useAppStore();
 
   const price = Number(course.price) || 0;
   const isFree = price === 0;
-  const fcfa = Math.round(price * FCFA_RATE);
+  const displayPrice = formatPricePair(price, resolveMoneyConfig(siteContent));
+  const progress = Number(userProfile?.courseProgress?.[course.id]) || 0;
   const lessonsCount =
     course.lessonsCount || course.chapters.reduce((total, chapter) => total + chapter.lessons.length, 0);
 
-  /** Ouvre le lecteur : les chapitres et vidéos sont chargés par le lecteur. */
-  const openPlayer = () => {
-    const playerCourse = {
-      id: course.id,
-      title: course.title,
-      slug: course.slug,
-      categoryLabel: course.categoryLabel,
-      description: course.description,
-      price,
-      image: course.image,
-      level: course.level,
-      durationHours: course.durationHours,
-      lessonsCount,
-      rating: course.rating,
-      reviewsCount: course.reviewsCount,
-      studentsCount: course.studentsCount,
-      chapters: [],
-      quiz: [],
-      instructor: {
-        name: course.instructorName,
-        role: course.instructorRole,
-        avatar: course.instructorAvatar,
-      },
-    } as unknown as Course;
-    setSelectedCourseForPlayer(playerCourse);
-  };
+  const openPlayer = () => router.push(courseLearnHref(course));
 
   const buy = () => {
     if (!isUserLoggedIn && !isLoggedIn) {
@@ -232,11 +208,9 @@ export function CourseDetail({
                   {hasAccess ? "Vous avez accès à cette formation" : "Tarif de la formation"}
                 </p>
                 <p className="text-3xl font-black text-[#D69E25] leading-none mt-1">
-                  {isFree ? "Gratuit" : `${fcfa.toLocaleString("fr-FR")} FCFA`}
+                  {displayPrice.primary}
                 </p>
-                {!isFree && (
-                  <p className="text-xs text-slate-400 font-semibold mt-1">soit {price.toFixed(2)} $ USD</p>
-                )}
+                {displayPrice.secondary && <p className="text-xs text-slate-400 font-semibold mt-1">{displayPrice.secondary}</p>}
               </div>
 
               {hasAccess ? (
@@ -245,7 +219,7 @@ export function CourseDetail({
                   className="w-full rounded-xl bg-emerald-600 hover:bg-emerald-500 px-4 py-3 text-xs font-black uppercase tracking-wide text-white flex items-center justify-center gap-2 transition"
                 >
                   <Play className="w-4 h-4 fill-current" />
-                  Continuer la formation
+                  {progress >= 100 ? "Revoir la formation" : progress > 0 ? "Reprendre la formation" : "Commencer la formation"}
                 </button>
               ) : (
                 <button
@@ -259,7 +233,7 @@ export function CourseDetail({
 
               <ul className="space-y-1.5 text-[11px] text-slate-300">
                 <li className="flex items-center gap-1.5">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Accès immédiat après paiement
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> {isFree ? "Formation en accès libre" : "Accès après confirmation du paiement"}
                 </li>
                 <li className="flex items-center gap-1.5">
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Suivi de progression enregistré
@@ -268,13 +242,13 @@ export function CourseDetail({
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Attestation officielle avec QR code
                 </li>
                 <li className="flex items-center gap-1.5">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Wave · Orange Money · Carte · PayPal
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Moyens de paiement disponibles dans le panier
                 </li>
               </ul>
 
               <p className="text-[10px] text-slate-500 leading-relaxed">
                 {hasAccess
-                  ? "Votre achat est reconnu : la formation est disponible dans Ma Bibliothèque."
+                  ? "Vous pouvez ouvrir le lecteur pour retrouver les vidéos, leçons et quiz."
                   : "Le paiement se finalise dans votre panier. Dès validation, la formation est débloquée automatiquement."}
               </p>
             </div>

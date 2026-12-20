@@ -14,7 +14,7 @@ import { jwtVerify } from "jose";
 const SESSION_COOKIE_NAME = "fh_session";
 
 export const config = {
-  matcher: ["/member/:path*", "/settings/:path*", "/notifications/:path*", "/messages/:path*"],
+  matcher: ["/member/:path*", "/settings/:path*", "/notifications/:path*", "/messages/:path*", "/course/:slug/learn"],
 };
 
 export async function proxy(req: NextRequest) {
@@ -25,7 +25,13 @@ export async function proxy(req: NextRequest) {
     // Page privée demandée sans session valide → redirection vers la connexion.
     const loginUrl = req.nextUrl.clone();
     loginUrl.pathname = "/login";
-    loginUrl.searchParams.set("next", req.nextUrl.pathname);
+    const reader = /^\/course\/[^/]+\/learn\/?$/.test(req.nextUrl.pathname);
+    const lesson = reader ? req.nextUrl.searchParams.get("lesson") : null;
+    const next = reader && lesson && lesson.length <= 128
+      ? req.nextUrl.pathname + "?" + new URLSearchParams({ lesson }).toString()
+      : req.nextUrl.pathname;
+    if (reader) loginUrl.search = "";
+    loginUrl.searchParams.set("next", next);
     return NextResponse.redirect(loginUrl);
   }
 

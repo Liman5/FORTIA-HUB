@@ -4,7 +4,8 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 
 import Link from "next/link";
 import { ArrowRight, Award, BookOpen, CheckCircle2, Download, Loader2, Lock, Play, Receipt, ShoppingBag, Star } from "lucide-react";
 import { useAppStore } from "@/lib/store/AppStore";
-import { useAuth, useCatalog, useMarketplace, useUi } from "@/lib/store/domains/contexts";
+import { courseLearnHref } from "@/lib/data/courseLearnLink";
+import { useAuth, useCatalog, useMarketplace } from "@/lib/store/domains/contexts";
 import { ContactInstructorButton } from "@/components/messaging/ContactInstructorButton";
 import { QrCodeImage } from "@/components/ui/QrCodeImage";
 import { downloadOrderReceipt, fetchReceipts, type ReceiptSummary } from "@/lib/services/receiptsClient";
@@ -52,7 +53,6 @@ export function LibraryPage() {
   const { isUserLoggedIn, userProfile, sessionChecking, myOrders } = useAuth();
   const { courses, ensureCoursesByIds } = useCatalog();
   const { marketplaceProducts } = useMarketplace();
-  const { setSelectedCourseForPlayer } = useUi();
   const [tab, setTab] = useState<Tab>("courses");
   const [receiptState, setReceiptState] = useState<Receipts | null>(null);
   const [receiptRetry, setReceiptRetry] = useState(0);
@@ -200,8 +200,8 @@ export function LibraryPage() {
                     <progress value={progress} max={100} aria-label={"Progression : " + title} />
                   </div>
                   <div className={styles.actions}>
-                    <button type="button" className={styles.cta} onClick={() => setSelectedCourseForPlayer(course)}><Play className={styles.icon} />
-                      {progress >= 100 ? "Revoir" : progress > 0 ? "Reprendre" : "Commencer"}</button>
+                    <Link href={courseLearnHref(course)} prefetch={false} className={styles.cta}><Play className={styles.icon} aria-hidden="true" />
+                      {progress >= 100 ? "Revoir" : progress > 0 ? "Reprendre" : "Commencer"}</Link>
                   </div>
                   <div className={styles.actions}>
                     <div className={styles.contact}><ContactInstructorButton courseId={course.id} compact label="Formateur" /></div>

@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
 import { 
   Store, 
   ShoppingBag, 
@@ -16,19 +15,14 @@ import {
   ArrowUpRight,
   Award, 
   Settings, 
-  CreditCard, 
   Smartphone, 
-  Download, 
   Clock, 
-  AlertCircle,
   ExternalLink,
   ShieldCheck,
   PackageCheck,
   ArrowRight,
   ArrowLeft,
   Check,
-  Wand2,
-  ChevronDown,
   BadgeCheck,
   Copyright,
   FileCheck,
@@ -36,6 +30,7 @@ import {
   X,
   Share2,
   QrCode,
+  Search,
   Info
 } from 'lucide-react';
 import { 
@@ -56,6 +51,15 @@ import { ProductDeliverableUploader, DeliverableFile } from './ProductDeliverabl
 import { StoreImageUploader } from './StoreImageUploader';
 import { enhanceTitle, enhanceDescription, enhanceFeatures } from '../utils/aiEnhancer';
 import { SuccessConfirmationModal } from './SuccessConfirmationModal';
+import { ContentCover } from "@/components/discovery/ContentCover";
+import { FortiaArtwork } from "@/components/discovery/FortiaArtwork";
+import { useAppStore } from "@/lib/store/AppStore";
+import { formatFcfa, resolveMoneyConfig, usdToFcfa } from "@/lib/data/currency";
+import styles from "./vendor-workspace.module.css";
+
+function searchText(value: string) {
+  return value.toLocaleLowerCase("fr-FR").normalize("NFD").replace(/\p{M}/gu, "");
+}
 
 /**
  * Codes acceptés par l'enum SQL `product_type`. Le type technique enregistré
@@ -109,6 +113,8 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
   onRequestPayout,
   onViewPublicStore
 }) => {
+  const { siteContent } = useAppStore();
+  const money = resolveMoneyConfig(siteContent);
   const [activeTab, setActiveTab] = useState<'analytics' | 'products' | 'orders' | 'settings'>('analytics');
   const [showSuccess, setShowSuccess] = useState(false);
   /* Partage de la boutique publique : lien copié ou feuille de partage native. */
@@ -149,20 +155,24 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
   /* ---- Catalogue : recherche, filtre de statut, sélection multiple, analyse ---- */
   const [productQuery, setProductQuery] = useState('');
   const [productStatus, setProductStatus] = useState<'all' | 'published' | 'draft'>('all');
+  const [productCategory, setProductCategory] = useState("");
   const [selectedProducts, setSelectedProducts] = useState<string[]>([]);
   const [analyticsProductId, setAnalyticsProductId] = useState<string | null>(null);
   const [orderQuery, setOrderQuery] = useState('');
   const [orderStatus, setOrderStatus] = useState<string>('all');
 
+  const productCategories = [...new Set(storeProducts.map((product) => product.typeLabel?.trim()).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b, "fr"));
+  const effectiveProductCategory = productCategories.includes(productCategory) ? productCategory : "";
   const filteredStoreProducts = storeProducts.filter((product) => {
-    const query = productQuery.trim().toLowerCase();
+    const query = searchText(productQuery.trim());
     const matchesQuery =
       !query ||
-      `${product.title} ${product.description} ${product.typeLabel}`.toLowerCase().includes(query);
+      searchText(`${product.title} ${product.description} ${product.typeLabel}`).includes(query);
     const matchesStatus =
       productStatus === 'all' ||
       (productStatus === 'published' ? product.isPublished : !product.isPublished);
-    return matchesQuery && matchesStatus;
+    return matchesQuery && matchesStatus && (!effectiveProductCategory || product.typeLabel?.trim() === effectiveProductCategory);
   });
 
   const filteredStoreOrders = storeOrders.filter((order) => {
@@ -452,7 +462,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
   };
 
   return (
-    <div className="bg-[#021231] text-white min-h-screen pb-16 space-y-8 fortia-flat">
+    <div className={`${styles.workspace} fortia-flat`}>
       {/* Analyse produit (fenêtre) */}
       {analyticsProductId && (
         <ProductAnalyticsModal
@@ -468,200 +478,83 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
           onClose={() => setShowQr(false)}
         />
       )}
-      {/* Bandeau boutique : couverture, identité, indicateurs, actions */}
-      <div className="relative border-b border-slate-800 bg-[#011D46]">
-        <div className="relative h-28 w-full overflow-hidden bg-[#021231] sm:h-36">
-          {store.banner ? (
-            <img src={store.banner} alt="" className="h-full w-full object-cover" />
-          ) : (
-            <div className="h-full w-full bg-[#021231]" />
-          )}
-          <div className="absolute inset-0 bg-gradient-to-t from-[#011D46] via-[#011D46]/75 to-transparent" />
-          <div className="absolute right-3 top-3 flex flex-wrap items-center gap-1.5">
-            <span
-              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[9.5px] font-black ${
-                store.status === 'active'
-                  ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
-                  : store.status === 'pending'
-                    ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
-                    : 'border-red-400/60 bg-red-500/20 text-red-200'
-              }`}
-            >
-              <CheckCircle2 className="h-2.5 w-2.5" />
-              {store.status === 'active'
-                ? 'Boutique active'
-                : store.status === 'pending'
-                  ? 'En validation'
-                  : 'Suspendue'}
+      <div className={styles.container}>
+        <header className={styles.hero}>
+          {store.banner && <img src={store.banner} alt="" className={styles.heroBanner} />}
+          <div className={styles.heroIdentity}>
+            <span className={styles.logo}>
+              {store.logo ? <img src={store.logo} alt="" /> : <Store size={24} aria-hidden="true" />}
             </span>
-            <span
-              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[9.5px] font-black ${
-                isStoreOpen
-                  ? 'border-white/25 bg-[#021231]/70 text-white'
-                  : 'border-amber-400/60 bg-[#021231]/80 text-amber-200'
-              }`}
-            >
-              {isStoreOpen ? 'Ventes ouvertes' : 'En pause'}
-            </span>
+            <div className={styles.heroHeading}>
+              <h1>{store.name}</h1>
+              {store.ownerName && <p className={styles.heroOwner}>{store.ownerName}</p>}
+              <div className={styles.heroBadges}>
+                <span><Award size={12} aria-hidden="true" /> Vendeur Pro</span>
+                <span><CheckCircle2 size={12} aria-hidden="true" /> {store.status === "active" ? "Boutique active" : store.status === "pending" ? "En validation" : "Suspendue"}</span>
+                <span data-open={isStoreOpen}>{isStoreOpen ? "Ventes ouvertes" : "Ventes en pause"}</span>
+              </div>
+            </div>
           </div>
+          <div>
+            <div className={styles.heroActions}>
+              <button type="button" onClick={handleOpenAddProduct} className={styles.heroPrimary}><Plus size={15} aria-hidden="true" /> Nouveau produit</button>
+              <button type="button" onClick={onViewPublicStore}><ExternalLink size={14} aria-hidden="true" /> Voir la vitrine</button>
+              <button type="button" onClick={handleShareStore}><Share2 size={14} aria-hidden="true" /> Partager</button>
+              <button type="button" onClick={() => setShowQr(true)} title="QR code de la boutique"><QrCode size={14} aria-hidden="true" /> QR boutique</button>
+              <button type="button" onClick={() => setShowRules(true)} title="Règles de publication" aria-label="Règles de publication"><Info size={14} aria-hidden="true" /> Règles</button>
+            </div>
+            {shareNotice && <p className={styles.feedback} role="status">{shareNotice}</p>}
+          </div>
+        </header>
+
+        <dl className={`${styles.metrics} mt-3`} aria-label="Indicateurs de la boutique">
+          {[
+            { label: "Produits publiés", value: `${publishedCount}/${storeProducts.length}`, icon: ShoppingBag },
+            { label: "Commandes", value: String(storeOrders.length), icon: PackageCheck },
+            {
+              label: "Gains enregistrés",
+              value: `${usdToFcfa(storeOrders.reduce((sum, order) => sum + (Number(order.vendorEarningsUsd) || 0), 0), money.rate).toLocaleString("fr-FR")} FCFA`,
+              icon: TrendingUp,
+            },
+            {
+              label: "Note boutique",
+              value: Number(store.rating) > 0 ? `${Number(store.rating).toFixed(1)}/5` : "Pas encore notée",
+              icon: Award,
+            },
+          ].map(({ label, value, icon: Icon }) => (
+            <div className={styles.metric} key={label}>
+              <i aria-hidden="true"><Icon size={14} /></i>
+              <div><dt>{label}</dt><dd>{value}</dd></div>
+            </div>
+          ))}
+        </dl>
+
+        <div className={`${styles.salesNotice} mt-3`}>
+          <div>
+            <strong>{isStoreOpen ? "La boutique accepte les commandes" : "Les ventes sont en pause"}</strong>
+            <p>{isStoreOpen ? "Les clients peuvent acheter vos produits." : "La vitrine reste publique, mais les achats sont bloqués."}</p>
+          </div>
+          <button type="button" className={styles.button} onClick={handleToggleStoreOpen} aria-pressed={!isStoreOpen}>
+            {isStoreOpen ? "Mettre en pause" : "Réouvrir les ventes"}
+          </button>
         </div>
 
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="relative z-10 mt-3 flex flex-col gap-3 rounded-2xl border border-[#D69E25]/25 bg-[#011D46] p-3 shadow-lg sm:mt-5 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:p-4">
-            <div className="flex items-center gap-3">
-              <div className="shrink-0">
-                {store.logo ? (
-                  <img
-                    src={store.logo}
-                    alt={store.name}
-                    className="h-16 w-16 rounded-2xl border-2 border-[#D69E25] bg-[#021231] object-cover sm:h-20 sm:w-20"
-                  />
-                ) : (
-                  <div className="flex h-16 w-16 items-center justify-center rounded-2xl border-2 border-[#D69E25] bg-[#021231] sm:h-20 sm:w-20">
-                    <Store className="h-7 w-7 text-[#D69E25] sm:h-8 sm:w-8" />
-                  </div>
-                )}
-              </div>
-
-              <div className="min-w-0 space-y-1.5 pb-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h1 className="truncate text-lg font-black leading-tight text-white sm:text-2xl">
-                    {store.name}
-                  </h1>
-                  <span className="inline-flex items-center gap-1 rounded-full border border-[#D69E25]/40 bg-[#D69E25]/15 px-2 py-0.5 text-[9.5px] font-extrabold text-[#D69E25]">
-                    <Award className="h-2.5 w-2.5" /> Vendeur Pro
-                  </span>
-                  <button
-                    onClick={() => setShowRules(true)}
-                    title="Règles de publication (important)"
-                    aria-label="Règles de publication"
-                    className="inline-flex items-center gap-1 rounded-full border border-[#D69E25]/50 px-2 py-0.5 text-[9.5px] font-bold text-[#D69E25] transition hover:bg-[#D69E25] hover:text-[#021231]"
-                  >
-                    <Info className="h-3 w-3" /> Règles
-                  </button>
-                </div>
-                <p className="truncate text-[11px] text-slate-400">
-                  {store.ownerName} · {store.ownerEmail}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-              {shareNotice && (
-                <span className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-[10px] font-bold text-emerald-300">
-                  {shareNotice}
-                </span>
-              )}
-              <button
-                onClick={() => setShowQr(true)}
-                title="QR code de la boutique (flyers, vitrine, réseaux sociaux)"
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#D69E25]/40 bg-[#D69E25]/10 px-3 py-2 text-[11px] font-bold text-[#D69E25] transition hover:bg-[#D69E25] hover:text-[#021231]"
-              >
-                <QrCode className="h-3.5 w-3.5" />
-                QR boutique
-              </button>
-              <button
-                onClick={handleShareStore}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-[11px] font-bold text-slate-200 transition hover:border-[#D69E25]/50 hover:bg-white/10"
-              >
-                <Share2 className="h-3.5 w-3.5 text-[#D69E25]" />
-                Partager
-              </button>
-              <button
-                onClick={onViewPublicStore}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-[11px] font-bold text-slate-200 transition hover:border-[#D69E25]/50 hover:bg-white/10"
-              >
-                <ExternalLink className="h-3.5 w-3.5 text-[#D69E25]" />
-                Voir la vitrine
-              </button>
-              <button
-                onClick={handleOpenAddProduct}
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#D69E25] px-3.5 py-2 text-[11px] font-black text-[#021231] transition hover:bg-amber-400"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Nouveau produit
-              </button>
-            </div>
-          </div>
-
-          {/* Indicateurs clés de la boutique (données réelles) */}
-          <div className="grid grid-cols-2 gap-2 pb-3 sm:grid-cols-4">
-            {[
-              { label: 'Produits publiés', value: `${publishedCount}/${storeProducts.length}` },
-              { label: 'Commandes', value: String(storeOrders.length) },
-              {
-                label: 'Revenus nets',
-                value: `$${storeOrders
-                  .reduce((sum, order) => sum + (Number(order.vendorEarningsUsd) || 0), 0)
-                  .toFixed(0)}`,
-              },
-              { label: 'Note boutique', value: `${Number(store.rating || 0).toFixed(1)}/5` },
-            ].map((item) => (
-              <div key={item.label} className="rounded-xl border border-white/10 bg-[#021231]/60 px-3 py-2">
-                <p className="text-[9.5px] font-bold uppercase tracking-wide text-slate-400">{item.label}</p>
-                <p className="text-sm font-black text-white">{item.value}</p>
-              </div>
-            ))}
-          </div>
-
-          {/* Ouverture / pause des ventes */}
-          <div className="flex flex-col gap-2 rounded-xl border border-slate-800 bg-[#021231]/40 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">
-            <div className="min-w-0">
-              <p className="text-[11px] font-bold text-white">
-                {isStoreOpen ? 'Votre boutique accepte les commandes' : 'Votre boutique est en pause'}
-              </p>
-              <p className="text-[10px] text-slate-400">
-                {isStoreOpen
-                  ? 'Les clients peuvent acheter vos produits. Mettez en pause à tout moment.'
-                  : 'La vitrine reste visible mais les achats sont bloqués.'}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={handleToggleStoreOpen}
-              aria-pressed={!isStoreOpen}
-              className={`inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border px-3 py-1.5 text-[11px] font-bold transition ${
-                isStoreOpen
-                  ? 'border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
-                  : 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
-              }`}
-            >
-              {isStoreOpen ? 'Mettre en pause' : 'Réouvrir les ventes'}
+        <nav className={`${styles.tabs} mt-2`} aria-label="Gestion de la boutique">
+          {[
+            { id: "analytics" as const, label: "Vue d’ensemble", icon: TrendingUp },
+            { id: "products" as const, label: "Produits", icon: ShoppingBag, count: storeProducts.length },
+            { id: "orders" as const, label: "Commandes", icon: PackageCheck, count: storeOrders.length },
+            { id: "settings" as const, label: "Paramètres", icon: Settings },
+          ].map(({ id, label, icon: Icon, count }) => (
+            <button key={id} type="button" onClick={() => setActiveTab(id)} aria-pressed={activeTab === id}>
+              <Icon size={15} aria-hidden="true" /> {label}
+              {count !== undefined && <span className={styles.tabCount}>{count}</span>}
             </button>
-          </div>
-
-          {/* Navigation */}
-          <div className="mt-3 flex items-center gap-1.5 overflow-x-auto border-t border-slate-800 pt-3 [scrollbar-width:none] snap-x">
-            {[
-              { id: 'analytics' as const, label: 'Tableau de bord', icon: TrendingUp },
-              { id: 'products' as const, label: `Produits (${storeProducts.length})`, icon: ShoppingBag },
-              { id: 'orders' as const, label: `Ventes (${storeOrders.length})`, icon: PackageCheck },
-              { id: 'settings' as const, label: 'Paramètres', icon: Settings },
-            ].map((tab) => {
-              const Icon = tab.icon;
-              const isActive = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`relative flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-[11px] font-bold transition-colors sm:text-xs ${
-                    isActive
-                      ? 'bg-[#D69E25] text-[#021231]'
-                      : 'border border-transparent text-slate-400 hover:bg-white/5 hover:text-white'
-                  }`}
-                >
-                  <Icon className={`h-4 w-4 ${isActive ? 'text-[#021231]' : 'text-[#D69E25]'}`} />
-                  <span>{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+          ))}
+        </nav>
       </div>
 
-      {/* Main Content Area */}
-      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 space-y-5 sm:space-y-6">
-
+      <div className={`${styles.container} ${styles.tabPanel}`}>
         {/* TAB 1: ANALYTICS & REVENUE */}
         {activeTab === 'analytics' && (
           <div className="space-y-6">
@@ -669,11 +562,11 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
             <SellerOverview role="vendor" />
 
             {/* Withdraw Funds Box */}
-            <div className="bg-[#011D46] border border-slate-800 p-5 sm:p-6 rounded-2xl flex flex-col md:flex-row items-center justify-between gap-5">
+            <div className={`${styles.panel} flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3`}>
               <div className="space-y-1 text-center md:text-left">
                 <h3 className="text-lg font-bold text-white flex items-center justify-center md:justify-start gap-2">
                   <Smartphone className="w-5 h-5 text-[#D69E25]" />
-                  <span>Demander un Retrait de vos Gains (Wave, OM, PayPal, Crypto)</span>
+                  <span>Demander un retrait</span>
                 </h3>
                 <p className="text-xs text-slate-300">
                   Retirez vos fonds directement sur votre compte Mobile Money local ou portefeuille USDT dès $20 USD.
@@ -685,45 +578,35 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
                 className="px-6 py-3.5 bg-[#D69E25] text-[#021231] font-black text-xs rounded-xl hover:bg-amber-400 transition shadow-lg shrink-0 flex items-center gap-2"
               >
                 <ArrowUpRight className="w-4 h-4" />
-                <span>Effectuer une Demande de Retrait</span>
+                <span>Demander un retrait</span>
               </button>
             </div>
 
             {/* Payout History */}
-            <div className="bg-white/[0.04] backdrop-blur-xl border border-white/10 rounded-3xl p-6 space-y-4">
+            <div className={`${styles.panel} space-y-3`}>
               <h3 className="font-bold text-sm text-white flex items-center gap-2">
                 <Clock className="w-4 h-4 text-[#D69E25]" />
-                <span>Historique des Demandes de Retrait</span>
+                <span>Historique des retraits</span>
               </h3>
 
               {payoutRequests.length === 0 ? (
                 <p className="text-xs text-slate-400 italic">Aucune demande de retrait effectuée pour le moment.</p>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs text-slate-300">
-                    <thead className="bg-white/[0.03] text-slate-400 uppercase text-[10px]">
-                      <tr>
-                        <th className="p-3">Date</th>
-                        <th className="p-3">Montant USD</th>
-                        <th className="p-3">Montant FCFA</th>
-                        <th className="p-3">Mode & Compte</th>
-                        <th className="p-3">Statut</th>
+                <div className={styles.tableWrap}>
+                  <table className={styles.table} role="table" aria-label="Historique des retraits">
+                    <thead role="rowgroup">
+                      <tr role="row">
+                        {["Date", "Montant USD", "Montant FCFA", "Mode", "Statut"].map((label) => <th key={label} role="columnheader" scope="col">{label}</th>)}
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-white/10">
-                      {payoutRequests.map((pay) => (
-                        <tr key={pay.id} className="hover:bg-white/5 transition">
-                          <td className="p-3">{pay.requestedAt}</td>
-                          <td className="p-3 font-bold text-white">${pay.amountUsd}</td>
-                          <td className="p-3 text-amber-400 font-semibold">{pay.amountFcfa.toLocaleString()} FCFA</td>
-                          <td className="p-3 text-slate-300">{pay.payoutMethod}</td>
-                          <td className="p-3">
-                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                              pay.status === 'Payé' ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
-                            }`}>
-                              {pay.status}
-                            </span>
-                          </td>
+                    <tbody role="rowgroup">
+                      {payoutRequests.map((payout) => (
+                        <tr key={payout.id} role="row">
+                          <td role="cell" data-label="Date">{payout.requestedAt}</td>
+                          <td role="cell" data-label="Montant USD" className={styles.amount}>{payout.amountUsd} USD</td>
+                          <td role="cell" data-label="Montant FCFA" className={styles.amount}>{payout.amountFcfa.toLocaleString("fr-FR")} FCFA</td>
+                          <td role="cell" data-label="Mode">{payout.payoutMethod}</td>
+                          <td role="cell" data-label="Statut"><span className={styles.status} data-published={payout.status === "Payé"}>{payout.status}</span></td>
                         </tr>
                       ))}
                     </tbody>
@@ -735,328 +618,162 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
         )}
 
         {/* TAB 2: PRODUCTS CATALOG */}
-        {activeTab === 'products' && (
-          <div className="space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="min-w-0">
-                <h2 className="text-xl font-black text-white">Catalogue de votre boutique</h2>
-                <p className="text-xs text-slate-300">Gérez, modifiez, publiez ou analysez vos produits.</p>
+        {activeTab === "products" && (
+          <section className="space-y-4" aria-labelledby="vendor-products-heading">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <h2 id="vendor-products-heading" className={styles.sectionTitle}>Produits de la boutique</h2>
+                <p className={styles.sectionSub}>Retrouvez vos fiches, leurs statistiques et leur état de publication.</p>
               </div>
-
-              <button
-                onClick={handleOpenAddProduct}
-                className="shrink-0 inline-flex items-center gap-2 rounded-xl bg-[#D69E25] px-4 py-2.5 text-xs font-black text-[#021231] transition hover:bg-amber-400"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Ajouter un produit</span>
-              </button>
+              <button type="button" onClick={handleOpenAddProduct} className={styles.primary}><Plus size={15} aria-hidden="true" /> Ajouter un produit</button>
             </div>
-
-            {/* Outils : recherche, filtre de statut, actions groupées */}
-            <div className="rounded-2xl border border-slate-800 bg-[#011D46] p-3 space-y-2.5">
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                <input
-                  type="search"
-                  value={productQuery}
-                  onChange={(event) => setProductQuery(event.target.value)}
-                  placeholder="Rechercher un produit (titre, description, catégorie)…"
-                  aria-label="Rechercher un produit"
-                  className="w-full flex-1 rounded-xl border border-slate-700 bg-[#021231] px-3 py-2 text-xs text-white focus:border-[#D69E25] focus:outline-none"
-                />
-                <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+            <div className={styles.filters}>
+              <div className={styles.filterRow}>
+                <label className={styles.search}>
+                  <Search size={16} aria-hidden="true" />
+                  <span className="sr-only">Rechercher un produit</span>
+                  <input type="search" value={productQuery} onChange={(event) => setProductQuery(event.target.value)} placeholder="Titre, description ou catégorie…" />
+                </label>
+                {productCategories.length > 1 && (
+                  <select value={productCategory} onChange={(event) => setProductCategory(event.target.value)} className={styles.categorySelect} aria-label="Catégorie de produit">
+                    <option value="">Toutes les catégories</option>
+                    {productCategories.map((category) => <option key={category} value={category}>{category}</option>)}
+                  </select>
+                )}
+                <div className={styles.filterChips} role="group" aria-label="État de publication">
                   {[
-                    { id: 'all' as const, label: 'Tous' },
-                    { id: 'published' as const, label: 'En ligne' },
-                    { id: 'draft' as const, label: 'Brouillons' },
-                  ].map((option) => (
-                    <button
-                      key={option.id}
-                      type="button"
-                      onClick={() => setProductStatus(option.id)}
-                      className={`shrink-0 rounded-lg px-3 py-1.5 text-[11px] font-bold transition ${
-                        productStatus === option.id
-                          ? 'bg-[#D69E25] text-[#021231]'
-                          : 'border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
-                      }`}
-                    >
-                      {option.label}
-                    </button>
+                    { id: "all" as const, label: "Tous" },
+                    { id: "published" as const, label: "En ligne" },
+                    { id: "draft" as const, label: "Brouillons" },
+                  ].map(({ id, label }) => (
+                    <button key={id} type="button" onClick={() => setProductStatus(id)} aria-pressed={productStatus === id}>{label}</button>
                   ))}
                 </div>
               </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-2">
-                <p className="text-[11px] text-slate-400">
-                  {filteredStoreProducts.length} produit{filteredStoreProducts.length > 1 ? 's' : ''} affiché
-                  {filteredStoreProducts.length > 1 ? 's' : ''}
-                  {selectedProducts.length > 0
-                    ? ` · ${selectedProducts.length} sélectionné${selectedProducts.length > 1 ? 's' : ''}`
-                    : ''}
-                </p>
-                {selectedProducts.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedProducts(filteredStoreProducts.map((product) => product.id))}
-                      className="rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-[10px] font-bold text-slate-300 hover:bg-white/10"
-                    >
-                      Tout sélectionner
+              <div className={styles.bulkBar}>
+                <span aria-live="polite">
+                  {filteredStoreProducts.length} résultat{filteredStoreProducts.length !== 1 ? "s" : ""}
+                  {selectedProducts.length > 0 ? ` · ${selectedProducts.length} sélectionné${selectedProducts.length !== 1 ? "s" : ""}` : ""}
+                </span>
+                <div className={styles.bulkActions}>
+                  {filteredStoreProducts.length > 0 && (
+                    <button type="button" className={styles.button} onClick={() => setSelectedProducts(filteredStoreProducts.map((product) => product.id))}>
+                      Sélectionner les résultats
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => bulkSetPublished(true)}
-                      className="rounded-lg border border-emerald-500/30 bg-emerald-500/20 px-2.5 py-1.5 text-[10px] font-bold text-emerald-300 hover:bg-emerald-500/30"
-                    >
-                      Publier
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => bulkSetPublished(false)}
-                      className="rounded-lg border border-amber-500/30 bg-amber-500/20 px-2.5 py-1.5 text-[10px] font-bold text-amber-300 hover:bg-amber-500/30"
-                    >
-                      Masquer
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedProducts([])}
-                      className="px-2.5 py-1.5 text-[10px] font-bold text-slate-400 hover:text-white"
-                    >
-                      Annuler
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {filteredStoreProducts.length === 0 ? (
-              <div className="rounded-2xl border border-slate-800 bg-[#011D46] p-10 text-center">
-                <ShoppingBag className="mx-auto h-10 w-10 text-slate-500" />
-                <h3 className="mt-3 text-base font-bold text-white">
-                  {storeProducts.length === 0
-                    ? "Votre boutique n'a pas encore de produit"
-                    : 'Aucun produit ne correspond à votre recherche'}
-                </h3>
-                <p className="mx-auto mt-1 max-w-md text-xs text-slate-400">
-                  {storeProducts.length === 0
-                    ? "Publiez votre premier e-book, modèle Canva, formation vidéo ou pack de prompts pour commencer à générer des ventes."
-                    : 'Modifiez le mot-clé ou le filtre de statut pour retrouver vos produits.'}
-                </p>
-                <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-                  {storeProducts.length === 0 ? (
-                    <button
-                      onClick={handleOpenAddProduct}
-                      className="rounded-xl bg-[#D69E25] px-5 py-2.5 text-xs font-extrabold text-[#021231] transition hover:bg-amber-400"
-                    >
-                      Ajouter mon premier produit
-                    </button>
-                  ) : (
-                    <button
-                      onClick={() => {
-                        setProductQuery('');
-                        setProductStatus('all');
-                      }}
-                      className="rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-xs font-bold text-slate-200 transition hover:bg-white/10"
-                    >
-                      Réinitialiser les filtres
-                    </button>
+                  )}
+                  {selectedProducts.length > 0 && (
+                    <>
+                      <button type="button" className={styles.button} onClick={() => bulkSetPublished(true)}>Publier</button>
+                      <button type="button" className={styles.button} onClick={() => bulkSetPublished(false)}>Masquer</button>
+                      <button type="button" className={styles.button} onClick={() => setSelectedProducts([])}>Annuler la sélection</button>
+                    </>
                   )}
                 </div>
               </div>
+            </div>
+            {filteredStoreProducts.length === 0 ? (
+              <div className={styles.empty}>
+                <FortiaArtwork label="Produits numériques" kind="product" className={styles.emptyArtwork} />
+                <h3>{storeProducts.length === 0 ? "Votre boutique n’a pas encore de produit" : "Aucun produit ne correspond"}</h3>
+                <p>{storeProducts.length === 0 ? "Ajoutez une fiche pour préparer sa publication." : "Changez le mot-clé, la catégorie ou l’état de publication."}</p>
+                <button type="button" className={styles.button} onClick={storeProducts.length === 0 ? handleOpenAddProduct : () => { setProductQuery(""); setProductStatus("all"); setProductCategory(""); }}>
+                  {storeProducts.length === 0 ? "Ajouter mon premier produit" : "Réinitialiser les filtres"}
+                </button>
+              </div>
             ) : (
-              <div className="space-y-4 sm:space-y-6">
-              <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4 lg:gap-6">
-                {filteredStoreProducts.map((prod) => (
-                  <div key={prod.id} className="bg-[#011D46] border border-slate-800 rounded-2xl p-3 sm:p-5 space-y-3 sm:space-y-4 flex flex-col justify-between">
-                    <div className="space-y-3">
-                      <div className="h-28 sm:h-40 w-full relative overflow-hidden rounded-xl sm:rounded-2xl bg-slate-900">
-                        {prod.image ? (
-                          <img src={prod.image} alt={prod.title} className="w-full h-full object-cover" />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center bg-slate-900">
-                            <ShoppingBag className="w-10 h-10 text-slate-600" />
-                          </div>
-                        )}
-                        <span className="absolute top-3 left-3 bg-[#021231]/90 text-[#D69E25] text-[10px] font-bold px-2.5 py-1 rounded-md">
-                          {prod.typeLabel}
-                        </span>
-                        <span className={`absolute top-3 right-3 text-[10px] font-extrabold px-2.5 py-1 rounded-md border shadow ${
-                          prod.isPublished 
-                            ? 'bg-emerald-500/90 text-white border-emerald-400' 
-                            : 'bg-slate-700/90 text-slate-300 border-slate-600'
-                        }`}>
-                          {prod.isPublished ? 'En Ligne' : 'Brouillon'}
-                        </span>
-                      </div>
-
-                      <div className="flex items-start gap-2">
+              <div className={styles.productGrid}>
+                {filteredStoreProducts.map((product) => (
+                  <article key={product.id} className={styles.productRow}>
+                    <div className={styles.productArt}>
+                      <ContentCover src={product.image || product.bannerImage} kind="product" label={product.typeLabel || product.title} slug={product.type} format={product.fileFormat || product.type} className={styles.productCover} />
+                    </div>
+                    <div className={styles.productBody}>
+                      <span className={styles.status} data-published={product.isPublished}>{product.isPublished ? "En ligne" : "Brouillon"}</span>
+                      <div className={styles.productTitle}>
                         <input
                           type="checkbox"
-                          checked={selectedProducts.includes(prod.id)}
-                          onChange={() => toggleProductSelection(prod.id)}
-                          className="mt-1 h-4 w-4 shrink-0 accent-[#D69E25]"
-                          aria-label={`Sélectionner ${prod.title}`}
+                          checked={selectedProducts.includes(product.id)}
+                          onChange={() => toggleProductSelection(product.id)}
+                          aria-label={`Sélectionner ${product.title}`}
                         />
-                        <h3 className="line-clamp-2 text-sm font-bold text-white sm:text-base">{prod.title}</h3>
+                        <h3>{product.title}</h3>
                       </div>
-                      <p className="hidden sm:block text-xs text-slate-300 line-clamp-2">{prod.description}</p>
-                      <div className="flex items-center justify-between text-xs pt-1">
-                        <span className="text-lg sm:text-2xl font-black text-[#D69E25]">${prod.price}</span>
-                        <span className="text-slate-400 font-semibold">{prod.salesCount} Ventes</span>
-                      </div>
+                      <p className={styles.productMeta}>{product.typeLabel && <span>{product.typeLabel} ·</span>} <strong>{product.price != null && Number.isFinite(Number(product.price)) && Number(product.price) >= 0 ? formatFcfa(Number(product.price), money.rate) : "Prix non renseigné"}</strong></p>
+                      {typeof product.salesCount === "number" && (
+                        <p className={styles.productMeta}>{product.salesCount} vente{product.salesCount !== 1 ? "s" : ""}</p>
+                      )}
                     </div>
-
-                    <div className="pt-3 border-t border-slate-800 flex items-center gap-2">
-                      <button
-                        onClick={() => setAnalyticsProductId(prod.id)}
-                        className="rounded-xl border border-[#D69E25]/40 bg-[#D69E25]/15 p-2.5 text-[#D69E25] transition hover:bg-[#D69E25] hover:text-[#021231]"
-                        title="Statistiques du produit (vues, clics, paniers, ventes)"
-                        aria-label={`Statistiques de ${prod.title}`}
-                      >
-                        <TrendingUp className="w-4 h-4" />
+                    <div className={styles.productTools}>
+                      <button type="button" onClick={() => setAnalyticsProductId(product.id)} className={styles.iconButton} title="Statistiques" aria-label={`Statistiques de ${product.title}`}><TrendingUp size={15} aria-hidden="true" /></button>
+                      <button type="button" onClick={() => handleTogglePublish(product)} className={styles.button} aria-label={`${product.isPublished ? "Masquer" : "Publier"} ${product.title}`}>
+                        {product.isPublished ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />} {product.isPublished ? "Masquer" : "Publier"}
                       </button>
-                      <button
-                        onClick={() => handleTogglePublish(prod)}
-                        className={`flex-1 py-2 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 ${
-                          prod.isPublished ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30' : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                        }`}
-                        title={prod.isPublished ? "Dépublier (masquer de la boutique)" : "Publier sur la boutique"}
-                      >
-                        {prod.isPublished ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                        <span>{prod.isPublished ? 'Masquer' : 'Publier'}</span>
-                      </button>
-
-                      <button
-                        onClick={() => handleOpenEditProduct(prod)}
-                        className="p-2.5 bg-blue-600/30 hover:bg-blue-600 border border-blue-500/40 text-blue-300 hover:text-white rounded-xl transition"
-                        title="Éditer le produit"
-                      >
-                        <Edit className="w-4 h-4" />
-                      </button>
-
-                      <button
-                        onClick={() => onDeleteProduct(prod.id)}
-                        className="p-2.5 bg-red-600/30 hover:bg-red-600 border border-red-500/40 text-red-300 hover:text-white rounded-xl transition"
-                        title="Supprimer le produit"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      <button type="button" onClick={() => handleOpenEditProduct(product)} className={styles.iconButton} title="Modifier" aria-label={`Modifier ${product.title}`}><Edit size={15} aria-hidden="true" /></button>
+                      <button type="button" onClick={() => onDeleteProduct(product.id)} className={styles.iconButton} data-destructive="true" title="Supprimer" aria-label={`Supprimer ${product.title}`}><Trash2 size={15} aria-hidden="true" /></button>
                     </div>
-                  </div>
+                  </article>
                 ))}
               </div>
-              </div>
             )}
-          </div>
+          </section>
         )}
-
         {/* TAB 3: ORDERS */}
-        {activeTab === 'orders' && (
-          <div className="space-y-4">
+        {activeTab === "orders" && (
+          <section className="space-y-4" aria-labelledby="vendor-orders-heading">
             <div className="flex flex-wrap items-end justify-between gap-3">
-              <div className="min-w-0">
-                <h2 className="text-xl font-black text-white">Ventes &amp; commandes</h2>
-                <p className="text-xs text-slate-300">Suivi réel des achats effectués dans votre boutique.</p>
+              <div>
+                <h2 id="vendor-orders-heading" className={styles.sectionTitle}>Ventes et commandes</h2>
+                <p className={styles.sectionSub}>Suivez les commandes et leur état de paiement.</p>
               </div>
-              <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                <span className="rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-1 font-bold text-emerald-300">
-                  {storeOrders.filter((order) => order.status === 'Payé').length} payée(s)
-                </span>
-                <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 font-bold text-slate-300">
-                  Total ${storeOrders.reduce((sum, order) => sum + (Number(order.amountUsd) || 0), 0).toFixed(2)}
-                </span>
+              <div className={styles.productMeta}>
+                <span className={styles.status} data-published="true">{storeOrders.filter((order) => order.status === "Payé").length} payée(s)</span>
+                <strong>Total : {storeOrders.reduce((sum, order) => sum + (Number(order.amountUsd) || 0), 0).toFixed(2)} USD</strong>
               </div>
             </div>
-
-            <div className="rounded-2xl border border-slate-800 bg-[#011D46] p-3">
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                <input
-                  type="search"
-                  value={orderQuery}
-                  onChange={(event) => setOrderQuery(event.target.value)}
-                  placeholder="Rechercher (n° commande, client, produit)…"
-                  aria-label="Rechercher une commande"
-                  className="w-full flex-1 rounded-xl border border-slate-700 bg-[#021231] px-3 py-2 text-xs text-white focus:border-[#D69E25] focus:outline-none"
-                />
-                <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
-                  <button
-                    type="button"
-                    onClick={() => setOrderStatus('all')}
-                    className={`shrink-0 rounded-lg px-3 py-1.5 text-[11px] font-bold transition ${
-                      orderStatus === 'all'
-                        ? 'bg-[#D69E25] text-[#021231]'
-                        : 'border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
-                    }`}
-                  >
-                    Tous
-                  </button>
-                  {orderStatuses.map((status) => (
-                    <button
-                      key={status}
-                      type="button"
-                      onClick={() => setOrderStatus(status)}
-                      className={`shrink-0 rounded-lg px-3 py-1.5 text-[11px] font-bold transition ${
-                        orderStatus === status
-                          ? 'bg-[#D69E25] text-[#021231]'
-                          : 'border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
-                      }`}
-                    >
-                      {status}
-                    </button>
-                  ))}
+            <div className={styles.filters}>
+              <div className={styles.filterRow}>
+                <label className={styles.search}>
+                  <Search size={16} aria-hidden="true" />
+                  <span className="sr-only">Rechercher une commande</span>
+                  <input type="search" value={orderQuery} onChange={(event) => setOrderQuery(event.target.value)} placeholder="N° de commande, client ou produit…" />
+                </label>
+                <div className={styles.filterChips} role="group" aria-label="Statut des commandes">
+                  <button type="button" onClick={() => setOrderStatus("all")} aria-pressed={orderStatus === "all"}>Toutes</button>
+                  {orderStatuses.map((status) => <button key={status} type="button" onClick={() => setOrderStatus(status)} aria-pressed={orderStatus === status}>{status}</button>)}
                 </div>
               </div>
             </div>
-
             {filteredStoreOrders.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-slate-700 p-10 text-center">
-                <p className="text-sm font-bold text-white">Aucune commande à afficher</p>
-                <p className="mt-1 text-xs text-slate-400">
-                  Les ventes apparaîtront ici dès le premier achat de votre boutique.
-                </p>
+              <div className={styles.empty}>
+                <FortiaArtwork label="Commandes" kind="product" className={styles.emptyArtwork} />
+                <h3>Aucune commande à afficher</h3>
+                <p>{storeOrders.length ? "Modifiez la recherche ou le statut pour retrouver vos commandes." : "Vos ventes apparaîtront ici après le premier achat."}</p>
+                {storeOrders.length > 0 && <button type="button" className={styles.button} onClick={() => { setOrderQuery(""); setOrderStatus("all"); }}>Réinitialiser les filtres</button>}
               </div>
             ) : (
-              <div className="overflow-x-auto rounded-2xl border border-slate-800 bg-[#011D46]">
-                <table className="w-full min-w-[760px] text-left text-xs text-slate-300">
-                  <thead className="bg-white/[0.03] text-[10px] uppercase text-slate-400">
-                    <tr>
-                      <th className="p-3">N°</th>
-                      <th className="p-3">Client</th>
-                      <th className="p-3">Produit</th>
-                      <th className="p-3 text-right">Montant</th>
-                      <th className="p-3 text-right">Votre gain</th>
-                      <th className="p-3">Paiement</th>
-                      <th className="p-3">Date</th>
-                      <th className="p-3">Statut</th>
+              <div className={styles.tableWrap}>
+                <table className={styles.table} role="table" aria-label="Commandes de la boutique">
+                  <thead role="rowgroup">
+                    <tr role="row">
+                      {["N°", "Client", "Produit", "Montant", "Votre gain", "Paiement", "Date", "Statut"].map((label) => <th key={label} role="columnheader" scope="col">{label}</th>)}
                     </tr>
                   </thead>
-                  <tbody>
-                    {filteredStoreOrders.map((ord) => {
-                      const created = (ord as { createdAt?: string }).createdAt;
+                  <tbody role="rowgroup">
+                    {filteredStoreOrders.map((order) => {
+                      const created = (order as { createdAt?: string }).createdAt;
+                      const date = created ? new Date(created) : null;
                       return (
-                        <tr key={ord.id} className="border-t border-slate-800 hover:bg-white/5">
-                          <td className="p-3 font-mono font-bold text-[#D69E25]">{ord.orderNumber}</td>
-                          <td className="p-3">
-                            <p className="font-bold text-white">{ord.buyerName}</p>
-                            <p className="text-[10px] text-slate-400">{ord.buyerEmail}</p>
+                        <tr key={order.id} role="row">
+                          <td role="cell" data-label="N°" className={styles.num}><strong>{order.orderNumber}</strong></td>
+                          <td role="cell" data-label="Client" data-wide="true">
+                            <strong>{order.buyerName}</strong><p className={styles.tableSecondary}>{order.buyerEmail}</p>
                           </td>
-                          <td className="max-w-[220px] truncate p-3 text-slate-200">{ord.productTitle}</td>
-                          <td className="p-3 text-right font-bold text-white">${ord.amountUsd}</td>
-                          <td className="p-3 text-right font-bold text-emerald-400">${ord.vendorEarningsUsd}</td>
-                          <td className="p-3 text-slate-300">{ord.paymentGateway}</td>
-                          <td className="p-3 text-[10px] text-slate-400">
-                            {created ? new Date(created).toLocaleDateString('fr-FR') : '—'}
-                          </td>
-                          <td className="p-3">
-                            <span
-                              className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${
-                                ord.status === 'Payé'
-                                  ? 'border-emerald-500/30 bg-emerald-500/20 text-emerald-300'
-                                  : 'border-amber-500/30 bg-amber-500/20 text-amber-300'
-                              }`}
-                            >
-                              {ord.status}
-                            </span>
-                          </td>
+                          <td role="cell" data-label="Produit" data-wide="true">{order.productTitle}</td>
+                          <td role="cell" data-label="Montant" className={styles.amount}>{order.amountUsd} USD</td>
+                          <td role="cell" data-label="Votre gain" className={styles.amount}>{order.vendorEarningsUsd} USD</td>
+                          <td role="cell" data-label="Paiement">{order.paymentGateway}</td>
+                          <td role="cell" data-label="Date">{date && Number.isFinite(date.getTime()) ? date.toLocaleDateString("fr-FR") : "—"}</td>
+                          <td role="cell" data-label="Statut"><span className={styles.status} data-published={order.status === "Payé"}>{order.status}</span></td>
                         </tr>
                       );
                     })}
@@ -1064,23 +781,23 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
                 </table>
               </div>
             )}
-          </div>
+          </section>
         )}
-
         {/* TAB 4: STORE SETTINGS */}
         {activeTab === 'settings' && (
-          <div className="bg-white/[0.04] backdrop-blur-xl border border-white/10 rounded-3xl p-6 sm:p-8 space-y-6 max-w-3xl">
+          <div className={`${styles.panel} space-y-5 max-w-3xl`}>
             <div>
-              <h2 className="text-xl font-black text-white">Personnalisation de la Boutique</h2>
-              <p className="text-xs text-slate-300">Modifiez les informations publiques de votre boutique FORTIA HUB.</p>
+              <h2 className={styles.sectionTitle}>Paramètres de la boutique</h2>
+              <p className={styles.sectionSub}>Modifiez les informations publiques de votre boutique FORTIA HUB.</p>
             </div>
 
             <form onSubmit={handleSaveStoreSettings} className="space-y-4">
               <div>
-                <label className="text-xs text-slate-300 block mb-1">Nom de la Boutique *</label>
+                <label htmlFor="vendor-store-name" className="text-xs text-slate-300 block mb-1">Nom de la boutique *</label>
                 <input
                   type="text"
                   required
+                  id="vendor-store-name"
                   value={editStoreName}
                   onChange={(e) => setEditStoreName(e.target.value)}
                   className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 text-white focus:outline-none focus:border-[#D69E25]"
@@ -1097,9 +814,10 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
               />
 
               <div>
-                <label className="text-xs text-slate-300 block mb-1">Description & Bio de la Boutique</label>
+                <label htmlFor="vendor-store-description" className="text-xs text-slate-300 block mb-1">Description de la boutique</label>
                 <textarea
                   rows={3}
+                  id="vendor-store-description"
                   value={editStoreDesc}
                   onChange={(e) => setEditStoreDesc(e.target.value)}
                   className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 text-white focus:outline-none focus:border-[#D69E25]"
@@ -1110,8 +828,9 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
                 <h3 className="font-bold text-sm text-white">Informations de Paiement & Retraits</h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="text-xs text-slate-300 block mb-1">Méthode de Retrait Préférée</label>
+                    <label htmlFor="vendor-store-payout-method" className="text-xs text-slate-300 block mb-1">Méthode de retrait préférée</label>
                     <select
+                      id="vendor-store-payout-method"
                       value={editStorePayoutMethod}
                       onChange={(e) => setEditStorePayoutMethod(e.target.value as any)}
                       className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 text-white focus:outline-none focus:border-[#D69E25]"
@@ -1124,9 +843,10 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
                   </div>
 
                   <div>
-                    <label className="text-xs text-slate-300 block mb-1">Numéro / Adresse de Retrait</label>
+                    <label htmlFor="vendor-store-payout-number" className="text-xs text-slate-300 block mb-1">Numéro ou adresse de retrait</label>
                     <input
                       type="text"
+                      id="vendor-store-payout-number"
                       value={editStorePayoutNumber}
                       onChange={(e) => setEditStorePayoutNumber(e.target.value)}
                       placeholder="+221 77 000 00 00"

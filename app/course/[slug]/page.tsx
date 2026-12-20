@@ -8,6 +8,8 @@ import { ReviewsSection } from "@/components/reviews/ReviewsSection";
 import { ContactInstructorButton } from "@/components/messaging/ContactInstructorButton";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/services/authSession";
+import { hasEntitlement } from "@/lib/modules/payments/entitlements";
+import { publicCatalogueName } from "@/lib/data/explorer";
 
 export const dynamic = "force-dynamic";
 
@@ -87,7 +89,7 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
           select: { id: true },
         })
         .catch(() => null);
-      ownsCourse = !!paidOrder;
+      ownsCourse = !!paidOrder || await hasEntitlement(viewer.id, "course", course.id).catch(() => false);
     }
   }
 
@@ -117,7 +119,7 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
     studentsCount: Number(course.studentsCount) || 0,
     image: course.image || "",
     badge: course.badge || "",
-    instructorName: course.instructorName || "Formateur FORTIA HUB",
+    instructorName: publicCatalogueName([course.instructorName], "Formateur FORTIA HUB"),
     instructorRole: course.instructorRole || "",
     instructorAvatar: course.instructorAvatar || "",
     outcomes,
