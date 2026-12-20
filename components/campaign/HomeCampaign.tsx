@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Sparkles } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { normalizeSeasonalCampaign } from "@/lib/data/seasonalCampaign";
 import { useAppStore } from "@/lib/store/AppStore";
 import { campaignCountdown, campaignLook, campaignSessionKey, CAMPAIGN_PATH } from "./campaignPresentation";
@@ -14,17 +14,8 @@ const opened = new Set<string>();
 export function HomeCampaign() {
   const { platformLoaded, siteContent } = useAppStore();
   const campaign = normalizeSeasonalCampaign((siteContent as { seasonalCampaign?: unknown } | null)?.seasonalCampaign);
-  if (!platformLoaded || !campaign.enabled || campaign.event === "off") return null;
-  return (
-    <>
-      <Link href={CAMPAIGN_PATH} className={styles.homeLink} data-home-campaign-link data-campaign-theme={campaign.event}>
-        <Sparkles size={16} aria-hidden="true" />
-        <span>{campaignLook[campaign.event].label}</span>
-        <ArrowRight size={16} aria-hidden="true" />
-      </Link>
-      {campaign.showHomeIntro && <HomeCampaignDialog campaign={campaign} key={campaignSessionKey(campaign)} />}
-    </>
-  );
+  if (!platformLoaded || !campaign.enabled || !campaign.showHomeIntro || campaign.event === "off") return null;
+  return <HomeCampaignDialog campaign={campaign} key={campaignSessionKey(campaign)} />;
 }
 
 function HomeCampaignDialog({ campaign }: { campaign: ReturnType<typeof normalizeSeasonalCampaign> }) {
@@ -46,7 +37,7 @@ function HomeCampaignDialog({ campaign }: { campaign: ReturnType<typeof normaliz
       if (!modal || modal.open) return;
       const focused = document.activeElement;
       returnFocus.current = focused instanceof HTMLElement && focused !== document.body
-        ? focused : document.querySelector<HTMLElement>("[data-home-campaign-link]");
+        ? focused : null;
       try { modal.showModal(); } catch { return; }
       try { sessionStorage.setItem(key, "1"); } catch { /* private browsing */ }
       opened.add(key);
