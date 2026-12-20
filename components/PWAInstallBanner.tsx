@@ -7,6 +7,7 @@ import { requestNotificationPermission } from "@/lib/services/appNotifications";
 
 interface PWAInstallBannerProps {
   inlineOnly?: boolean;
+  placement?: "fixed" | "inline";
 }
 
 /**
@@ -16,7 +17,7 @@ interface PWAInstallBannerProps {
  *   l'installation n'est pas disponible.
  * - Se mémorise si l'utilisateur l'a fermée (fortia_pwa_banner_dismissed).
  */
-export const PWAInstallBanner: React.FC<PWAInstallBannerProps> = ({ inlineOnly = false }) => {
+export const PWAInstallBanner: React.FC<PWAInstallBannerProps> = ({ inlineOnly = false, placement = "fixed" }) => {
   const { canInstall, isInstalled, isStandalone, isIOS } = usePwaInstall();
   const [isDismissed, setIsDismissed] = useState(false);
   const [showIOSPrompt, setShowIOSPrompt] = useState(false);
@@ -92,7 +93,7 @@ export const PWAInstallBanner: React.FC<PWAInstallBannerProps> = ({ inlineOnly =
 
   // Popup compact et discret en bas d'écran
   return (
-    <div className="fixed bottom-24 sm:bottom-28 right-3 left-3 sm:left-auto sm:right-6 sm:max-w-sm z-50">
+    <div className={placement === "inline" ? "mx-auto w-full max-w-md px-4 pb-3" : "fixed bottom-24 sm:bottom-28 right-3 left-3 sm:left-auto sm:right-6 sm:max-w-sm z-50"}>
       <div className="bg-[#011D46]/95 backdrop-blur-md border border-[#D69E25]/50 rounded-2xl p-3 shadow-[0_8px_30px_rgba(0,0,0,0.6)] text-slate-100 relative overflow-hidden">
         <div className="absolute top-0 left-0 right-0 h-0.5 bg-gradient-to-r from-amber-300 via-[#D69E25] to-amber-500" />
 

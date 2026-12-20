@@ -6,9 +6,10 @@ import type { UserProfile } from "@/lib/types";
 import { apiWritePlatform } from "@/lib/services/platformWrite";
 
 export function ProfilePersonalCard({
-  user, onSaved, fileInputRef, onAvatarChange, isUploadingAvatar, avatarError, avatarSuccess,
+  user, onSaved, fileInputRef, onAvatarChange, isUploadingAvatar, avatarError, avatarSuccess, editSignal = 0,
 }: {
   user: UserProfile;
+  editSignal?: number;
   onSaved: (updates: Partial<UserProfile>) => void;
   fileInputRef: React.RefObject<HTMLInputElement | null>;
   onAvatarChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
@@ -16,7 +17,14 @@ export function ProfilePersonalCard({
   avatarError: string | null;
   avatarSuccess: boolean;
 }) {
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(editSignal > 0);
+  const previousSignal = React.useRef(editSignal);
+  React.useEffect(() => {
+    if (editSignal !== previousSignal.current) {
+      previousSignal.current = editSignal;
+      setEditing(true);
+    }
+  }, [editSignal]);
   const [name, setName] = useState(user.name || "");
   const [phone, setPhone] = useState(user.phone || "");
   const [saving, setSaving] = useState(false);
@@ -56,7 +64,7 @@ export function ProfilePersonalCard({
       <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-6">
         <div>
           <h2 className="ibx-section-title">Informations personnelles</h2>
-          <p className="ibx-section-subtitle mt-0.5">Coordonnées, photo et complétion du profil.</p>
+          <p className="ibx-section-subtitle mt-0.5">Vos coordonnées et votre photo de profil.</p>
         </div>
         <button type="button" onClick={() => { setEditing((v) => !v); setError(""); setNotice(""); }} className="ibx-btn ibx-btn-outline">
           {editing ? <X className="h-3.5 w-3.5" /> : <Pencil className="h-3.5 w-3.5" />}
@@ -64,13 +72,13 @@ export function ProfilePersonalCard({
         </button>
       </div>
 
-      <div className="ibx-divider grid gap-6 p-5 sm:p-6 lg:grid-cols-[180px_1fr]">
+      <div className="ibx-divider grid gap-4 p-4 sm:px-6 lg:grid-cols-[148px_1fr]">
         <div className="flex flex-col items-center gap-3 text-center">
           <div className="relative">
             {user.avatar ? (
-              <img src={user.avatar} alt={user.name || "Membre"} className="h-24 w-24 rounded-full object-cover" />
+              <img src={user.avatar} alt={user.name || "Membre"} className="h-16 w-16 rounded-full object-cover" />
             ) : (
-              <div className="ibx-surface-muted flex h-24 w-24 items-center justify-center rounded-full text-xl font-black">{initials}</div>
+              <div className="ibx-surface-muted flex h-16 w-16 items-center justify-center rounded-full text-xl font-black">{initials}</div>
             )}
             {isUploadingAvatar && <div className="absolute inset-0 flex items-center justify-center rounded-full bg-black/50"><Loader2 className="h-5 w-5 animate-spin text-white" /></div>}
           </div>

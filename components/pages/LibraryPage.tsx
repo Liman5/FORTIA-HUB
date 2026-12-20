@@ -1,661 +1,273 @@
 "use client";
 
-// ============================================================
-// FORTIA HUB — MA BIBLIOTHÈQUE (route /library)
-// ------------------------------------------------------------
-// Tout ce que le membre POSSÈDE, en un seul endroit :
-//   • les formations suivies (avec progression et reprise),
-//   • les produits achetés (téléchargement sécurisé),
-//   • les attestations obtenues (PDF officiel).
-//
-// Ces trois rubriques étaient auparavant des onglets de la page « Mon Compte » :
-// elles y sont retirées pour éviter les doublons (la page Compte ne garde que
-// le profil, les paramètres et les paiements).
-// ============================================================
-
-import { QrCodeImage } from "@/components/ui/QrCodeImage";
-import React, { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import {
-  BookOpen,
-  Download,
-  Award,
-  Library,
-  PlayCircle,
-  Loader2,
-  ShoppingBag,
-  ArrowRight,
-  Lock,
-  FileCheck2,
-  Receipt,
-  Star,
-} from "lucide-react";
+import { ArrowRight, Award, BookOpen, CheckCircle2, Download, Loader2, Lock, Play, Receipt, ShoppingBag, Star } from "lucide-react";
 import { useAppStore } from "@/lib/store/AppStore";
 import { useAuth, useCatalog, useMarketplace, useUi } from "@/lib/store/domains/contexts";
-import { generatePDFCertificate } from "@/utils/pdfGenerator";
-import { fetchReceipts, downloadOrderReceipt, type ReceiptSummary } from "@/lib/services/receiptsClient";
 import { ContactInstructorButton } from "@/components/messaging/ContactInstructorButton";
-import type { Certificate } from "@/lib/types";
+import { QrCodeImage } from "@/components/ui/QrCodeImage";
+import { downloadOrderReceipt, fetchReceipts, type ReceiptSummary } from "@/lib/services/receiptsClient";
+import { MemberArt } from "@/components/member/MemberArt";
+import styles from "@/components/member/MemberExperience.module.css";
 
-type LibraryTab = "courses" | "products" | "certificates" | "receipts";
+const tabs = [
+  { id: "courses", title: "Formations", heading: "Mes formations", icon: BookOpen, href: "/academy", action: "Voir les formations", empty: "Aucune formation pour le moment", detail: "Les formations que vous rejoignez apparaîtront ici, avec votre progression." },
+  { id: "products", title: "Produits numériques", heading: "Mes produits numériques", icon: ShoppingBag, href: "/marketplace", action: "Explorer la boutique", empty: "Aucun produit acheté", detail: "Retrouvez ici vos fichiers et ressources numériques après un achat." },
+  { id: "certificates", title: "Attestations", heading: "Mes attestations", icon: Award, href: "/verifier", action: "Vérifier une attestation", empty: "Aucune attestation obtenue", detail: "Une attestation est disponible après validation des étapes requises par la formation." },
+  { id: "receipts", title: "Reçus", heading: "Mes reçus", icon: Receipt, href: "/marketplace", action: "Explorer la boutique", empty: "Aucun reçu pour le moment", detail: "Les justificatifs de vos paiements confirmés sont disponibles ici au format PDF." },
+] as const;
 
-const ZERO_DECIMAL_CURRENCIES = new Set(["XOF", "XAF", "JPY"]);
+type Tab = typeof tabs[number]["id"];
+type Receipts = { owner: string; data: ReceiptSummary[]; error: string };
+const dateFormat = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium" });
+const zeroDecimals = new Set(["XOF", "XAF", "JPY"]);
 
-/** Montant lisible (devises sans subdivision : XOF/XAF). */
-function formatAmount(minor: number, currency: string): string {
-  const code = String(currency || "USD").toUpperCase();
-  const zero = ZERO_DECIMAL_CURRENCIES.has(code);
-  const value = (Number(minor) || 0) / (zero ? 1 : 100);
+function formatDate(value: string | null | undefined) {
+  if (!value) return "";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : dateFormat.format(date);
+}
+
+function formatAmount(amount: number, currency: string) {
+  const code = currency.toUpperCase();
+  const digits = zeroDecimals.has(code) ? 0 : 2;
+  const value = amount / (digits === 0 ? 1 : 100);
   try {
-    return new Intl.NumberFormat("fr-FR", {
-      style: "currency",
-      currency: code,
-      minimumFractionDigits: zero ? 0 : 2,
-    }).format(value);
+    return new Intl.NumberFormat("fr-FR", { style: "currency", currency: code, minimumFractionDigits: digits }).format(value);
   } catch {
-    return `${value.toFixed(zero ? 0 : 2)} ${code}`;
+    return value.toFixed(digits) + " " + code;
   }
 }
 
+function Cover({ source, kind }: { source?: string; kind: "courses" | "products" }) {
+  const [brokenSource, setBrokenSource] = useState<string>();
+  return <div className={styles.cover}>
+    {source && brokenSource !== source ? <img src={source} alt="" loading="lazy" decoding="async" onError={() => setBrokenSource(source)} /> : <MemberArt motif={kind} />}
+  </div>;
+}
+
 export function LibraryPage() {
-  const router = useRouter();
   const { platformLoaded } = useAppStore();
-  const { isUserLoggedIn, userProfile, sessionChecking } = useAuth();
+  const { isUserLoggedIn, userProfile, sessionChecking, myOrders } = useAuth();
   const { courses, ensureCoursesByIds } = useCatalog();
-  const { marketplaceProducts, marketplaceOrders } = useMarketplace();
+  const { marketplaceProducts } = useMarketplace();
   const { setSelectedCourseForPlayer } = useUi();
-
-  const [tab, setTab] = useState<LibraryTab>("courses");
-
-  // Les formations suivies peuvent se trouver au-delà de la première page du
-  // catalogue : on complète la liste par identifiant (même logique que Mon Compte).
-  const enrolledIds = useMemo(
-    () => (userProfile?.enrolledCourseIds || []).filter(Boolean),
-    [userProfile?.enrolledCourseIds]
-  );
-
+  const [tab, setTab] = useState<Tab>("courses");
+  const [receiptState, setReceiptState] = useState<Receipts | null>(null);
+  const [receiptRetry, setReceiptRetry] = useState(0);
+  const [download, setDownload] = useState<string | null>(null);
+  const [actionError, setActionError] = useState("");
+  const id = useId();
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   useEffect(() => {
-    if (!isUserLoggedIn || enrolledIds.length === 0) return;
-    ensureCoursesByIds(enrolledIds);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isUserLoggedIn, enrolledIds.length]);
-
-  /* ---------- Reçus (commandes payées) ---------- */
-  const [receipts, setReceipts] = useState<ReceiptSummary[]>([]);
-  const [receiptsLoading, setReceiptsLoading] = useState(false);
-  const [receiptError, setReceiptError] = useState("");
-
+    const initial = new URLSearchParams(window.location.search).get("onglet");
+    if (tabs.some(option => option.id === initial)) setTab(initial as Tab);
+  }, []);
+  const owner = isUserLoggedIn ? userProfile?.id || userProfile?.email || "" : "";
+  const ids = useMemo(() => Array.from(new Set((userProfile?.enrolledCourseIds ?? []).filter(Boolean))), [userProfile?.enrolledCourseIds]);
+  const ensureRef = useRef(ensureCoursesByIds);
+  useEffect(() => { ensureRef.current = ensureCoursesByIds; }, [ensureCoursesByIds]);
   useEffect(() => {
-    if (!isUserLoggedIn) return;
-    let cancelled = false;
-    setReceiptsLoading(true);
-    fetchReceipts()
-      .then((result) => {
-        if (cancelled) return;
-        setReceipts(result.receipts);
-        setReceiptError(result.success ? "" : result.error || "");
-      })
-      .finally(() => {
-        if (!cancelled) setReceiptsLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [isUserLoggedIn]);
+    if (owner && ids.length) void ensureRef.current(ids);
+  }, [owner, ids]);
+  useEffect(() => {
+    if (!owner) return;
+    let live = true;
+    fetchReceipts().then(result => {
+      if (live) setReceiptState({ owner, data: result.receipts, error: result.success ? "" : result.error || "Reçus indisponibles." });
+    });
+    return () => { live = false; };
+  }, [owner, receiptRetry]);
 
-  /* ---------- Données du membre ---------- */
-  const purchasedIds = userProfile?.purchasedProductIds || [];
-  const earnedCertificates: Certificate[] = userProfile?.earnedCertificates || [];
-  const courseProgress = userProfile?.courseProgress || {};
-
-  const myOrders = (marketplaceOrders || []).filter(
-    (o) =>
-      (userProfile?.id && o.buyerUserId === userProfile.id) ||
-      (userProfile?.email &&
-        (o.buyerEmail === userProfile.email ||
-          o.buyerEmail?.toLowerCase() === (userProfile.email || "").toLowerCase()))
+  const enrolled = (courses ?? []).filter(c => ids.includes(c.id));
+  const purchaseIds = new Set((userProfile?.purchasedProductIds ?? []).filter(Boolean));
+  const buyerEmail = userProfile?.email?.toLowerCase();
+  const paidOrders = (myOrders ?? []).filter(order =>
+    order.status === "Payé" && (!order.saleScope || order.saleScope === "digital_product") &&
+    (order.buyerUserId && userProfile?.id
+      ? order.buyerUserId === userProfile.id
+      : !!buyerEmail && order.buyerEmail?.toLowerCase() === buyerEmail)
   );
+  const paidByProduct = new Map<string, (typeof paidOrders)[number]>();
+  for (const order of paidOrders) {
+    if (!order.productId) continue;
+    purchaseIds.add(order.productId);
+    const existing = paidByProduct.get(order.productId);
+    if (!existing || order.createdAt > existing.createdAt) paidByProduct.set(order.productId, order);
+  }
+  const purchases = (marketplaceProducts ?? []).filter(product => purchaseIds.has(product.id));
+  const certificates = userProfile?.earnedCertificates ?? [];
+  const pendingReceipts = owner && receiptState?.owner !== owner;
+  const receipts = receiptState?.owner === owner ? receiptState.data : [];
+  const receiptsError = receiptState?.owner === owner ? receiptState.error : "";
+  const counts: Record<Tab, number | null> = {
+    courses: ids.length,
+    products: purchaseIds.size,
+    certificates: certificates.length,
+    receipts: pendingReceipts || receiptsError ? null : receipts.length,
+  };
+  const active = tabs.find(option => option.id === tab) ?? tabs[0];
+  const hiddenCourses = ids.length - enrolled.length;
+  const hiddenProducts = purchaseIds.size - purchases.length;
 
-  const mergedProductIds = Array.from(
-    new Set([...purchasedIds, ...myOrders.map((o) => o.productId).filter(Boolean) as string[]])
-  );
-
-  const enrolledCourses = (courses || [])
-    .filter((c) => c && enrolledIds.includes(c.id))
-    .map((c) => ({
-      ...c,
-      title: c.title || "Formation",
-      categoryLabel: c.categoryLabel || "Formation",
-      image: c.image || "",
-      instructor: c.instructor || { name: "FORTIA HUB", role: "Formateur", avatar: "" },
-    }));
-
-  const purchasedProducts = (marketplaceProducts || []).filter((p) =>
-    mergedProductIds.includes(p.id)
-  );
-
-  const stats = [
-    { id: "courses" as const, label: "Formations", icon: BookOpen, count: enrolledCourses.length },
-    { id: "products" as const, label: "Produits", icon: ShoppingBag, count: purchasedProducts.length },
-    { id: "certificates" as const, label: "Attestations", icon: Award, count: earnedCertificates.length },
-    { id: "receipts" as const, label: "Reçus", icon: Receipt, count: receipts.length },
-  ];
-
-  /* ---------- Chargement ---------- */
-  if (!platformLoaded || sessionChecking) {
-    return (
-      <div className="min-h-screen bg-[#021231] text-white flex items-center justify-center">
-        <div className="flex flex-col items-center gap-3">
-          <Loader2 className="w-8 h-8 animate-spin text-[#D69E25]" />
-          <p className="text-xs text-slate-400">Chargement de votre bibliothèque...</p>
-        </div>
-      </div>
-    );
+  function selectTab(next: Tab) { setTab(next); setActionError(""); }
+  function moveTab(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    let next: number;
+    if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = tabs.length - 1;
+    else if (event.key === "ArrowRight" || event.key === "ArrowLeft")
+      next = (index + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+    else return;
+    event.preventDefault();
+    selectTab(tabs[next].id);
+    tabRefs.current[next]?.focus();
   }
 
-  /* ---------- Non connecté ---------- */
-  if (!isUserLoggedIn) {
-    return (
-      <div className="py-16 px-4 max-w-2xl mx-auto text-center space-y-6">
-        <div className="p-8 sm:p-10 rounded-3xl bg-[#011D46] border border-[#D69E25]/40 space-y-5">
-          <span className="w-16 h-16 mx-auto rounded-2xl bg-[#D69E25]/15 border border-[#D69E25]/40 flex items-center justify-center">
-            <Lock className="w-8 h-8 text-[#D69E25]" />
-          </span>
-          <div className="space-y-2">
-            <h1 className="text-2xl font-black text-white">Ma Bibliothèque</h1>
-            <p className="text-xs sm:text-sm text-slate-300 font-medium leading-relaxed max-w-lg mx-auto">
-              Connectez-vous pour retrouver vos formations suivies, vos produits achetés et vos
-              attestations officielles.
-            </p>
-          </div>
-          <Link
-            href="/login"
-            className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-[#D69E25] to-[#AB6F10] text-[#021231] font-black text-xs hover:brightness-110 transition"
-          >
-            Se connecter
-            <ArrowRight className="w-3.5 h-3.5" />
-          </Link>
-        </div>
-      </div>
-    );
+  async function saveReceipt(orderId: string) {
+    setActionError(""); setDownload(orderId);
+    try {
+      const result = await downloadOrderReceipt(orderId);
+      if (!result.ok) setActionError(result.error || "Reçu indisponible.");
+    } catch {
+      setActionError("Le téléchargement a échoué. Réessayez dans un instant.");
+    } finally { setDownload(null); }
   }
 
-  return (
-    <div className="min-h-screen bg-[#021231] text-white selection:bg-[#D69E25]/30">
-      {/* ================= EN-TÊTE ================= */}
-      <section className="relative overflow-hidden border-b border-[#D69E25]/20">
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_left,rgba(214,158,37,0.14)_0%,transparent_55%)]" />
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_bottom_right,rgba(16,185,129,0.07)_0%,transparent_50%)]" />
+  function retryReceipts() {
+    setReceiptState(null);
+    setReceiptRetry(attempts => attempts + 1);
+  }
 
-        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-7 sm:py-9">
-          <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-5">
-            <div className="flex items-center gap-3.5">
-              <span className="w-12 h-12 rounded-2xl bg-[#D69E25]/15 border border-[#D69E25]/40 flex items-center justify-center shrink-0">
-                <Library className="w-6 h-6 text-[#D69E25]" />
-              </span>
-              <div>
-                <h1 className="text-2xl sm:text-3xl font-black tracking-tight">Ma Bibliothèque</h1>
-                <p className="text-xs sm:text-sm text-slate-400 font-medium mt-1">
-                  Vos formations, vos produits achetés et vos attestations — au même endroit.
-                </p>
-              </div>
-            </div>
+  const empty = <div className={styles.surface + " " + styles.empty}>
+    <MemberArt motif={active.id} />
+    <h3>{active.empty}</h3>
+    <p className={styles.muted}>{active.detail}</p>
+    <Link href={active.href} className={styles.cta}>{active.action}<ArrowRight className={styles.icon} /></Link>
+  </div>;
 
-            <Link
-              href="/marketplace"
-              className="shrink-0 inline-flex items-center gap-2 px-5 py-3 rounded-xl border border-[#D69E25]/40 text-[#D69E25] font-black text-xs hover:bg-[#D69E25]/10 transition"
-            >
-              Explorer la boutique
-              <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
-          </div>
-
-          {/* Statistiques = sélecteur de rubrique */}
-          <div className="mt-6 grid grid-cols-2 sm:grid-cols-4 gap-3 max-w-3xl">
-            {stats.map((item) => {
-              const isActive = tab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setTab(item.id)}
-                  className={`text-left rounded-2xl border p-3.5 transition ${
-                    isActive
-                      ? "bg-[#D69E25]/15 border-[#D69E25] ring-2 ring-[#D69E25]/40"
-                      : "bg-[#011D46] border-slate-700/60 hover:border-[#D69E25]/50"
-                  }`}
-                >
-                  <item.icon className={`w-4 h-4 ${isActive ? "text-[#D69E25]" : "text-slate-400"}`} />
-                  <span className="block text-xl font-black text-white leading-none mt-2.5">
-                    {item.count}
-                  </span>
-                  <span className="block text-[11px] font-bold text-slate-400 mt-1">{item.label}</span>
-                </button>
-              );
-            })}
-          </div>
+  return <div className={styles.scope}>
+    <div className={styles.wrap}>
+      <header className={styles.hero}>
+        <div>
+          <span className={styles.eyebrow}>Fortia Hub · Espace personnel</span>
+          <h1>Ma bibliothèque</h1>
+          <p>Vos formations, vos fichiers et vos justificatifs, réunis au même endroit.</p>
         </div>
-      </section>
-
-      {/* ================= CONTENU ================= */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
-        {/* ---------- FORMATIONS SUIVIES ---------- */}
-        {tab === "courses" && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-black uppercase tracking-wider text-slate-300">
-                Formations suivies ({enrolledCourses.length})
-              </h2>
-              <Link
-                href="/academy"
-                className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#D69E25] hover:underline"
-              >
-                Catalogue
-                <ArrowRight className="w-3 h-3" />
-              </Link>
-            </div>
-
-            {enrolledCourses.length === 0 ? (
-              <div className="text-center rounded-3xl bg-[#011D46] border border-[#D69E25]/25 p-10 sm:p-14 space-y-4">
-                <span className="w-14 h-14 mx-auto rounded-2xl bg-[#D69E25]/15 border border-[#D69E25]/40 flex items-center justify-center">
-                  <BookOpen className="w-7 h-7 text-[#D69E25]" />
-                </span>
-                <h3 className="text-lg font-black text-white">Aucune formation en cours</h3>
-                <p className="text-xs sm:text-sm text-slate-400 font-medium max-w-md mx-auto">
-                  Choisissez une formation certifiante dans l'Académie : elle apparaîtra ici avec votre
-                  progression.
-                </p>
-                <Link
-                  href="/academy"
-                  className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-gradient-to-r from-[#D69E25] to-[#AB6F10] text-[#021231] font-black text-xs hover:brightness-110 transition"
-                >
-                  Voir les formations
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </Link>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-                {enrolledCourses.map((course) => {
-                  const progress = courseProgress[course.id] || 0;
-                  return (
-                    <article
-                      key={course.id}
-                      className="rounded-2xl bg-[#011D46] border border-slate-700/60 hover:border-[#D69E25]/50 transition overflow-hidden flex flex-col"
-                    >
-                      <div className="relative h-36 bg-[#021231]">
-                        {course.image ? (
-                          <img
-                            src={course.image}
-                            alt={course.title}
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <span className="w-full h-full flex items-center justify-center">
-                            <BookOpen className="w-7 h-7 text-slate-600" />
-                          </span>
-                        )}
-                        <span className="absolute top-2 left-2 text-[9px] font-black uppercase tracking-wider text-[#021231] bg-[#D69E25] rounded-full px-2 py-0.5">
-                          {course.categoryLabel}
-                        </span>
-                        {progress > 0 && (
-                          <span className="absolute top-2 right-2 text-[9px] font-black text-white bg-[#021231]/80 border border-[#D69E25]/40 rounded-full px-2 py-0.5">
-                            {progress}%
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="p-4 space-y-3 flex-1 flex flex-col">
-                        <h3 className="text-xs sm:text-sm font-black leading-snug line-clamp-2">
-                          {course.title}
-                        </h3>
-                        <p className="text-[11px] text-slate-500 font-semibold">
-                          Formateur : {course.instructor?.name || "FORTIA HUB"}
-                        </p>
-
-                        <div className="space-y-1.5 mt-auto">
-                          <div className="w-full h-2 rounded-full bg-[#021231] overflow-hidden">
-                            <div
-                              className="h-2 rounded-full bg-gradient-to-r from-[#D69E25] to-[#AB6F10]"
-                              style={{ width: `${progress}%` }}
-                            />
-                          </div>
-                          <div className="flex items-center justify-between text-[10px] font-bold text-slate-400">
-                            <span>Progression</span>
-                            <span className="text-[#D69E25]">{progress}%</span>
-                          </div>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => setSelectedCourseForPlayer(course)}
-                          className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#D69E25] to-[#AB6F10] text-[#021231] font-black text-[11px] hover:brightness-110 transition inline-flex items-center justify-center gap-1.5"
-                        >
-                          <PlayCircle className="w-3.5 h-3.5" />
-                          {progress > 0 ? "Reprendre" : "Commencer"}
-                        </button>
-
-                        <div className="flex items-center gap-2">
-                          <ContactInstructorButton courseId={course.id} compact label="Formateur" />
-                          <Link
-                            href={`/reviews/course/${course.id}`}
-                            className="flex-1 text-center py-2 rounded-xl border border-slate-700 text-[10px] font-bold text-slate-300 hover:border-[#D69E25]/50 transition inline-flex items-center justify-center gap-1"
-                          >
-                            <Star className="w-3 h-3" /> Mon avis
-                          </Link>
-                        </div>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            )}
+        <MemberArt className={styles.heroArt} />
+      </header>
+      {!platformLoaded || sessionChecking || (isUserLoggedIn && !userProfile) ? (
+        <p className={styles.surface + " " + styles.feedback} role="status"><Loader2 className={styles.icon + " motion-safe:animate-spin"} />Chargement de votre bibliothèque…</p>
+      ) : !isUserLoggedIn ? (
+        <div className={styles.surface + " " + styles.empty}>
+          <MemberArt /><h3>Retrouvez vos contenus</h3>
+          <p className={styles.muted}>Connectez-vous pour retrouver vos formations, vos produits achetés, vos attestations et vos reçus.</p>
+          <Link href="/login" className={styles.cta}><Lock className={styles.icon} />Se connecter</Link>
+        </div>
+      ) : <>
+        <div className={styles.tabs} role="tablist" aria-label="Contenus de ma bibliothèque">
+          {tabs.map(({ id: key, title, icon: Icon }, index) => (
+            <button key={key} ref={element => { tabRefs.current[index] = element; }} type="button"
+              className={styles.tab} id={id + "-" + key} aria-controls={id + "-panel-" + key}
+              role="tab" aria-selected={key === tab} tabIndex={key === tab ? 0 : -1}
+              onClick={() => selectTab(key)} onKeyDown={event => moveTab(event, index)}>
+              <Icon className={styles.icon} aria-hidden="true" /><span>{title}</span>
+              <span className={styles.badge} aria-label={counts[key] === null ? "Nombre indisponible" : undefined}>{counts[key] ?? "—"}</span>
+            </button>
+          ))}
+        </div>
+        {tabs.filter(option => option.id !== tab).map(option => <section key={option.id} id={id + "-panel-" + option.id} role="tabpanel" aria-labelledby={id + "-" + option.id} hidden />)}
+        <section className={styles.panel} role="tabpanel" tabIndex={0} id={id + "-panel-" + tab} aria-labelledby={id + "-" + tab}>
+          <div className={styles.heading}>
+            <h2>{active.heading}</h2>
+            <Link href={active.href}>{active.action}</Link>
           </div>
-        )}
-
-        {/* ---------- PRODUITS ACHETÉS ---------- */}
-        {tab === "products" && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-black uppercase tracking-wider text-slate-300">
-                Produits achetés ({purchasedProducts.length})
-              </h2>
-              <Link
-                href="/marketplace"
-                className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#D69E25] hover:underline"
-              >
-                Boutique
-                <ArrowRight className="w-3 h-3" />
-              </Link>
-            </div>
-
-            {purchasedProducts.length === 0 ? (
-              <div className="text-center rounded-3xl bg-[#011D46] border border-[#D69E25]/25 p-10 sm:p-14 space-y-4">
-                <span className="w-14 h-14 mx-auto rounded-2xl bg-[#D69E25]/15 border border-[#D69E25]/40 flex items-center justify-center">
-                  <ShoppingBag className="w-7 h-7 text-[#D69E25]" />
-                </span>
-                <h3 className="text-lg font-black text-white">Aucun produit acheté</h3>
-                <p className="text-xs sm:text-sm text-slate-400 font-medium max-w-md mx-auto">
-                  Vos ebooks, templates et packs achetés apparaîtront ici, prêts à télécharger.
-                </p>
-                <Link
-                  href="/marketplace"
-                  className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-gradient-to-r from-[#D69E25] to-[#AB6F10] text-[#021231] font-black text-xs hover:brightness-110 transition"
-                >
-                  Explorer la boutique
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </Link>
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-5">
-                {purchasedProducts.map((product) => (
-                  <article
-                    key={product.id}
-                    className="rounded-2xl bg-[#011D46] border border-slate-700/60 hover:border-[#D69E25]/50 transition overflow-hidden flex flex-col"
-                  >
-                    <div className="relative h-36 bg-[#021231]">
-                      {product.image ? (
-                        <img
-                          src={product.image}
-                          alt={product.title}
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <span className="w-full h-full flex items-center justify-center">
-                          <ShoppingBag className="w-7 h-7 text-slate-600" />
-                        </span>
-                      )}
-                      <span className="absolute top-2 left-2 text-[9px] font-black uppercase tracking-wider text-[#021231] bg-[#D69E25] rounded-full px-2 py-0.5 max-w-[75%] truncate">
-                        {product.typeLabel}
-                      </span>
-                    </div>
-
-                    <div className="p-4 space-y-3 flex-1 flex flex-col">
-                      <h3 className="text-xs sm:text-sm font-black leading-snug line-clamp-2">
-                        {product.title}
-                      </h3>
-                      <p className="text-[11px] text-slate-500 font-semibold">
-                        {product.fileFormat || "Fichier numérique"}
-                        {product.fileSize ? ` · ${product.fileSize}` : ""}
-                      </p>
-
-                      <div className="space-y-2 mt-auto">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            router.push(`/product/${encodeURIComponent(product.slug || product.id)}`)
-                          }
-                          className="w-full py-2.5 rounded-xl bg-emerald-600 text-white font-black text-[11px] hover:bg-emerald-500 transition inline-flex items-center justify-center gap-1.5"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          Télécharger mes fichiers
-                        </button>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            const paidOrder = myOrders.find(
-                              (order) =>
-                                order.productId === product.id && order.status === "Payé"
-                            );
-                            if (paidOrder?.id) {
-                              const result = await downloadOrderReceipt(paidOrder.id);
-                              if (!result.ok) {
-                                setReceiptError(result.error || "Reçu indisponible.");
-                              }
-                            } else {
-                              setTab("receipts");
-                            }
-                          }}
-                          className="w-full py-2 rounded-xl border border-[#D69E25]/40 text-[#D69E25] font-bold text-[10px] hover:bg-[#D69E25]/10 transition inline-flex items-center justify-center gap-1.5"
-                        >
-                          <Receipt className="w-3 h-3" />
-                          Reçu d'achat (PDF)
-                        </button>
-                        <Link
-                          href={`/reviews/product/${product.id}`}
-                          className="w-full py-2 rounded-xl border border-slate-700 text-slate-300 font-bold text-[10px] hover:border-[#D69E25]/50 transition inline-flex items-center justify-center gap-1.5"
-                        >
-                          <Star className="w-3 h-3" /> Mon avis
-                        </Link>
-                      </div>
-                    </div>
-                  </article>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* ---------- ATTESTATIONS ---------- */}
-        {tab === "certificates" && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-black uppercase tracking-wider text-slate-300">
-                Attestations obtenues ({earnedCertificates.length})
-              </h2>
-              <Link
-                href="/verifier"
-                className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#D69E25] hover:underline"
-              >
-                Vérifier une attestation
-                <ArrowRight className="w-3 h-3" />
-              </Link>
-            </div>
-
-            {earnedCertificates.length === 0 ? (
-              <div className="text-center rounded-3xl bg-[#011D46] border border-[#D69E25]/25 p-10 sm:p-14 space-y-4">
-                <span className="w-14 h-14 mx-auto rounded-2xl bg-[#D69E25]/15 border border-[#D69E25]/40 flex items-center justify-center">
-                  <Award className="w-7 h-7 text-[#D69E25]" />
-                </span>
-                <h3 className="text-lg font-black text-white">Aucune attestation pour le moment</h3>
-                <p className="text-xs sm:text-sm text-slate-400 font-medium max-w-md mx-auto">
-                  Terminez une formation certifiante : votre attestation officielle apparaîtra ici,
-                  téléchargeable en PDF et vérifiable par QR code.
-                </p>
-                <Link
-                  href="/academy"
-                  className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-gradient-to-r from-[#D69E25] to-[#AB6F10] text-[#021231] font-black text-xs hover:brightness-110 transition"
-                >
-                  Voir les formations certifiantes
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </Link>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                {earnedCertificates.map((cert) => (
-                  <article
-                    key={cert.id}
-                    className="rounded-2xl bg-[#011D46] border border-[#D69E25]/40 p-5 space-y-4"
-                  >
-                    <div className="flex items-start gap-4">
-                      <span className="w-11 h-11 rounded-2xl bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center shrink-0">
-                        <FileCheck2 className="w-5 h-5 text-emerald-500" />
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <h3 className="text-xs sm:text-sm font-black leading-snug line-clamp-2">
-                          {cert.courseTitle}
-                        </h3>
-                        <p className="text-[11px] text-slate-400 font-semibold mt-1">
-                          {cert.studentName} · {cert.category}
-                        </p>
-                        <p className="text-[10px] font-mono text-[#D69E25] mt-1">{cert.id}</p>
-                      </div>
-                      <span className="shrink-0 bg-white rounded-lg p-1">
-  <QrCodeImage
-    value={`FORTIA-HUB-CERT:${cert.id}`}
-    alt={`QR de vérification ${cert.id}`}
-    className="h-14 w-14"
-  />
-</span>
-                    </div>
-
-                    <div className="flex items-center justify-between text-[10px] font-bold text-slate-400 border-t border-slate-700/60 pt-3">
-                      <span>Délivrée le {cert.issueDate}</span>
-                      <span className="inline-flex items-center gap-1 text-emerald-500">
-                        <Award className="w-3 h-3" />
-                        {cert.grade || "Validée"}
-                      </span>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => generatePDFCertificate(cert)}
-                      className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#D69E25] to-[#AB6F10] text-[#021231] font-black text-[11px] hover:brightness-110 transition inline-flex items-center justify-center gap-1.5"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      Télécharger en PDF
-                    </button>
-                  </article>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* ---------- REÇUS ---------- */}
-        {tab === "receipts" && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-black uppercase tracking-wider text-slate-300">
-                Mes reçus ({receipts.length})
-              </h2>
-              <span className="text-[11px] text-slate-500 font-semibold">
-                Justificatifs PDF de vos paiements confirmés
-              </span>
-            </div>
-
-            {receiptError && (
-              <p className="text-[11px] font-semibold text-red-300 bg-red-500/10 border border-red-500/30 rounded-xl p-3">
-                {receiptError}
-              </p>
-            )}
-
-            {receiptsLoading ? (
-              <div className="py-10 text-center text-xs text-slate-400 inline-flex items-center gap-2">
-                <Loader2 className="w-4 h-4 animate-spin text-[#D69E25]" />
-                Chargement de vos reçus…
-              </div>
-            ) : receipts.length === 0 ? (
-              <div className="text-center rounded-3xl bg-[#011D46] border border-[#D69E25]/25 p-10 sm:p-14 space-y-4">
-                <span className="w-14 h-14 mx-auto rounded-2xl bg-[#D69E25]/15 border border-[#D69E25]/40 flex items-center justify-center">
-                  <Receipt className="w-7 h-7 text-[#D69E25]" />
-                </span>
-                <h3 className="text-lg font-black text-white">Aucun reçu pour le moment</h3>
-                <p className="text-xs sm:text-sm text-slate-400 font-medium max-w-md mx-auto">
-                  Dès qu'un paiement est confirmé, son reçu PDF apparaît ici et reste
-                  téléchargeable à vie.
-                </p>
-                <Link
-                  href="/marketplace"
-                  className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-gradient-to-r from-[#D69E25] to-[#AB6F10] text-[#021231] font-black text-xs hover:brightness-110 transition"
-                >
-                  Explorer la boutique
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </Link>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {receipts.map((receipt) => (
-                  <article
-                    key={receipt.orderId}
-                    className="rounded-2xl bg-[#011D46] border border-slate-700/60 hover:border-[#D69E25]/50 transition p-4 flex flex-col sm:flex-row sm:items-center gap-3"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="font-mono text-[11px] font-bold text-[#D69E25]">
-                        {receipt.orderNumber}
-                      </p>
-                      <p className="text-xs sm:text-sm font-black text-white mt-1 leading-snug line-clamp-2">
-                        {receipt.titles.join(" · ") || "Achat FORTIA HUB"}
-                      </p>
-                      <p className="text-[10px] text-slate-400 font-semibold mt-1">
-                        {receipt.paidAt
-                          ? new Date(receipt.paidAt).toLocaleDateString("fr-FR", {
-                              dateStyle: "long",
-                            })
-                          : "—"}{" "}
-                        · {receipt.providerLabel}
-                      </p>
-                      {(receipt.stores?.length || receipt.vendors?.length) && (
-                        <p className="text-[10px] text-slate-500 font-medium mt-0.5 line-clamp-1">
-                          {[
-                            receipt.stores?.length ? `Boutique : ${receipt.stores.join(", ")}` : "",
-                            receipt.vendors?.length ? `Vendeur : ${receipt.vendors.join(", ")}` : "",
-                          ]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="sm:text-right shrink-0">
-                      <p className="text-sm font-black text-white">
-                        {formatAmount(receipt.totalMinor, receipt.currency)}
-                      </p>
-                      {receipt.charged && receipt.charged.currency !== receipt.currency && (
-                        <p className="text-[10px] text-slate-400 font-semibold">
-                          débité {formatAmount(receipt.charged.amountMinor, receipt.charged.currency)}
-                        </p>
-                      )}
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const result = await downloadOrderReceipt(receipt.orderId);
-                        if (!result.ok) setReceiptError(result.error || "Reçu indisponible.");
-                      }}
-                      className="shrink-0 px-4 py-2.5 rounded-xl border border-[#D69E25]/50 text-[#D69E25] font-black text-[11px] hover:bg-[#D69E25]/10 transition inline-flex items-center justify-center gap-1.5"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      Reçu PDF
-                    </button>
-                  </article>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
+          {actionError && <p className={styles.surface + " " + styles.feedback} role="alert">{actionError}</p>}
+          {tab === "courses" && (!ids.length ? empty : <>
+            {hiddenCourses > 0 && <p className={styles.surface + " " + styles.feedback} role="status">Les fiches de certaines formations inscrites sont indisponibles ou en cours de chargement.</p>}
+            <div className={styles.cardGrid}>{enrolled.map(course => {
+              const progress = Math.min(100, Math.max(0, Math.round(Number(userProfile?.courseProgress?.[course.id]) || 0)));
+              const title = course.title || "Formation";
+              const instructor = course.instructor?.name?.trim();
+              return <article key={course.id} className={styles.surface + " " + styles.item}>
+                <Cover source={course.image} kind="courses" />
+                <div>
+                  <span className={styles.eyebrow}>{course.categoryLabel || "Formation"}</span>
+                  <h3 className={styles.itemTitle}>{title}</h3>
+                  {instructor && !instructor.includes("@") && <p className={styles.muted}>{instructor}</p>}
+                  <div className={styles.progress}>
+                    <span><span>Progression</span><strong>{progress} %</strong></span>
+                    <progress value={progress} max={100} aria-label={"Progression : " + title} />
+                  </div>
+                  <div className={styles.actions}>
+                    <button type="button" className={styles.cta} onClick={() => setSelectedCourseForPlayer(course)}><Play className={styles.icon} />
+                      {progress >= 100 ? "Revoir" : progress > 0 ? "Reprendre" : "Commencer"}</button>
+                  </div>
+                  <div className={styles.actions}>
+                    <div className={styles.contact}><ContactInstructorButton courseId={course.id} compact label="Formateur" /></div>
+                    <Link href={"/reviews/course/" + encodeURIComponent(course.id)} className={styles.secondary}><Star className={styles.icon} />Mon avis</Link>
+                  </div>
+                </div>
+              </article>;
+            })}</div>
+          </>)}
+          {tab === "products" && (!purchaseIds.size ? empty : <>
+            {hiddenProducts > 0 && <p className={styles.surface + " " + styles.feedback} role="status">Les fiches de certains achats ne figurent pas dans le catalogue chargé. Vos paiements confirmés restent disponibles dans l’onglet Reçus.</p>}
+            <div className={styles.cardGrid}>{purchases.map(product => {
+              const paid = paidByProduct.get(product.id);
+              const paidDate = formatDate(paid?.createdAt);
+              return <article key={product.id} className={styles.surface + " " + styles.item}>
+                <Cover source={product.image} kind="products" />
+                <div>
+                  <span className={styles.eyebrow}>{product.typeLabel || "Produit numérique"}</span>
+                  <h3 className={styles.itemTitle}>{product.title || "Produit numérique"}</h3>
+                  <p className={styles.muted}>{[product.fileFormat || "Fichier numérique", product.fileSize, paidDate ? "Acheté le " + paidDate : ""].filter(Boolean).join(" · ")}</p>
+                  <div className={styles.actions}>
+                    <Link href={"/product/" + encodeURIComponent(product.slug || product.id)} className={styles.cta}><Download className={styles.icon} />Accéder à mes fichiers</Link>
+                    <Link href={"/reviews/product/" + encodeURIComponent(product.id)} className={styles.secondary}><Star className={styles.icon} />Mon avis</Link>
+                    {paid?.id ? <button type="button" disabled={download !== null} onClick={() => void saveReceipt(paid.id)} className={styles.secondary}><Receipt className={styles.icon} />{download === paid.id ? "Téléchargement…" : "Reçu"}</button>
+                      : <button type="button" onClick={() => { selectTab("receipts"); tabRefs.current[3]?.focus(); }} className={styles.secondary}><Receipt className={styles.icon} />Reçus</button>}
+                  </div>
+                </div>
+              </article>;
+            })}</div>
+          </>)}
+          {tab === "certificates" && (!certificates.length ? empty :
+            <ul className={styles.surface + " " + styles.rows}>{certificates.map(cert => (
+              <li key={cert.id} className={styles.row}>
+                <span className={styles.iconBox}><Award className={styles.icon} /></span>
+                <div className={styles.rowText}><strong>{cert.courseTitle}</strong><p className={styles.muted}>{[cert.category, cert.issueDate, cert.grade].filter(Boolean).join(" · ")}</p><code className={styles.muted}>{cert.id}</code></div>
+                <QrCodeImage className="h-11 w-11 shrink-0 rounded bg-white p-1" alt={"QR de vérification " + cert.id} value={"FORTIA-HUB-CERT:" + cert.id} />
+                <button type="button" disabled={download !== null} className={styles.secondary} onClick={async () => {
+                  setActionError(""); setDownload(cert.id);
+                  try { const { generatePDFCertificate } = await import("@/utils/pdfGenerator"); await generatePDFCertificate(cert); }
+                  catch { setActionError("Le PDF de cette attestation est indisponible."); }
+                  finally { setDownload(null); }
+                }}><Download className={styles.icon} />Attestation PDF</button>
+              </li>
+            ))}</ul>)}
+          {tab === "receipts" && (pendingReceipts ? (
+            <p className={styles.surface + " " + styles.feedback} role="status">Chargement de vos reçus…</p>
+          ) : receiptsError ? (
+            <div className={styles.surface + " " + styles.feedback} role="alert"><span>{receiptsError}</span><button className={styles.secondary} type="button" onClick={retryReceipts}>Réessayer</button></div>
+          ) : !receipts.length ? empty :
+            <ul className={styles.surface + " " + styles.rows}>{receipts.map(receipt => (
+              <li key={receipt.orderId} className={styles.row}>
+                <span className={styles.iconBox}><Receipt className={styles.icon} /></span>
+                <div className={styles.rowText}>
+                  <strong>{receipt.titles.join(" · ") || "Achat Fortia Hub"}</strong>
+                  <p className={styles.muted}>{[receipt.orderNumber, formatDate(receipt.paidAt), receipt.providerLabel].filter(Boolean).join(" · ")}</p>
+                  <span className={styles.muted}><CheckCircle2 className={styles.icon + " inline"} /> Paiement confirmé</span>
+                </div>
+                <div>
+                  <p className={styles.receiptAmount}>{formatAmount(receipt.totalMinor, receipt.currency)}</p>
+                  {receipt.charged && receipt.charged.currency !== receipt.currency && <p className={styles.muted}>Débité : {formatAmount(receipt.charged.amountMinor, receipt.charged.currency)}</p>}
+                </div>
+                <button type="button" disabled={download !== null} onClick={() => void saveReceipt(receipt.orderId)} className={styles.secondary}><Download className={styles.icon} />{download === receipt.orderId ? "Téléchargement…" : "Reçu PDF"}</button>
+              </li>
+            ))}</ul>)}
+        </section>
+      </>}
     </div>
-  );
+  </div>;
 }

@@ -2,10 +2,9 @@
 
 import { QrCodeImage } from "@/components/ui/QrCodeImage";
 import React, { useState, useRef } from 'react';
-import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { motion, AnimatePresence } from 'motion/react';
-import { UserProfile, Course, DigitalProduct, MarketplaceOrder } from '../types';
-import { downloadProductDeliverable } from '../utils/pdfGenerator';
+import { UserProfile, MarketplaceOrder, TrainingCenter } from '../types';
 import { apiDeleteAccount, apiToggleTwoFactor, apiGetTwoFactorStatus, apiTwoFactorSetup } from '../services/api';
 import { uploadFileToR2 } from '../lib/services/clientUpload';
 import { apiWritePlatform } from '../lib/services/platformWrite';
@@ -23,51 +22,43 @@ import {
 import { 
   User, 
   BookOpen, 
-  Award, 
-  Download, 
   CreditCard, 
   CheckCircle, 
   Settings, 
-  ExternalLink,
   ShieldCheck,
   Trash2,
   AlertTriangle,
   Lock,
   Loader2,
   X,
-  ChevronDown,
-  Star,
-  BadgeCheck,
-  Sparkles,
-  FileCheck2,
   ShoppingBag,
   Wallet,
-  Camera,
-  ImageUp,
   Bell,
   KeyRound,
   Smartphone,
   Check,
-  Library,
-  Heart,
   MessageSquare,
+  ChevronDown,
+  ChevronRight,
+  LogOut,
+  LifeBuoy,
+  Moon,
+  Sun,
 } from 'lucide-react';
 import { fetchUnreadSummary } from '@/lib/services/messagingClient';
 import { registerFcmToken, unregisterFcmToken, getFcmLastError } from '@/lib/services/fcmClient';
 import { ProfileHeader } from '@/components/member/ProfileHeader';
+import { MemberArt } from '@/components/member/MemberArt';
+import m from '@/components/member/MemberExperience.module.css';
 import { useFavorites } from '@/lib/store/favoritesStore';
 import { ProfilePersonalCard } from '@/components/member/ProfilePersonalCard';
 import { useTheme } from '../lib/store/ThemeProvider';
 
 interface MemberDashboardProps {
   user: UserProfile;
-  courses: Course[];
-  digitalProducts: DigitalProduct[];
-  onOpenCourse: (course: Course) => void;
   onLogout?: () => void;
   initialTab?: 'payments' | 'settings';
   orders?: MarketplaceOrder[];
-  marketplaceProducts?: DigitalProduct[];
   onOpenVendor?: () => void;
   onOpenInstructor?: () => void;
   providerProfileManager?: React.ReactNode;
@@ -76,6 +67,12 @@ interface MemberDashboardProps {
   hasApprovedStore?: boolean;
   /** Une boutique existe mais est encore en attente d'approbation admin. */
   hasPendingStore?: boolean;
+  hasSuspendedStore?: boolean;
+  hasProviderProfile?: boolean;
+  vendorSales?: number;
+  instructorStatus?: TrainingCenter['status'];
+  kycStatus?: UserProfile['kycStatus'];
+  isAdmin?: boolean;
   /** Ouvre la modale de soumission / suivi du dossier KYC. */
   onOpenKyc?: () => void;
   badgeType?: 'green' | 'gold' | 'none';
@@ -84,13 +81,9 @@ interface MemberDashboardProps {
 
 export const MemberDashboard: React.FC<MemberDashboardProps> = ({
   user,
-  courses,
-  digitalProducts,
-  onOpenCourse,
   onLogout,
   initialTab = 'settings',
   orders = [],
-  marketplaceProducts = [],
   onOpenVendor,
   onOpenInstructor,
   providerProfileManager,
@@ -98,12 +91,18 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
   providerTypeLabel = 'Freelance',
   hasApprovedStore = false,
   hasPendingStore = false,
+  hasSuspendedStore = false,
+  hasProviderProfile = false,
+  vendorSales,
+  instructorStatus,
+  kycStatus,
+  isAdmin = false,
   onOpenKyc,
   badgeType,
   onUpdateProfile
 }) => {
-  const { isDarkMode } = useTheme();
-  const router = useRouter();
+  const { isDarkMode, toggleTheme } = useTheme();
+  const [editSignal, setEditSignal] = useState(0);
   /* Favoris : compteur partagé avec la page /favorites (même store). */
   const { count: favoritesCount } = useFavorites();
   const [activeTab, setActiveTab] = useState<'payments' | 'settings'>(initialTab || 'settings');
@@ -404,417 +403,85 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
     }
   };
 
-  const enrolledIds = user?.enrolledCourseIds || [];
-  const purchasedIds = user?.purchasedProductIds || [];
-  const earnedCertificates = user?.earnedCertificates || [];
-  const localPaymentHistory = user?.paymentHistory || [];
-
-  const myOrders = (orders || []).filter(
-    (o) =>
-      (user?.id && o.buyerUserId === user.id) ||
-      (user?.email && (o.buyerEmail === user.email || o.buyerEmail?.toLowerCase() === (user.email || '').toLowerCase()))
-  );
-
+  const enrolledIds = user?.enrolledCourseIds ?? [];
+  const purchasedIds = user?.purchasedProductIds ?? [];
+  const earnedCertificates = user?.earnedCertificates ?? [];
+  const buyerEmail = user?.email?.toLowerCase();
+  const myOrders = orders.filter(order => order.buyerUserId && user?.id
+    ? order.buyerUserId === user.id : !!buyerEmail && order.buyerEmail?.toLowerCase() === buyerEmail);
   const paymentHistory = [
-    ...localPaymentHistory,
-    ...myOrders.map((o) => ({
-      id: o.id,
-      date: o.createdAt,
-      amount: Number(o.amountUsd || 0),
-      method: o.paymentGateway,
-      items: [o.productTitle],
-      status: 'Validé' as const,
-      orderNumber: o.orderNumber,
-      transactionRef: o.transactionRef,
+    ...myOrders.map(order => ({
+      id: order.id, date: order.createdAt, amount: Number(order.amountUsd) || 0,
+      method: order.paymentGateway, items: [order.productTitle].filter(Boolean),
+      status: order.status, orderNumber: order.orderNumber,
     })),
-  ].filter((p, idx, arr) => arr.findIndex((x) => x.id === p.id) === idx);
-
-  const mergedProductIds = Array.from(
-    new Set([
-      ...purchasedIds,
-      ...myOrders.map((o) => o.productId).filter(Boolean) as string[],
-    ])
-  );
-
-  // Normalisation défensive : une formation remontée de la base peut ne pas
-  // contenir d'objet « instructor » (ni d'image), ce qui ferait planter le rendu.
-  const enrolledCourses = (courses || [])
-    .filter((c) => c && enrolledIds.includes(c.id))
-    .map((c) => ({
-      ...c,
-      title: c.title || 'Formation',
-      categoryLabel: c.categoryLabel || 'Formation',
-      image: c.image || '',
-      instructor: c.instructor || { name: 'FORTIA HUB', role: 'Formateur', avatar: '' },
-    }));
-  const purchasedProducts = (digitalProducts?.length ? digitalProducts : marketplaceProducts?.length ? marketplaceProducts : []).filter(p => mergedProductIds.includes(p.id));
-
-  const tabs = [
-    { id: 'payments' as const, label: 'Paiements', icon: CreditCard, count: paymentHistory.length, color: 'text-sky-400' },
-    { id: 'settings' as const, label: 'Paramètres', icon: Settings, count: 0, color: 'text-slate-400' },
-  ];
-
-  // ===== États d'accès aux espaces (verrouillés tant que le KYC n'est pas validé) =====
+    ...(user?.paymentHistory ?? []).map(payment => ({ ...payment, orderNumber: '' })),
+  ].filter((payment, index, records) => records.findIndex(record => record.id === payment.id) === index);
+  const mergedProductIds = new Set(purchasedIds.filter(Boolean));
+  for (const order of myOrders) if (order.productId && order.status === 'Payé' && (!order.saleScope || order.saleScope === 'digital_product')) mergedProductIds.add(order.productId);
   const profileUnlocked = !!providerProfileManager;
   const storeCanAccess = hasApprovedStore;
   const storePending = !hasApprovedStore && hasPendingStore;
-  const storeCanApply = !hasApprovedStore && !hasPendingStore && isProviderApproved;
+  const storeCanApply = !hasApprovedStore && !hasPendingStore && !hasSuspendedStore && isProviderApproved;
   const instructorUnlocked = isProviderApproved;
-  const actionBaseClass =
-    'relative flex flex-col items-center justify-center gap-1.5 px-1.5 sm:px-3 py-3 rounded-2xl text-center font-black text-[10px] sm:text-xs leading-tight min-w-0 w-full transition overflow-hidden';
-  const actionLockedClass =
-    'bg-slate-500/10 border border-slate-400/40 text-slate-400 hover:bg-slate-500/20 cursor-pointer';
-
-  // Garde-fou global : tant que le profil membre n'est pas disponible, on
-  // n'affiche pas le tableau de bord (évite tout accès à « undefined.name »).
-  if (!user) {
-    return (
-      <section className="py-10 bg-[#021231] min-h-[600px] flex items-center justify-center">
-        <div className="flex flex-col items-center gap-3 text-center">
-          <Loader2 className="w-7 h-7 animate-spin text-[#D69E25]" />
-          <p className="text-xs text-slate-400 font-semibold">Chargement de votre espace membre...</p>
-        </div>
-      </section>
-    );
-  }
+  if (!user) return <section className={m.scope}><p className={m.feedback} role="status">Chargement de votre espace membre…</p></section>;
 
   return (
-    <section className={`py-10 min-h-[600px] relative overflow-hidden fortia-flat ${activeTab === 'settings' ? 'ibx-profile-page' : 'bg-[#021231]'}`}>
-      {/* Background decorations */}
-      <div className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-[#D69E25]/20 to-transparent" />
-      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(214,158,37,0.04)_0%,transparent_50%)]" />
-      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_bottom_right,rgba(14,165,233,0.03)_0%,transparent_50%)]" />
-      <div className="absolute inset-0 bg-grid-pattern opacity-10" />
-
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8 relative z-10">
-        <ProfileHeader
-          user={user}
-          badgeType={badgeType}
-          kycStatus={user.kycStatus}
-          isProviderApproved={isProviderApproved}
-          stats={{
-            courses: enrolledCourses.length,
-            certificates: earnedCertificates.length,
-            purchases: purchasedProducts.length,
-          }}
+    <section className={m.scope}>
+      <div className={m.wrap}>
+        <ProfileHeader user={user} badgeType={badgeType} kycStatus={kycStatus ?? user.kycStatus}
           onOpenKyc={onOpenKyc}
+          stats={{ courses: new Set(enrolledIds.filter(Boolean)).size, certificates: earnedCertificates.length, purchases: mergedProductIds.size, favorites: favoritesCount }}
+          onEdit={() => {
+            setActiveTab("settings");
+            setEditSignal(value => value + 1);
+            window.requestAnimationFrame(() => document.getElementById("coordonnees")?.scrollIntoView({ block: "start" }));
+          }}
         />
 
-        {/* ===== NAVIGATION BUTTONS : Profil Freelance / Boutique / Formateur ===== */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6, delay: 0.1, ease: "easeOut" }}
-          className="w-full"
-        >
-          {/* Une seule rangée horizontale, sans scroll, responsive (3 colonnes) */}
-          <div className="grid grid-cols-3 gap-2 sm:gap-3">
-            {/* ---- Mon Profil Freelance ---- */}
-            <button
-              type="button"
-              title={profileUnlocked ? "Gérer mon profil professionnel" : "Soumettez et faites valider votre KYC pour débloquer cet espace."}
-              onClick={() => {
-                if (!profileUnlocked) {
-                  if (onOpenKyc) onOpenKyc();
-                  return;
-                }
-                setIsProviderFormOpen((v) => !v);
-                const el = document.getElementById('provider-profile-section');
-                if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-              }}
-              className={`${actionBaseClass} ${profileUnlocked
-                ? 'bg-gradient-to-r from-[#D69E25] via-[#F0C24B] to-[#AB6F10] text-[#021231] shadow-lg shadow-[#D69E25]/25 hover:brightness-110 active:scale-[0.98] cursor-pointer'
-                : actionLockedClass}`}
-            >
-              <span className="flex items-center justify-center gap-1">
-                <User className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
-                {profileUnlocked && (
-                  <ChevronDown className={`w-3 h-3 transition-transform ${isProviderFormOpen ? 'rotate-180' : ''}`} />
-                )}
-              </span>
-              <span className="w-full">Mon Profil {profileUnlocked ? providerTypeLabel || 'Freelance' : 'Freelance'}</span>
-              {!profileUnlocked && (
-                <span className="absolute top-1 right-1 text-current"><Lock className="w-3 h-3" /></span>
-              )}
-            </button>
-
-            {/* ---- Boutique / Devenir Vendeur ---- */}
-            <button
-              type="button"
-              title={
-                storeCanAccess
-                  ? "Accéder à mon Espace Vendeur"
-                  : storePending
-                  ? "Votre boutique est en attente d'approbation par l'administration"
-                  : isProviderApproved
-                  ? "Créer ma boutique sur la Marketplace"
-                  : "Soumettez et faites valider votre KYC pour devenir vendeur."
-              }
-              onClick={() => {
-                if (storePending) return; // boutique pas encore approuvée : accès refusé
-                if (!storeCanAccess && !storeCanApply) {
-                  if (onOpenKyc) onOpenKyc();
-                  return;
-                }
-                if (onOpenVendor) onOpenVendor();
-              }}
-              className={`${actionBaseClass} ${storeCanAccess || storeCanApply
-                ? 'bg-gradient-to-r from-emerald-500 to-emerald-700 text-white shadow-lg shadow-emerald-500/25 hover:brightness-110 active:scale-[0.98] cursor-pointer'
-                : storePending
-                ? 'bg-gradient-to-r from-amber-500/70 to-amber-600/70 text-[#021231] cursor-not-allowed'
-                : actionLockedClass}`}
-            >
-              <ShieldCheck className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
-              <span className="w-full">
-                {storeCanAccess ? 'Accéder à ma Boutique' : storePending ? 'Boutique en attente' : 'Devenir Vendeur'}
-              </span>
-              {(storePending || (!storeCanAccess && !storeCanApply)) && (
-                <span className="absolute top-1 right-1 text-current"><Lock className="w-3 h-3" /></span>
-              )}
-            </button>
-
-            {/* ---- Espace Formateur ---- */}
-            <button
-              type="button"
-              title={instructorUnlocked ? "Ouvrir mon Espace Formateur" : "Soumettez et faites valider votre KYC pour débloquer l'Espace Formateur."}
-              onClick={() => {
-                if (!instructorUnlocked) {
-                  if (onOpenKyc) onOpenKyc();
-                  return;
-                }
-                if (onOpenInstructor) onOpenInstructor();
-              }}
-              className={`${actionBaseClass} ${instructorUnlocked
-                ? 'bg-gradient-to-r from-sky-500 to-blue-700 text-white shadow-lg shadow-sky-500/25 hover:brightness-110 active:scale-[0.98] cursor-pointer'
-                : actionLockedClass}`}
-            >
-              <BookOpen className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
-              <span className="w-full">Espace Formateur</span>
-              {!instructorUnlocked && (
-                <span className="absolute top-1 right-1 text-current"><Lock className="w-3 h-3" /></span>
-              )}
-            </button>
-          </div>
-
-          {/* ---- Messagerie : accessible à TOUS (écrire au formateur ou au vendeur) ---- */}
-          <button
-            type="button"
-            onClick={() => router.push('/messages')}
-            className="mt-2 sm:mt-3 w-full relative flex items-center justify-center gap-2 rounded-xl border border-[#D69E25]/40 bg-[#D69E25]/10 px-4 py-3 text-[11px] font-black text-[#D69E25] hover:bg-[#D69E25]/20 active:scale-[0.99] transition"
-          >
-            <MessageSquare className="w-4 h-4 shrink-0" />
-            <span>Messages</span>
-            {chatUnread > 0 && (
-              <span className="absolute top-1.5 right-2 min-w-[20px] text-center text-[10px] font-black bg-[#D69E25] text-[#021231] rounded-full px-1.5 py-0.5 shadow">
-                {chatUnread > 99 ? '99+' : chatUnread}
-              </span>
-            )}
-          </button>
-
-          {/* Aide contextuelle selon les espaces encore verrouillés */}
-          {!isProviderApproved && (
-            <p className="mt-2.5 flex items-center justify-center gap-1.5 text-center text-[11px] font-semibold text-slate-400">
-              <Lock className="w-3 h-3 shrink-0" />
-              Soumettez votre dossier KYC et faites-le valider pour débloquer vos espaces Freelance, Boutique et Formateur.
-            </p>
-          )}
-          {isProviderApproved && storePending && (
-            <p className="mt-2.5 flex items-center justify-center gap-1.5 text-center text-[11px] font-semibold text-amber-400">
-              <Lock className="w-3 h-3 shrink-0" />
-              Votre boutique est en attente d&apos;approbation : elle sera accessible dès validation par l&apos;administration.
-            </p>
-          )}
-        </motion.div>
-
-        {/* ===== PROVIDER PROFILE ===== */}
-        <div id="provider-profile-section" className="pt-2">
-          {isProviderFormOpen && providerProfileManager ? (
-            <motion.div
-              initial={{ opacity: 0, y: 20, scale: 0.98 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              transition={{ duration: 0.4, ease: "easeOut" }}
-              className="provider-form-animate"
-            >
-              {providerProfileManager}
-            </motion.div>
-          ) : (
-            providerProfileManager && (
-              <button
-                type="button"
-                onClick={() => {
-                  setIsProviderFormOpen(true);
-                  const el = document.getElementById('provider-profile-section');
-                  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                }}
-                className="w-full py-5 rounded-2xl border-2 border-dashed border-[#D69E25]/50 bg-[#D69E25]/5 text-[#D69E25] hover:bg-[#D69E25]/15 hover:border-[#D69E25] transition font-bold text-xs flex items-center justify-center gap-2"
-              >
-                <User className="w-4 h-4" />
-                <span>Consulter mon Profil {providerTypeLabel || 'Freelance'}</span>
-                <ChevronDown className="w-3.5 h-3.5" />
+        <div className={m.accountGrid}>
+          <div className={m.accountPrimary}>
+            <div className={m.tabs} aria-label="Sections du compte">
+              <button type="button" className={m.tab} aria-pressed={activeTab === "settings"} data-current={activeTab === "settings"} onClick={() => setActiveTab("settings")}>
+                <Settings className={m.icon} /> Paramètres
               </button>
-            )
-          )}
-        </div>
-
-        {/* ===== TABS ===== */}
-        <div className="relative">
-          {/* Arrière-plan dégradé pour indiquer le scroll (mode sombre uniquement,
-              sinon il apparaît noir en mode clair) */}
-          {isDarkMode && (
-            <>
-              <div className="absolute pointer-events-none inset-y-0 left-0 w-10 bg-gradient-to-r from-[#021231] to-transparent z-10 opacity-80" />
-              <div className="absolute pointer-events-none inset-y-0 right-0 w-10 bg-gradient-to-l from-[#021231] to-transparent z-10 opacity-80" />
-            </>
-          )}
-          {/* Petites flèches latérales décoratives */}
-          <div className="absolute pointer-events-none left-1 top-1/2 -translate-y-1/2 z-20 text-[#D69E25] animate-pulse sm:hidden">
-            <ChevronDown className="w-3.5 h-3.5 -rotate-90" />
-          </div>
-          <div className="absolute pointer-events-none right-1 top-1/2 -translate-y-1/2 z-20 text-[#D69E25] animate-pulse sm:hidden">
-            <ChevronDown className="w-3.5 h-3.5 rotate-90" />
-          </div>
-
-          {/* Ma Bibliothèque : les formations suivies, les achats et les attestations
-              y sont regroupés (plus de doublon avec cette page « Compte »). */}
-          <button
-            type="button"
-            onClick={() => router.push('/library')}
-            className="mx-4 mb-3 w-[calc(100%-2rem)] flex items-center justify-between gap-3 rounded-2xl border border-[#D69E25]/40 bg-[#D69E25]/10 px-4 py-3 text-left hover:bg-[#D69E25]/20 transition"
-          >
-            <span className="flex items-center gap-2.5">
-              <Library className="w-4 h-4 text-[#D69E25]" />
-              <span className="text-xs font-black text-white">
-                Ma Bibliothèque
-                <span className="block text-[10px] font-bold text-slate-400 mt-0.5">
-                  Formations suivies · produits achetés · attestations
-                </span>
-              </span>
-            </span>
-            <ChevronDown className="w-4 h-4 text-[#D69E25] -rotate-90" />
-          </button>
-
-          <div className="flex items-center gap-2 overflow-x-auto px-4 pb-2 scrollbar-none border-b border-white/10">
-            {tabs.map((tab) => {
-              const Icon = tab.icon;
-              const isActive = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`relative px-4 py-3 text-xs font-bold rounded-t-xl transition flex items-center gap-2 whitespace-nowrap shrink-0 ${
-                    isActive
-                      ? 'text-white bg-white/5 border-b-2 border-[#D69E25]'
-                      : 'text-slate-400 hover:text-slate-200 border-b-2 border-transparent'
-                  }`}
-                >
-                  <Icon className={`w-4 h-4 ${tab.color}`} />
-                  <span>{tab.label}</span>
-                  {tab.count > 0 && (
-                    <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-black ${isActive ? 'bg-[#D69E25] text-[#021231]' : 'bg-white/10 text-slate-400'}`}>
-                      {tab.count}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-
-            {/* Accès direct à la page des favoris (même rangée que les onglets) */}
-            <button
-              type="button"
-              onClick={() => router.push('/favorites')}
-              title="Voir mes favoris"
-              className="relative px-4 py-3 text-xs font-bold rounded-t-xl transition flex items-center gap-2 whitespace-nowrap shrink-0 text-slate-400 hover:text-slate-200 border-b-2 border-transparent"
-            >
-              <Heart className="w-4 h-4 text-rose-400" />
-              <span>Favoris</span>
-              {favoritesCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full text-[9px] font-black bg-white/10 text-slate-400">
-                  {favoritesCount}
-                </span>
-              )}
-            </button>
-          </div>
-        </div>
-
-        {/* ===== TAB CONTENT ===== */}
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={activeTab}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            transition={{ duration: 0.3 }}
-          >
-        {/* Les formations suivies, les achats et les attestations sont désormais
-            regroupés dans la page Bibliothèque (/library) : plus de doublon ici. */}
-        {/* Tab 4: Paiements */}
-        {activeTab === 'payments' && (
-          <div className="space-y-4">
-            {paymentHistory.length === 0 ? (
-              <div className="text-center py-16 bg-white/[0.03] backdrop-blur-xl border border-white/10 rounded-3xl space-y-4">
-                <div className="w-16 h-16 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center mx-auto">
-                  <CreditCard className="w-8 h-8 text-slate-500" />
-                </div>
-                <h3 className="text-lg font-bold text-white">Aucun historique de paiement</h3>
-              </div>
-            ) : (
-              paymentHistory.map((pay) => (
-                <div key={pay.id} className="group relative bg-white/[0.04] backdrop-blur-xl border border-white/10 rounded-2xl p-5 hover:border-emerald-400/40 transition-all duration-300">
-                  <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-emerald-400/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
-                  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                    <div className="space-y-2 flex-1 min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="inline-flex items-center gap-1 text-[10px] font-extrabold bg-emerald-500/10 text-emerald-400 px-2 py-1 rounded border border-emerald-400/30">
-                          <CheckCircle className="w-3 h-3" />
-                          {pay.status}
-                        </span>
-                        <span className="text-[10px] font-mono text-slate-500">{pay.id}</span>
+              <button type="button" className={m.tab} aria-pressed={activeTab === "payments"} data-current={activeTab === "payments"} onClick={() => setActiveTab("payments")}>
+                <CreditCard className={m.icon} /> Paiements
+              </button>
+            </div>
+            {activeTab === "payments" && (
+              <section className={m.panel} aria-label="Historique de paiement">
+                <div className={m.heading}><h2>Historique des paiements</h2><Link href="/library?onglet=receipts">Mes reçus PDF</Link></div>
+                {!paymentHistory.length ? (
+                  <div className={m.surface + " " + m.empty}><MemberArt motif="receipts" /><h3>Aucun paiement enregistré</h3><p className={m.muted}>Vos paiements et leur statut apparaîtront ici.</p></div>
+                ) : (
+                  <ul className={m.surface + " " + m.rows}>{paymentHistory.map(pay => (
+                    <li key={pay.id} className={m.row}>
+                      <span className={m.iconBox}><Wallet className={m.icon} /></span>
+                      <div className={m.rowText}>
+                        <strong>{(pay.items || []).join(" · ") || "Paiement Fortia Hub"}</strong>
+                        <p className={m.muted}>{[pay.orderNumber || pay.id, pay.date, pay.method].filter(Boolean).join(" · ")}</p>
+                        <span className={m.muted}>{pay.status}</span>
                       </div>
-                      <div className="flex items-center gap-4">
-                        <span className="text-lg font-black text-white">${pay.amount}</span>
-                        <span className="flex items-center gap-1 text-xs text-slate-400">
-                          <Wallet className="w-3.5 h-3.5 text-[#D69E25]" />
-                          {pay.method}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-500">Le {pay.date}</p>
-                    </div>
-                    <div className="flex-1 min-w-0 space-y-1.5 w-full sm:w-auto">
-                      {(pay.items || []).map((item, idx) => (
-                        <div key={idx} className="flex items-center justify-between gap-3 bg-white/[0.03] border border-white/10 rounded-lg p-2">
-                          <span className="text-xs font-semibold text-slate-300 truncate">{item}</span>
-                          <button
-                            onClick={() => downloadProductDeliverable(item, 'Produit / Formation')}
-                            className="px-2.5 py-1.5 bg-gradient-to-r from-[#D69E25] to-[#AB6F10] text-[#021231] font-bold text-[10px] rounded-lg hover:brightness-110 transition flex items-center gap-1 shrink-0"
-                          >
-                            <Download className="w-3 h-3" />
-                            Télécharger
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              ))
+                      <span className={m.receiptAmount}>{new Intl.NumberFormat("fr-FR", { style: "currency", currency: "USD" }).format(pay.amount)}</span>
+                    </li>
+                  ))}</ul>
+                )}
+              </section>
             )}
-          </div>
-        )}
+            {activeTab === "settings" && <div className="space-y-3 ibx-profile-page">
+              <div id="coordonnees" className="scroll-mt-20">
+                <ProfilePersonalCard user={{ ...user, kycStatus: kycStatus ?? user.kycStatus }} editSignal={editSignal}
+                  onSaved={updates => onUpdateProfile?.(updates)} fileInputRef={fileInputRef}
+                  onAvatarChange={handleAvatarChange} isUploadingAvatar={isUploadingAvatar}
+                  avatarError={avatarError} avatarSuccess={avatarSuccess} />
+              </div>
 
-        {/* Tab 5: Paramètres */}
-        {activeTab === 'settings' && (
-          <div className="space-y-5">
-            <ProfilePersonalCard
-              user={user}
-              onSaved={(updates) => onUpdateProfile?.(updates)}
-              fileInputRef={fileInputRef}
-              onAvatarChange={handleAvatarChange}
-              isUploadingAvatar={isUploadingAvatar}
-              avatarError={avatarError}
-              avatarSuccess={avatarSuccess}
-            />
-
-            {/* ===== SECTION NOTIFICATIONS & APPLICATION ===== */}
-            <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4">
+              <details className={m.surface + " " + m.settingsGroup}>
+                <summary><span className="inline-flex items-center gap-2"><Bell className={m.icon} /> Notifications et application</span><ChevronDown /></summary>
+                <div className={m.settingsBody}>
+                              {/* ===== SECTION NOTIFICATIONS & APPLICATION ===== */}
+            <div className="bg-white border border-slate-200 rounded-2xl p-3 space-y-4">
               <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
                 <Bell className="w-4 h-4 text-[#D69E25]" />
                 <span>Notifications & Application</span>
@@ -824,7 +491,7 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
               <div className="flex items-center justify-between gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
                 <div className="min-w-0">
                   <p className="text-xs font-bold text-slate-900">Notifications système</p>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
+                  <p className="text-xs text-slate-500 mt-0.5">
                     {notifPermission === 'granted'
                       ? isPushSupported()
                         ? 'Autorisées + Web Push actif : alertes même lorsque l\u2019app est fermée.'
@@ -839,7 +506,7 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
                 <button
                   onClick={handleEnableNotifications}
                   disabled={notifBusy || notifPermission === 'granted'}
-                  className={`shrink-0 px-4 py-2 rounded-xl text-[10px] font-black transition disabled:opacity-60 ${
+                  className={`shrink-0 px-4 py-2 rounded-xl text-xs font-black transition disabled:opacity-60 ${
                     notifPermission === 'granted'
                       ? 'bg-emerald-500/15 border border-emerald-500/40 text-emerald-400'
                       : 'bg-gradient-to-r from-[#D69E25] to-[#AB6F10] text-[#021231] hover:brightness-110'
@@ -853,7 +520,7 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
                 <div className="min-w-0">
                   <p className="text-xs font-bold text-slate-900">Appareils notifiés</p>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
+                  <p className="text-xs text-slate-500 mt-0.5">
                     {pushDevices
                       ? pushDevices.total > 0
                         ? `${pushDevices.total} appareil(s) abonné(s) — FCM : ${pushDevices.fcm}, Web Push : ${pushDevices.webpush}.`
@@ -861,10 +528,10 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
                       : "Vérification des appareils…"}
                   </p>
                   {pushTestMsg && (
-                    <p className="text-[10px] font-semibold text-emerald-600 mt-1">{pushTestMsg}</p>
+                    <p className="text-xs font-semibold text-emerald-600 mt-1">{pushTestMsg}</p>
                   )}
                   {pushDevices && pushDevices.fcm === 0 && (
-                    <p className="text-[10px] font-semibold text-amber-600 mt-1">
+                    <p className="text-xs font-semibold text-amber-600 mt-1">
                       Mode Web Push classique actif (FCM indisponible sur cet appareil
                       {fcmLastError ? ` : ${fcmLastError}` : ""}).
                     </p>
@@ -874,7 +541,7 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
                   type="button"
                   onClick={handleTestPush}
                   disabled={pushTesting}
-                  className="shrink-0 px-4 py-2 rounded-xl text-[10px] font-black border border-[#D69E25]/50 text-[#D69E25] hover:bg-[#D69E25]/10 transition disabled:opacity-60"
+                  className="shrink-0 px-4 py-2 rounded-xl text-xs font-black border border-[#D69E25]/50 text-[#D69E25] hover:bg-[#D69E25]/10 transition disabled:opacity-60"
                 >
                   {pushTesting ? 'Envoi…' : 'Tester'}
                 </button>
@@ -882,10 +549,10 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
 
               {/* Aide : afficher les notifications en surimpression (pop-up) */}
               <div className="bg-[#D69E25]/5 p-4 rounded-xl border border-[#D69E25]/25 space-y-1.5">
-                <p className="text-[11px] font-bold text-[#D69E25]">
+                <p className="text-xs font-bold text-[#D69E25]">
                   Voir les notifications s&apos;afficher à l&apos;écran (pop-up)
                 </p>
-                <p className="text-[10px] text-slate-500 leading-relaxed">
+                <p className="text-xs text-slate-500 leading-relaxed">
                   L&apos;autorisation se demande automatiquement à l&apos;ouverture de
                   l&apos;application (bouton « Autoriser » du navigateur). Pour que la
                   notification <strong>apparaisse en grand sur l&apos;écran</strong> (et pas
@@ -896,7 +563,7 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
                   ajoutez d&apos;abord l&apos;application à l&apos;écran d&apos;accueil.
                 </p>
                 {notifPermission === 'denied' && (
-                  <p className="text-[10px] text-red-500 font-semibold leading-relaxed">
+                  <p className="text-xs text-red-500 font-semibold leading-relaxed">
                     Les notifications sont bloquées pour ce site : dans le navigateur, touchez
                     l&apos;icône 🔒 (à côté de l&apos;adresse) → Notifications → Autoriser, puis
                     rechargez la page.
@@ -908,11 +575,11 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
               <div className="flex items-center justify-between gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
                 <div className="min-w-0">
                   <p className="text-xs font-bold text-slate-900">Recevoir les alertes</p>
-                  <p className="text-[11px] text-slate-500 mt-0.5">Activer ou désactiver les notifications de l'application.</p>
+                  <p className="text-xs text-slate-500 mt-0.5">Activer ou désactiver les notifications de l'application.</p>
                 </div>
                 <button
                   onClick={handleToggleNotifEnabled}
-                  className={`shrink-0 px-4 py-2 rounded-xl text-[10px] font-black transition border ${
+                  className={`shrink-0 px-4 py-2 rounded-xl text-xs font-black transition border ${
                     notifSettings.enabled
                       ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400'
                       : 'bg-white/5 border-white/15 text-slate-600'
@@ -926,11 +593,11 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
               <div className="flex items-center justify-between gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
                 <div className="min-w-0">
                   <p className="text-xs font-bold text-slate-900">Sonnerie personnalisée</p>
-                  <p className="text-[11px] text-slate-500 mt-0.5">Jouer la sonnerie FORTIA lors de chaque notification.</p>
+                  <p className="text-xs text-slate-500 mt-0.5">Jouer la sonnerie FORTIA lors de chaque notification.</p>
                 </div>
                 <button
                   onClick={() => updateNotifSetting({ sound: !notifSettings.sound })}
-                  className={`shrink-0 px-4 py-2 rounded-xl text-[10px] font-black transition border ${
+                  className={`shrink-0 px-4 py-2 rounded-xl text-xs font-black transition border ${
                     notifSettings.sound
                       ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400'
                       : 'bg-white/5 border-white/15 text-slate-600'
@@ -945,13 +612,13 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
                 <div className="flex items-center justify-between gap-3 bg-[#D69E25]/5 p-4 rounded-xl border border-[#D69E25]/30">
                   <div className="min-w-0">
                     <p className="text-xs font-bold text-[#D69E25]">Application FORTIA HUB</p>
-                    <p className="text-[11px] text-slate-500 mt-0.5">
+                    <p className="text-xs text-slate-500 mt-0.5">
                       Téléchargez l'app pour un accès rapide et les notifications système.
                     </p>
                   </div>
                   <button
                     onClick={handleInstallApp}
-                    className="shrink-0 flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-[#D69E25] to-[#AB6F10] text-[#021231] font-black text-[10px] hover:brightness-110 active:scale-95 transition shadow-md"
+                    className="shrink-0 flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-[#D69E25] to-[#AB6F10] text-[#021231] font-black text-xs hover:brightness-110 active:scale-95 transition shadow-md"
                   >
                     <Smartphone className="w-3.5 h-3.5" />
                     Télécharger
@@ -965,8 +632,15 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
               )}
             </div>
 
-            {/* ===== SECTION SÉCURITÉ : 2FA ===== */}
-            <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4">
+
+                </div>
+              </details>
+
+              <details className={m.surface + " " + m.settingsGroup}>
+                <summary><span className="inline-flex items-center gap-2"><ShieldCheck className={m.icon} /> Sécurité du compte</span><ChevronDown /></summary>
+                <div className={m.settingsBody + " space-y-3"}>
+                              {/* ===== SECTION SÉCURITÉ : 2FA ===== */}
+            <div className="bg-white border border-slate-200 rounded-2xl p-3 space-y-4">
               <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-[#D69E25]" />
                 <span>Sécurité : Authentification à deux facteurs (2FA)</span>
@@ -975,7 +649,7 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
               <div className="flex items-center justify-between gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
                 <div className="min-w-0">
                   <p className="text-xs font-bold text-slate-900">Protection 2FA du compte</p>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
+                  <p className="text-xs text-slate-500 mt-0.5">
                     {twoFactorEnabled
                       ? 'Activée — un code par e-mail vous sera demandé à chaque connexion.'
                       : 'Désactivée — vos connexions ne demandent que le mot de passe.'}
@@ -991,7 +665,7 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
                     setTwofaMessage(null);
                     setTwofaError(null);
                   }}
-                  className={`shrink-0 px-4 py-2 rounded-xl text-[10px] font-black transition border ${
+                  className={`shrink-0 px-4 py-2 rounded-xl text-xs font-black transition border ${
                     twoFactorEnabled
                       ? 'bg-red-500/15 border-red-500/40 text-red-400 hover:bg-red-500/25'
                       : 'bg-gradient-to-r from-[#D69E25] to-[#AB6F10] text-[#021231] hover:brightness-110'
@@ -1002,20 +676,21 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
               </div>
 
               {twofaMessage && (
-                <div className="flex items-center gap-2 bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-3 text-[11px] font-semibold text-emerald-400">
+                <div className="flex items-center gap-2 bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-3 text-xs font-semibold text-emerald-400">
                   <CheckCircle className="w-4 h-4 shrink-0" />
                   {twofaMessage}
                 </div>
               )}
               {twofaError && (
-                <div className="flex items-center gap-2 bg-red-500/10 border border-red-500/30 rounded-xl p-3 text-[11px] font-semibold text-red-400">
+                <div className="flex items-center gap-2 bg-red-500/10 border border-red-500/30 rounded-xl p-3 text-xs font-semibold text-red-400">
                   <AlertTriangle className="w-4 h-4 shrink-0" />
                   {twofaError}
                 </div>
               )}
             </div>
 
-            <div className="bg-red-50 border border-red-200 rounded-2xl p-5 space-y-4">
+
+                              <div className="bg-red-50 border border-red-200 rounded-2xl p-5 space-y-4">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-red-500/10 border border-red-500/40 text-red-400 flex items-center justify-center shrink-0">
                   <AlertTriangle className="w-5 h-5" />
@@ -1028,7 +703,7 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
 
               <div className="bg-white/[0.03] p-4 rounded-xl border border-red-200 text-xs text-slate-500 space-y-2">
                 <p className="font-semibold text-red-400">⚠️ Règles de suppression :</p>
-                <ul className="list-disc pl-5 space-y-1 text-[11px] text-slate-500">
+                <ul className="list-disc pl-5 space-y-1 text-xs text-slate-500">
                   <li>Délai de <strong className="text-slate-900">7 jours</strong> avant toute suppression.</li>
                   <li>Vous pouvez <strong className="text-slate-900">annuler la demande</strong> pendant ce délai.</li>
                   <li>Suppression <strong className="text-slate-900">définitive</strong> de toutes vos données.</li>
@@ -1043,12 +718,78 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
                 <span>Demander la suppression définitive (Délai 7 jours)</span>
               </button>
             </div>
-          </div>
-        )}
-          </motion.div>
-        </AnimatePresence>
-      </div>
 
+                </div>
+              </details>
+            </div>}
+          </div>
+
+          <aside className={m.accountSide} aria-label="Raccourcis et espaces professionnels">
+            <section className={m.surface + " " + m.professional} aria-labelledby="compte-pro">
+              <div className={m.proHeading}>
+                <div><span className={m.eyebrow}>Activité professionnelle</span><h2 id="compte-pro">Mes espaces</h2>
+                  <p className={m.muted}>{!isProviderApproved ? "Vérifiez votre identité avant d’ouvrir un espace." : "Retrouvez vos outils professionnels sans quitter votre compte."}</p>
+                </div>
+                <MemberArt motif="account" />
+              </div>
+
+              {!isProviderApproved && onOpenKyc && <button type="button" onClick={onOpenKyc} className={m.proAction}>
+                <span className={m.iconBox}><ShieldCheck className={m.icon} /></span>
+                <span><strong>{kycStatus === "en_attente" ? "Suivre ma vérification" : kycStatus === "rejete" ? "Corriger mon dossier" : "Vérifier mon identité"}</strong>
+                  <small>{kycStatus === "en_attente" ? "Dossier en attente de validation" : "Vérification KYC"}</small></span>
+                <ChevronRight className={m.icon} />
+              </button>}
+
+              <button type="button" className={m.proAction} disabled={storePending || hasSuspendedStore}
+                onClick={() => storeCanAccess || storeCanApply ? onOpenVendor?.() : onOpenKyc?.()}>
+                <span className={m.iconBox}><ShoppingBag className={m.icon} /></span>
+                <span><strong>{storeCanAccess ? "Accéder à ma boutique" : storePending ? "Boutique en attente" : hasSuspendedStore ? "Boutique suspendue" : "Devenir vendeur"}</strong>
+                  <small>{storePending ? "En attente d’approbation" : hasSuspendedStore ? "L’accès à la boutique est suspendu" : storeCanAccess && typeof vendorSales === "number" ? String(vendorSales) + (vendorSales === 1 ? " vente enregistrée" : " ventes enregistrées") : storeCanApply || storeCanAccess ? "Vendre vos produits numériques" : "Vérification requise"}</small></span>
+                {storeCanAccess || storeCanApply ? <ChevronRight className={m.icon} /> : <Lock className={m.icon} />}
+              </button>
+
+              <button type="button" className={m.proAction} disabled={instructorStatus === "banned"}
+                onClick={() => instructorUnlocked ? onOpenInstructor?.() : onOpenKyc?.()}>
+                <span className={m.iconBox}><BookOpen className={m.icon} /></span>
+                <span><strong>{instructorStatus === "active" && instructorUnlocked ? "Accéder à mon espace formateur" : instructorStatus === "banned" || instructorStatus === "suspended" ? "Centre de formation suspendu" : instructorStatus === "pending" && instructorUnlocked ? "Suivre l’ouverture de mon centre" : "Devenir formateur"}</strong>
+                  <small>{instructorStatus === "banned" ? "Accès suspendu" : instructorUnlocked ? "Formations et espace pédagogique" : "Vérification requise"}</small></span>
+                {instructorUnlocked && instructorStatus !== "banned" ? <ChevronRight className={m.icon} /> : <Lock className={m.icon} />}
+              </button>
+
+              <button type="button" className={m.proAction} aria-expanded={profileUnlocked ? isProviderFormOpen : undefined}
+                aria-controls={profileUnlocked ? "provider-profile-section" : undefined}
+                onClick={() => profileUnlocked ? setIsProviderFormOpen(value => !value) : onOpenKyc?.()}>
+                <span className={m.iconBox}><User className={m.icon} /></span>
+                <span><strong>{profileUnlocked && hasProviderProfile ? "Gérer mon profil " + providerTypeLabel.toLowerCase() : "Devenir freelance"}</strong>
+                  <small>{profileUnlocked ? "Profil public et prestations" : "Vérification requise"}</small></span>
+                {profileUnlocked ? <ChevronDown className={m.icon} /> : <Lock className={m.icon} />}
+              </button>
+            </section>
+
+            <section className={m.surface} aria-label="Accès rapides">
+              <Link className={m.settingsLink} href="/messages"><span className={m.iconBox}><MessageSquare className={m.icon} /></span>
+                <span><strong>Messages</strong><small>Vos conversations privées</small></span>{chatUnread > 0 && <span className={m.badge}>{chatUnread > 99 ? "99+" : chatUnread}</span>}<ChevronRight className={m.icon} />
+              </Link>
+              <button type="button" className={m.settingsLink} onClick={toggleTheme}><span className={m.iconBox}>{isDarkMode ? <Moon className={m.icon} /> : <Sun className={m.icon} />}</span>
+                <span><strong>Préférence de thème</strong><small>{isDarkMode ? "Sombre · Passer au thème clair" : "Clair · Passer au thème sombre"}</small></span><ChevronRight className={m.icon} />
+              </button>
+              <a className={m.settingsLink} href="mailto:support@fortiahub.com"><span className={m.iconBox}><LifeBuoy className={m.icon} /></span>
+                <span><strong>Assistance</strong><small>Contacter l’équipe Fortia Hub</small></span><ChevronRight className={m.icon} />
+              </a>
+              {isAdmin && <Link className={m.settingsLink} href="/admin"><span className={m.iconBox}><ShieldCheck className={m.icon} /></span>
+                <span><strong>Administration</strong><small>Espace réservé</small></span><ChevronRight className={m.icon} />
+              </Link>}
+              {onLogout && <button type="button" className={m.settingsLink} onClick={onLogout}><span className={m.iconBox}><LogOut className={m.icon} /></span>
+                <span><strong>Se déconnecter</strong></span><ChevronRight className={m.icon} />
+              </button>}
+            </section>
+          </aside>
+        </div>
+
+        {profileUnlocked && <section id="provider-profile-section" hidden={!isProviderFormOpen} aria-label="Mon profil professionnel">
+          {isProviderFormOpen ? providerProfileManager : null}
+        </section>}
+      </div>
       {/* ===== DELETE MODAL ===== */}
       <AnimatePresence>
         {isDeleteModalOpen && (

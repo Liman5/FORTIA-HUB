@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useSyncExternalStore } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAppStore } from "@/lib/store/AppStore";
 import { useMarketplace, useCommerce, useAuth, useUi } from "@/lib/store/domains/contexts";
@@ -10,6 +10,10 @@ import { EnterpriseDirectory } from "@/components/EnterpriseDirectory";
 import { ShoppingBag, Users, Building2, Loader2, LayoutGrid, Plus } from "lucide-react";
 import { getStoreSlug } from "@/lib/data/storeSlug";
 
+const subscribeToHydration = () => () => {};
+const getClientSnapshot = () => true;
+const getServerSnapshot = () => false;
+
 export function MarketplacePage() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -18,6 +22,8 @@ export function MarketplacePage() {
   const { marketplaceProducts, stores, deleteProduct, updateProduct, selectedStore, freelances, enterprises, vendorApplications } = useMarketplace();
   const { addToCart, orderService } = useCommerce();
   const { platformLoaded } = useAppStore();
+  // Le cache client peut déjà être rempli ; garder le même premier rendu que le serveur.
+  const hydrated = useSyncExternalStore(subscribeToHydration, getClientSnapshot, getServerSnapshot);
 
   /* ----- Statut réel du compte : boutons d'inscription masqués si déjà validé ----- */
   const myEmail = (userProfile?.email || "").toLowerCase();
@@ -48,7 +54,7 @@ export function MarketplacePage() {
   useEffect(() => {
     if (sectionParam === "freelance") setActiveSection("freelance");
     else if (sectionParam === "enterprise") setActiveSection("enterprise");
-    else if (sectionParam === "shop") setActiveSection("shop");
+    else setActiveSection("shop");
   }, [sectionParam]);
 
   const handleSectionChange = (section: "shop" | "freelance" | "enterprise") => {
@@ -73,6 +79,14 @@ export function MarketplacePage() {
     const params = new URLSearchParams(searchParams?.toString() || "");
     if (!slug) params.delete("categorie");
     else params.set("categorie", slug);
+    const query = params.toString();
+    router.replace(query ? `/marketplace?${query}` : "/marketplace", { scroll: false });
+  };
+
+  const handleResetShopFilters = () => {
+    const params = new URLSearchParams(searchParams?.toString() || "");
+    params.delete("type");
+    params.delete("categorie");
     const query = params.toString();
     router.replace(query ? `/marketplace?${query}` : "/marketplace", { scroll: false });
   };
@@ -118,12 +132,12 @@ export function MarketplacePage() {
   ];
 
   // If a store is selected (ancien flux interne), redirige vers la page publique dédiée
-  if (selectedStore) {
+  if (hydrated && selectedStore) {
     router.push(`/vendorstore/${encodeURIComponent(getStoreSlug(selectedStore))}`);
     return null;
   }
 
-  if (!platformLoaded) {
+  if (!hydrated || !platformLoaded) {
     return (
       <div className="ibx-page flex items-center justify-center">
         <div className="flex flex-col items-center gap-3">
@@ -255,6 +269,7 @@ export function MarketplacePage() {
             onFilterChange={handleTypeFilterChange}
             initialCategory={categoryParam}
             onCategoryChange={handleCategoryFilterChange}
+            onResetFilters={handleResetShopFilters}
           />
         )}
 

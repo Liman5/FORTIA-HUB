@@ -4,7 +4,8 @@ import React, { useMemo, useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useTheme } from "@/lib/store/ThemeProvider";
-import { Logo } from "./Logo";
+import styles from "./layout/FortiaNavigation.module.css";
+import { FloatingAiAssistant } from "./FloatingAiAssistant";
 import { AppNotification } from "../types";
 import {
   Search,
@@ -19,6 +20,7 @@ import {
   Info,
   AlertTriangle,
   ChevronRight,
+  Menu,
 } from "lucide-react";
 
 interface NavbarProps {
@@ -132,58 +134,43 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
       )}
 
-      {/* HEAD APP - Minimal */}
-      <header id="app-header" className="sticky top-0 z-40 bg-[#021231]/95 backdrop-blur-md border-b border-[#D69E25]/30 text-white shadow-xl">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
-          {/* Logo — dans l'app header : UNIQUEMENT l'icône de marque,
-              sans le mot-symbole « FORTIA HUB » ni la tagline. */}
-          <div
-            onClick={() => setActiveTab("landing")}
-            className="cursor-pointer shrink-0 transition hover:opacity-90"
-            title="Accueil FORTIA HUB"
-          >
-            <Logo variant="compact" size="md" />
-          </div>
+      <header id="app-header" className={styles.header}>
+        <div className={styles.headerRow}>
+          <Link href="/" className={styles.brand} aria-label="Accueil FORTIA HUB">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/pwa-96x96.png" alt="" width={36} height={36} />
+            <span><strong>FORTIA <b>HUB</b></strong><small>Apprendre. Bâtir. Réussir.</small></span>
+          </Link>
 
-          {/* Recherche — la SAISIE se fait ici, dans l'en-tête ; le modal affiche les résultats */}{" "}
           {!isLandingPage && !hideSearch && (
-            <div className="hidden lg:flex items-center gap-3 flex-1 max-w-2xl mx-3 h-11 px-4 rounded-2xl bg-[#011D46]/80 border border-[#D69E25]/30 focus-within:border-[#D69E25] transition">
-              <Search className="w-4 h-4 text-[#D69E25] shrink-0" />
-              <input
-                id="app-search-input"
-                type="search"
-                value={searchQuery}
-                onChange={(event) => handleSearchInput(event.target.value)}
-                onFocus={() => onOpenSearch?.()}
-                placeholder="Rechercher une formation, un produit, un service…"
-                aria-label="Rechercher"
-                className="flex-1 min-w-0 bg-transparent text-sm text-white placeholder-slate-400 focus:outline-none"
-              />
-              {searchQuery.length > 0 ? (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery("")}
-                  className="text-slate-400 hover:text-white transition shrink-0"
-                  aria-label="Effacer la recherche"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              ) : null}
+            <div className={styles.desktopSearch}>
+              <div className={styles.searchField}>
+                <Search size={17} aria-hidden="true" />
+                <input
+                  id="app-search-input"
+                  type="search"
+                  value={searchQuery}
+                  onChange={(event) => handleSearchInput(event.target.value)}
+                  onFocus={() => onOpenSearch?.()}
+                  placeholder="Rechercher une formation, un produit ou un service"
+                  aria-label="Rechercher une formation, un produit ou un service"
+                  autoComplete="off"
+                />
+                {searchQuery && <button type="button" onClick={() => setSearchQuery("")} aria-label="Effacer la recherche"><X size={15} aria-hidden="true" /></button>}
+              </div>
             </div>
           )}
 
-          {/* Global Controls Only */}
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            {/* La recherche mobile est désormais SOUS l'en-tête (AppShell). */}
-
-            {/* Panier → barre du bas (badge) ; Académie et Marketplace → accueil. */}
-
+          <div className={styles.headerActions}>
+            {!isLandingPage && <FloatingAiAssistant presentation="header" />}
             {/* Notifications - Popup Dropdown avec max 5 (masqué sur la landing page) */}
             {!isLandingPage && (
             <div className="notif-popup-container relative">
               <button
                 onClick={() => setIsNotifOpen(!isNotifOpen)}
-                className="relative p-2 rounded-xl bg-[#011D46]/80 text-slate-200 hover:text-[#D69E25] border border-[#D69E25]/30 transition shadow"
+                className={styles.utility}
+                aria-label="Notifications"
+                aria-expanded={isNotifOpen}
                 title="Notifications"
               >
                 <Bell className="w-4 h-4" />
@@ -283,7 +270,8 @@ export const Navbar: React.FC<NavbarProps> = ({
             {/* Theme Toggle */}
             <button
               onClick={toggleTheme}
-              className="p-2 rounded-xl bg-[#011D46]/80 text-slate-200 hover:text-[#D69E25] border border-[#D69E25]/30 transition shadow"
+              className={styles.utility}
+              aria-label={isDarkMode ? "Activer le mode clair" : "Activer le mode sombre"}
               title={isDarkMode ? "Mode Jour" : "Mode Nuit"}
             >
               {isDarkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
@@ -294,7 +282,8 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 onClick={onLogout}
                 title="Se Déconnecter"
-                className="p-2 rounded-xl bg-[#011D46]/80 text-slate-200 hover:text-red-400 border border-[#D69E25]/30 transition shadow"
+                className={styles.utility}
+                aria-label="Se déconnecter"
               >
                 <LogOut className="w-4 h-4" />
               </button>
@@ -303,7 +292,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <div className="hidden sm:flex items-center gap-1.5">
                   <Link
                     href="/login"
-                    className="flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold text-slate-200 border border-[#D69E25]/40 hover:bg-[#D69E25] hover:text-[#021231] transition shadow cursor-pointer"
+                    className={styles.utility + " text-xs font-semibold"}
                     title="Se connecter"
                   >
                     <LogIn className="w-3.5 h-3.5 text-[#D69E25]" />
@@ -311,7 +300,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </Link>
                   <Link
                     href="/register"
-                    className="flex items-center justify-center px-3 py-1.5 rounded-xl text-xs font-black bg-gradient-to-r from-[#D69E25] to-[#AB6F10] text-[#021231] hover:brightness-110 transition shadow-lg cursor-pointer"
+                    className={styles.utility + " text-xs font-semibold"}
                     title="Créer un compte"
                   >
                     <UserPlus className="w-3.5 h-3.5" />
@@ -321,34 +310,33 @@ export const Navbar: React.FC<NavbarProps> = ({
               )
             )}
 
-            {/* Sidebar Button - Menu hamburger avec 3 barres (masqué sur la landing page) */}
             {!isLandingPage && (
-              <button
-                onClick={onOpenSidebar}
-                className="sidebar-menu-btn p-2 rounded-xl bg-[#D69E25]/20 text-[#D69E25] hover:bg-[#D69E25] hover:text-[#021231] border border-[#D69E25]/40 transition shadow"
-                title="Menu"
-                aria-label="Ouvrir le menu"
-              >
-                <svg
-                  className="w-5 h-5"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  strokeWidth="2.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  xmlns="http://www.w3.org/2000/svg"
-                >
-                  <line x1="4" y1="6" x2="20" y2="6" stroke="#D69E25" />
-                  <line x1="4" y1="12" x2="20" y2="12" stroke="#D69E25" />
-                  <line x1="4" y1="18" x2="20" y2="18" stroke="#D69E25" />
-                </svg>
+              <button type="button" onClick={onOpenSidebar} className={styles.utility + " sidebar-menu-btn"} title="Menu" aria-label="Ouvrir le menu">
+                <Menu size={20} aria-hidden="true" />
               </button>
             )}
           </div>
-
-          {/* La barre de recherche mobile se trouve SOUS l'en-tête (AppShell) :
-              elle reste fixe au défilement et n'encombre plus le header. */}
         </div>
+
+        {!isLandingPage && !hideSearch && (
+          <div className={styles.mobileSearch}>
+            <div className={styles.searchField}>
+              <Search size={17} aria-hidden="true" />
+              <input
+                id="app-search-input-mobile"
+                type="search"
+                value={searchQuery}
+                onChange={(event) => handleSearchInput(event.target.value)}
+                onFocus={() => onOpenSearch?.()}
+                placeholder="Formation, produit, service…"
+                aria-label="Rechercher une formation, un produit ou un service"
+                enterKeyHint="search"
+                autoComplete="off"
+              />
+              {searchQuery && <button type="button" onClick={() => setSearchQuery("")} aria-label="Effacer la recherche"><X size={15} aria-hidden="true" /></button>}
+            </div>
+          </div>
+        )}
       </header>
     </>
   );

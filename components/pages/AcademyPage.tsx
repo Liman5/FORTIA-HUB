@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useSyncExternalStore } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAppStore } from "@/lib/store/AppStore";
 import { useCatalog, useCommerce, useUi } from "@/lib/store/domains/contexts";
@@ -28,6 +28,10 @@ import {
  * Thème : les surfaces de cette page utilisent les tokens IBX (clair/sombre).
  * Le scope `ibx-catalogue` harmonise en plus les grilles historiques.
  */
+const subscribeToHydration = () => () => {};
+const getClientSnapshot = () => true;
+const getServerSnapshot = () => false;
+
 export function AcademyPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -43,6 +47,8 @@ export function AcademyPage() {
   } = useCatalog();
   const { addToCart } = useCommerce();
   const { platformLoaded } = useAppStore();
+  // Le cache client peut déjà être rempli ; garder le même premier rendu que le serveur.
+  const hydrated = useSyncExternalStore(subscribeToHydration, getClientSnapshot, getServerSnapshot);
 
   /* Filtres issus de l'URL : liens directs + boutons Retour/Avancer */
   const categoryParam = searchParams?.get("categorie") || null;
@@ -94,7 +100,7 @@ export function AcademyPage() {
     }
   };
 
-  if (!platformLoaded) {
+  if (!hydrated || !platformLoaded) {
     return (
       <div className="ibx-page flex items-center justify-center">
         <div className="flex flex-col items-center gap-3">

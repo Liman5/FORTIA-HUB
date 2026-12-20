@@ -2,11 +2,17 @@
 
 import React, { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
-import { motion } from "motion/react";
+import { ContentCover } from "@/components/discovery/ContentCover";
+import { FortiaArtwork } from "@/components/discovery/FortiaArtwork";
+import { REFERENCE_PRODUCT_CATEGORIES } from "@/components/CategorySelect";
+import { publicCatalogueName } from "@/lib/data/explorer";
+import styles from "./catalogue.module.css";
 import { trackProductEvent } from "@/lib/services/track";
 import { CartItem, VendorStore, MarketplaceProduct } from "@/lib/types";
 import {
   Download,
+  FileText,
+  Search,
   ShoppingCart,
   Store,
   Star,
@@ -37,19 +43,21 @@ interface DigitalShopProps {
   initialCategory?: string | null;
   onFilterChange?: (filterId: string) => void;
   onCategoryChange?: (slug: string) => void;
+  onResetFilters?: () => void;
 }
 
-/**
- * Boutique numérique.
- *
- * La page ne présente plus de barre de filtres : la recherche est assurée par
- * l'en-tête global, les catégories et les formats arrivent par l'URL
- * (`?categorie=` / `?type=`) depuis l'accueil et les pages de découverte.
- * Les boutiques des vendeurs défilent horizontalement (flèches + balayage).
- *
- * Prix : FCFA TOUJOURS en premier (voir lib/data/currency.ts) ; l'équivalent
- * USD est facultatif et secondaire.
- */
+/** Les visuels valides des vendeurs restent prioritaires sur les illustrations. */
+function productGallery(product: MarketplaceProduct): string[] {
+  return Array.from(new Set([product.image, product.bannerImage, ...(Array.isArray(product.images) ? product.images : [])]
+    .filter((url): url is string => typeof url === "string" && Boolean(url.trim()))
+    .map((url) => url.trim())));
+}
+
+function formatLabel(code: string): string {
+  return REFERENCE_PRODUCT_CATEGORIES.find((kind) => kind.code === code)?.label || code.replace(/[_-]/g, " ");
+}
+
+/** Boutique des produits numériques, avec filtres conservés dans l’URL. */
 export const DigitalShop: React.FC<DigitalShopProps> = ({
   products,
   stores = [],
@@ -64,10 +72,12 @@ export const DigitalShop: React.FC<DigitalShopProps> = ({
   onFilterChange,
   initialCategory,
   onCategoryChange,
+  onResetFilters,
 }) => {
   const { siteContent } = useAppStore();
   const money = useMemo(() => resolveMoneyConfig(siteContent), [siteContent]);
 
+  const [visibleCount, setVisibleCount] = useState(12);
   const [selectedFilter, setSelectedFilter] = useState<string>(initialFilter || "all");
   const [selectedCategory, setSelectedCategory] = useState<string>(initialCategory || "");
   /** Rail horizontal des boutiques : référence + défilement par flèches. */
@@ -85,11 +95,15 @@ export const DigitalShop: React.FC<DigitalShopProps> = ({
     setSelectedCategory(initialCategory || "");
   }, [initialCategory]);
 
+  useEffect(() => {
+    setVisibleCount(12);
+  }, [selectedCategory, selectedFilter, searchQuery]);
+
   /** Domaines réellement utilisés par les produits publiés. */
   const categories = useMemo(() => buildProductCategories(products || []), [products]);
 
   const filteredProducts = useMemo(() => {
-    const q = (searchQuery || "").toLowerCase();
+    const q = (searchQuery || "").trim().toLowerCase();
     return (products || []).filter((prod) => {
       if (!prod.isPublished && !isAdmin) return false;
       const matchesFormat = selectedFilter === "all" || prod.type === selectedFilter;
@@ -114,6 +128,12 @@ export const DigitalShop: React.FC<DigitalShopProps> = ({
     [filteredProducts]
   );
 
+  const formats = useMemo(() => Array.from(new Set((products || [])
+    .filter((product) => product.isPublished || isAdmin)
+    .map((product) => product.type)
+    .filter(Boolean)))
+    .sort((a, b) => formatLabel(a).localeCompare(formatLabel(b), "fr")), [products, isAdmin]);
+
   const hasActiveFilters = selectedFilter !== "all" || !!searchQuery || !!selectedCategory;
 
   /** Libellé lisible de la catégorie active (donnée réelle). */
@@ -127,15 +147,21 @@ export const DigitalShop: React.FC<DigitalShopProps> = ({
     setSelectedFilter("all");
     setSelectedCategory("");
     onClearSearch?.();
-    onFilterChange?.("");
-    onCategoryChange?.("");
+    if (onResetFilters) onResetFilters();
+    else {
+      onFilterChange?.("");
+      onCategoryChange?.("");
+    }
   };
 
   /** Défilement horizontal des boutiques (flèches). */
   const scrollStores = (direction: 1 | -1) => {
     const el = storesRef.current;
     if (!el) return;
-    el.scrollBy({ left: direction * Math.max(180, el.clientWidth * 0.7), behavior: "smooth" });
+    el.scrollBy({
+      left: direction * Math.max(180, el.clientWidth * 0.7),
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    });
   };
 
   const handleCategorySelect = (slug: string) => {
@@ -145,17 +171,74 @@ export const DigitalShop: React.FC<DigitalShopProps> = ({
 
   /** Ouvre l'aperçu plein écran (galerie si le produit a 2 images). */
   const openZoom = (prod: MarketplaceProduct, startIndex = 0) => {
-    const images = Array.from(
-      new Set([prod.bannerImage, prod.image].filter(Boolean) as string[])
-    );
+    const images = productGallery(prod);
     if (images.length === 0) return;
     setZoom({ images, index: Math.min(startIndex, images.length - 1) });
   };
 
 
   return (
-    <section className="relative pb-14 pt-6" id="shop-section">
+    <section className={`${styles.catalog} relative pb-14 pt-6`} id="shop-section">
       <div className="ibx-container space-y-4">
+        <header className={styles.heading}>
+          <div>
+            <span className={styles.eyebrow}>Fortia Hub / Marketplace</span>
+            <h2>Produits numériques</h2>
+            <p>Explorez les ressources par domaine ou format, puis retrouvez vos achats dans la bibliothèque.</p>
+          </div>
+          <span className={styles.resultCount} aria-live="polite">
+            {visibleProducts.length} produit{visibleProducts.length > 1 ? "s" : ""}
+          </span>
+        </header>
+        <div className={styles.filters}>
+          {onSearchChange && (
+            <label className="relative">
+              <span className="sr-only">Rechercher un produit numérique</span>
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2" aria-hidden="true" />
+              <input
+                type="search"
+                className="ibx-input w-full !pl-9"
+                value={searchQuery}
+                onChange={(event) => onSearchChange(event.target.value)}
+                placeholder="Rechercher un produit…"
+              />
+            </label>
+          )}
+          {(formats.length > 0 || selectedFilter !== "all") && (
+            <label>
+              Format
+              <select
+                className="ibx-select"
+                value={selectedFilter}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setSelectedFilter(value);
+                  onFilterChange?.(value === "all" ? "" : value);
+                }}
+              >
+                <option value="all">Tous les formats</option>
+                {selectedFilter !== "all" && !formats.some((format) => format === selectedFilter) && (
+                  <option value={selectedFilter}>{formatLabel(selectedFilter)}</option>
+                )}
+                {formats.map((format) => <option key={format} value={format}>{formatLabel(format)}</option>)}
+              </select>
+            </label>
+          )}
+        </div>
+        {categories.length > 0 && (
+          <div className={styles.categories} role="group" aria-label="Catégories des produits numériques">
+            <button className={styles.tile} type="button" aria-pressed={!selectedCategory} onClick={() => handleCategorySelect("")}>
+              <FortiaArtwork label="Tout le catalogue" kind="product" className={styles.tileArtwork} />
+              <span>Tout le catalogue</span>
+            </button>
+            {categories.map((item) => (
+              <button className={styles.tile} type="button" key={item.slug} aria-pressed={selectedCategory === item.slug} onClick={() => handleCategorySelect(item.slug)}>
+                <FortiaArtwork label={item.label} slug={item.slug} className={styles.tileArtwork} />
+                <span>{item.label}<small className={styles.tileCount}>{item.count} produit{item.count > 1 ? "s" : ""}</small></span>
+              </button>
+            ))}
+          </div>
+        )}
         {/* ================= BOUTIQUES (carrousel horizontal) ================= */}
         {stores.length > 0 && (
           <section aria-label="Boutiques de la marketplace" className="ibx-card p-2.5">
@@ -223,11 +306,7 @@ export const DigitalShop: React.FC<DigitalShopProps> = ({
         )}
 
         {/* ================= COMPTEUR DE RESULTATS ================= */}
-        <div className="flex flex-wrap items-center gap-2">
-          <p className="ibx-small">
-            {visibleProducts.length} produit{visibleProducts.length > 1 ? "s" : ""}
-            {hasActiveFilters ? " correspondant aux filtres" : " disponible" + (visibleProducts.length > 1 ? "s" : "")}
-          </p>
+        {hasActiveFilters && <div className="flex flex-wrap items-center gap-2">
           {selectedCategory && (
             <button
               type="button"
@@ -263,7 +342,7 @@ export const DigitalShop: React.FC<DigitalShopProps> = ({
               }}
               aria-label="Retirer le filtre de format"
             >
-              Format : {selectedFilter.replace(/_/g, " ")}
+              Format : {formatLabel(selectedFilter)}
               <X className="h-3 w-3" aria-hidden="true" />
             </button>
           )}
@@ -273,7 +352,7 @@ export const DigitalShop: React.FC<DigitalShopProps> = ({
               Réinitialiser
             </button>
           )}
-        </div>
+        </div>}
 
 
         {/* ================= GRILLE DE PRODUITS ================= */}
@@ -288,233 +367,116 @@ export const DigitalShop: React.FC<DigitalShopProps> = ({
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 lg:grid-cols-4 xl:grid-cols-5">
-            {visibleProducts.map((prod, index) => {
-              const prodStore = stores.find((item) => item.id === prod.storeId);
-              const pricePair = formatPricePair(Number(prod.price) || 0, money);
-              /** Produit gratuit : aucun panier, aucun achat (accès direct). */
-              const isFreeProd = Number(prod.price) === 0;
-              const productHref = `/product/${encodeURIComponent(
-                String((prod as { slug?: string }).slug || prod.id)
-              )}`;
-
-              return (
-                <motion.article
-                  key={prod.id}
-                  initial={{ opacity: 0, y: 18 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true, margin: "-40px" }}
-                  transition={{ duration: 0.4, delay: Math.min(index, 8) * 0.04, ease: "easeOut" }}
-                  className="ibx-card-flat ibx-interactive group relative flex flex-col overflow-hidden"
-                >
-                  {/* Texture discrète (aucun aplat plat) */}
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0"
-                    style={{
-                      background:
-                        "radial-gradient(120% 80% at 100% 0%, color-mix(in srgb, var(--ibx-info) 9%, transparent) 0%, transparent 60%)",
-                    }}
-                  />
-
-                  <div className="ibx-media relative h-32 sm:h-36">
-                    {prod.image ? (
-                      <img
-                        src={prod.image}
-                        alt={prod.title}
-                        loading="lazy"
-                        className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]"
-                      />
-                    ) : (
-                      <span
-                        className="flex h-full w-full items-center justify-center"
-                        aria-hidden="true"
-                      >
-                        <Store className="h-6 w-6" style={{ color: "var(--ibx-fg-subtle)" }} />
-                      </span>
-                    )}
-
-                    {/* Zoom : action distincte de l'ouverture de la fiche */}
-                    {prod.image && (
-                      <button
-                        type="button"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          openZoom(prod);
-                        }}
-                        className="ibx-media-zoom"
-                        style={{ opacity: 1, zIndex: 20 }}
-                        aria-label={`Agrandir l'image de ${prod.title}`}
-                        title="Agrandir l'image"
-                      >
-                        <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
-                    )}
-
-                    <span
-                      className="absolute left-1.5 top-1.5 max-w-[75%] truncate rounded-full px-1.5 py-0.5 text-[8px] font-bold"
-                      style={{ backgroundColor: "var(--ibx-accent)", color: "#1c1405" }}
-                    >
-                      {prod.typeLabel}
-                    </span>
-                    {prod.isPopular && !isAdmin && (
-                      <span
-                        className="absolute right-1.5 top-1.5 rounded px-1 py-0.5 text-[8px] font-bold"
-                        style={{
-                          backgroundColor: "var(--ibx-surface)",
-                          color: "var(--ibx-accent-strong)",
-                        }}
-                      >
-                        ★ Top
-                      </span>
-                    )}
-
-                    {/* Favori : cœur posé sur le visuel (hors du lien titre) */}
-                    <FavoriteButton
-                      resourceType="product"
-                      resourceId={prod.id}
-                      variant="overlay"
-                      className="!left-1.5 !right-auto !top-auto !bottom-1.5"
-                    />
-
-                    {/* Galerie : nombre d'images supplémentaires disponibles */}
-                    {Array.isArray((prod as { images?: string[] }).images) &&
-                      (prod as { images?: string[] }).images!.length > 0 && (
-                        <span
-                          className="absolute bottom-1.5 right-1.5 rounded px-1 py-0.5 text-[8px] font-bold"
-                          style={{ backgroundColor: "rgba(2, 18, 49, 0.82)", color: "#f2cd82" }}
-                        >
-                          +{(prod as { images?: string[] }).images!.length} photo
-                          {(prod as { images?: string[] }).images!.length > 1 ? "s" : ""}
-                        </span>
-                      )}
-                  </div>
-
-
-                  <div className="relative flex flex-1 flex-col gap-1 p-2.5">
-                    <div className="flex items-center justify-between gap-1">
-                      {prodStore ? (
-                        <button
-                          type="button"
-                          onClick={() => onOpenStore?.(prodStore)}
-                          className="ibx-tiny flex min-w-0 items-center gap-1 !text-[9px] font-bold"
-                          style={{ color: "var(--ibx-accent-strong)" }}
-                        >
-                          <Store className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
-                          <span className="truncate">{prodStore.name}</span>
-                        </button>
-                      ) : (
-                        <span className="ibx-tiny font-bold !text-[9px]">FORTIA</span>
-                      )}
-                      {Number(prod.reviewsCount) > 0 ? (
-                        <span className="ibx-tiny inline-flex shrink-0 items-center gap-0.5 !text-[9px] font-bold">
-                          <Star
-                            className="h-2.5 w-2.5"
-                            aria-hidden="true"
-                            style={{ color: "var(--ibx-accent)", fill: "var(--ibx-accent)" }}
-                          />
-                          {Number(prod.rating || 0).toFixed(1)}
-                        </span>
-                      ) : (
-                        <span className="ibx-tiny shrink-0 font-bold !text-[9px]">Nouveau</span>
-                      )}
-                    </div>
-
-                    <Link
-                      href={productHref}
-                      prefetch
-                      onClick={() =>
-                        trackProductEvent("click", prod.id, (prod as { storeId?: string }).storeId)
-                      }
-                      className="ibx-h3 line-clamp-2 !text-[12px] leading-[1.3] hover:underline"
-                      style={{ color: "var(--ibx-fg)" }}
-                    >
-                      {prod.title}
-                    </Link>
-
-                    <p className="ibx-tiny line-clamp-2 !text-[9.5px]">{prod.description}</p>
-
-                    <div
-                      className="mt-auto flex items-end justify-between gap-1.5 border-t pt-1.5"
-                      style={{ borderColor: "var(--ibx-border)" }}
-                    >
-                      <div className="min-w-0">
-                        {isFreeProd ? (
-                          <span className="block text-[11px] font-bold" style={{ color: "var(--ibx-success)" }}>
-                            Gratuit
-                          </span>
-                        ) : (
-                          <>
-                            <span className="ibx-price block !text-[12.5px]">{pricePair.primary}</span>
-                            {pricePair.secondary && (
-                              <span className="ibx-tiny block !text-[9px]">{pricePair.secondary}</span>
-                            )}
-                            {prod.originalPrice && Number(prod.originalPrice) > Number(prod.price) && (
-                              <span className="ibx-price-old block !text-[9px]">
-                                {formatFcfa(Number(prod.originalPrice), money.rate)}
-                              </span>
-                            )}
-                          </>
-                        )}
-                      </div>
-                      <div className="flex shrink-0 items-center gap-1">
-                        {isFreeProd ? (
-                          <Link
-                            href={productHref}
-                            prefetch
-                            className="ibx-btn ibx-btn-primary !px-1.5 !py-1 !text-[9.5px]"
-                            aria-label={`Ouvrir ${prod.title}`}
+          <>
+            <div className={styles.cards}>
+              {visibleProducts.slice(0, visibleCount).map((prod) => {
+                const store = stores.find((item) => item.id === prod.storeId);
+                const createdBy = publicCatalogueName([store?.name, prod.storeName], "Boutique Fortia Hub");
+                const rawPrice = Number(prod.price);
+                const hasPrice = prod.price != null && Number.isFinite(rawPrice) && rawPrice >= 0;
+                const pricePair = hasPrice ? formatPricePair(rawPrice, money) : null;
+                const isFree = hasPrice && rawPrice === 0;
+                const rating = Number(prod.rating);
+                const reviews = Number(prod.reviewsCount) || 0;
+                const originalPrice = Number(prod.originalPrice);
+                const isSale = hasPrice && rawPrice > 0 && Number.isFinite(originalPrice) && originalPrice > rawPrice;
+                const percentOff = isSale ? Math.max(Math.floor((1 - rawPrice / originalPrice) * 100), 0) : 0;
+                const image = prod.image || prod.bannerImage;
+                const productPath = `/product/${encodeURIComponent(String(prod.slug || prod.id))}`;
+                const fileFormat = prod.fileFormat?.trim();
+                const gallery = productGallery(prod);
+                const cartItem: CartItem = {
+                  id: prod.id,
+                  type: "product",
+                  title: prod.title,
+                  price: prod.price,
+                  image: prod.image,
+                  categoryLabel: prod.typeLabel,
+                };
+                const trackOpen = () => trackProductEvent("click", prod.id, prod.storeId);
+                return (
+                  <article key={prod.id} className={styles.card} data-kind="product">
+                    <div className={styles.media}>
+                      <ContentCover src={image} label={prod.typeLabel || prod.title} slug={prod.type} kind="product" format={fileFormat || prod.type} className={styles.mediaCover} />
+                      <Link href={productPath} onClick={trackOpen} aria-label={`Ouvrir ${prod.title}`} className={styles.coverButton} />
+                      <span className={styles.badge}>Produit numérique</span>
+                      {isSale && percentOff > 0 ? <span className={styles.editorialBadge}>−{percentOff} %</span> :
+                        prod.isPopular && !isAdmin ? <span className={styles.editorialBadge}>Populaire</span> : null}
+                      <div className={styles.mediaActions}>
+                        {gallery.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => openZoom(prod)}
+                            className={styles.iconButton}
+                            aria-label={`Agrandir l’image de ${prod.title}`}
+                            title="Agrandir l’image"
                           >
-                            <Download className="h-2.5 w-2.5" aria-hidden="true" />
-                            Ouvrir
-                          </Link>
-                        ) : (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onAddToCart({
-                                  id: prod.id,
-                                  type: "product",
-                                  title: prod.title,
-                                  price: prod.price,
-                                  image: prod.image,
-                                  categoryLabel: prod.typeLabel,
-                                })
-                              }
-                              className="ibx-btn ibx-btn-outline !px-1.5 !py-1"
-                              title="Ajouter au panier"
-                              aria-label={`Ajouter ${prod.title} au panier`}
-                            >
-                              <ShoppingCart className="h-3 w-3" aria-hidden="true" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onInstantBuy({
-                                  id: prod.id,
-                                  type: "product",
-                                  title: prod.title,
-                                  price: prod.price,
-                                  image: prod.image,
-                                  categoryLabel: prod.typeLabel,
-                                })
-                              }
-                              className="ibx-btn ibx-btn-primary !px-1.5 !py-1 !text-[9.5px]"
-                              aria-label={`Acheter ${prod.title}`}
-                            >
-                              <Download className="h-2.5 w-2.5" aria-hidden="true" />
-                              Acheter
-                            </button>
-                          </>
+                            <ZoomIn size={14} aria-hidden="true" />
+                          </button>
                         )}
+                        <FavoriteButton resourceType="product" resourceId={prod.id} className={styles.fav} />
                       </div>
                     </div>
-                  </div>
-                </motion.article>
-              );
-            })}
-          </div>
+                    <div className={styles.body}>
+                      {prod.typeLabel && <span className={styles.category}>{prod.typeLabel}</span>}
+                      <h3 className={styles.title}><Link href={productPath} onClick={trackOpen}>{prod.title}</Link></h3>
+                      <div className={styles.creator}>
+                        <Store size={13} aria-hidden="true" />
+                        {store && onOpenStore ? (
+                          <button type="button" title={createdBy} onClick={() => onOpenStore(store)}>{createdBy}</button>
+                        ) : <span title={createdBy}>{createdBy}</span>}
+                      </div>
+                      <div className={styles.meta}>
+                        {fileFormat && <span><FileText size={11} aria-hidden="true" />{fileFormat}</span>}
+                        {prod.fileSize && <span>{prod.fileSize}</span>}
+                      </div>
+                      <div className={styles.reviews}>
+                        {reviews > 0 && Number.isFinite(rating) && rating > 0 ? (
+                          <span className={styles.score}><Star size={12} aria-hidden="true" /><strong>{rating.toLocaleString("fr-FR", { maximumFractionDigits: 1 })}</strong> ({reviews})</span>
+                        ) : <span>Sans avis</span>}
+                      </div>
+                      <div className={styles.footer}>
+                        <p className={styles.price}>
+                          {pricePair ? pricePair.primary : "Prix sur la fiche"}
+                          {isSale && <del>{formatFcfa(originalPrice, money.rate)}</del>}
+                          {pricePair?.secondary && <small>{pricePair.secondary}</small>}
+                        </p>
+                        <div className={styles.actions}>
+                          {isFree || !hasPrice ? (
+                            <Link href={productPath} className={styles.primary} onClick={trackOpen}>
+                              <Download size={13} aria-hidden="true" /> Ouvrir
+                            </Link>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => onAddToCart(cartItem)}
+                                className={styles.iconButton}
+                                title="Ajouter au panier"
+                                aria-label={`Ajouter ${prod.title} au panier`}
+                              >
+                                <ShoppingCart size={14} aria-hidden="true" />
+                              </button>
+                              <button type="button" onClick={() => onInstantBuy(cartItem)} className={styles.primary} aria-label={`Acheter ${prod.title}`}>
+                                Acheter
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+            {visibleCount < visibleProducts.length && (
+              <div className="flex justify-center pt-2">
+                <button type="button" onClick={() => setVisibleCount((count) => count + 12)} className="ibx-btn ibx-btn-outline">
+                  Voir plus de produits ({visibleProducts.length - visibleCount} restant{visibleProducts.length - visibleCount > 1 ? "s" : ""})
+                </button>
+              </div>
+            )}
+          </>
         )}
       </div>
 

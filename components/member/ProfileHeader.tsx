@@ -1,76 +1,52 @@
 "use client";
 
-import React from "react";
-import { BadgeCheck, BookOpen, Award, ShoppingBag, ShieldCheck } from "lucide-react";
+import Link from "next/link";
+import { BadgeCheck, Pencil, ShieldCheck } from "lucide-react";
 import type { UserProfile } from "@/lib/types";
-import { IbxBadge } from "@/components/ui/Ibx";
+import styles from "./MemberExperience.module.css";
 
 export function ProfileHeader({
-  user, badgeType, kycStatus, isProviderApproved, stats, onOpenKyc,
+  user, badgeType, kycStatus, stats, onOpenKyc, onEdit,
 }: {
   user: UserProfile;
   badgeType?: "green" | "gold" | "none";
-  kycStatus: string;
-  isProviderApproved: boolean;
-  stats: { courses: number; certificates: number; purchases: number };
+  kycStatus: UserProfile["kycStatus"];
+  stats: { courses: number; certificates: number; purchases: number; favorites: number };
   onOpenKyc?: () => void;
+  onEdit: () => void;
 }) {
-  const isGold = badgeType === "gold";
   const qualified = badgeType === "green" || badgeType === "gold";
-  const kycVerified = kycStatus === "approuve";
-  const initials = (user.name || user.email || "M").slice(0, 2).toUpperCase();
+  const verified = kycStatus === "approuve";
+  const kycLabel = verified ? "Identité vérifiée"
+    : kycStatus === "en_attente" ? "Vérification en cours"
+    : kycStatus === "rejete" ? "Vérification à compléter" : "Identité non vérifiée";
+  const name = user.name?.trim() || "Membre";
+  const initials = name.split(/\s+/).slice(0, 2).map(part => part[0]).join("").toUpperCase();
+  const activity = [
+    ["Formations", stats.courses, "/library?onglet=courses"],
+    ["Achats", stats.purchases, "/library?onglet=products"],
+    ["Attestations", stats.certificates, "/library?onglet=certificates"],
+    ["Favoris", stats.favorites, "/favorites"],
+  ] as const;
+  const verification = <><ShieldCheck />{kycLabel}</>;
 
-  return (
-    <section className="ibx-surface overflow-hidden rounded-[var(--ibx-radius-lg)]">
-      <div className="flex flex-col gap-4 p-5 sm:p-6">
-        <div className="flex min-w-0 items-center gap-4">
-          {user.avatar ? (
-            <img src={user.avatar} alt={user.name || "Membre"} className="h-16 w-16 shrink-0 rounded-[var(--ibx-radius-md)] object-cover sm:h-20 sm:w-20" />
-          ) : (
-            <div className="ibx-surface-muted flex h-16 w-16 shrink-0 items-center justify-center rounded-[var(--ibx-radius-md)] text-lg font-black sm:h-20 sm:w-20">
-              {initials}
-            </div>
-          )}
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="ibx-fg truncate text-xl font-black tracking-tight sm:text-2xl">{user.name || "Membre"}</h1>
-              {qualified && (
-                <IbxBadge tone="success">
-                  <BadgeCheck className="h-3.5 w-3.5" />
-                  {isGold ? "Entreprise vérifiée" : "Profil qualifié"}
-                </IbxBadge>
-              )}
-              {kycVerified ? (
-                <IbxBadge tone="info"><ShieldCheck className="h-3.5 w-3.5" /> KYC vérifié</IbxBadge>
-              ) : (
-                <button type="button" onClick={onOpenKyc}><IbxBadge tone="warning"><ShieldCheck className="h-3.5 w-3.5" /> KYC non validé</IbxBadge></button>
-              )}
-            </div>
-            <p className="ibx-fg-muted mt-1 truncate text-xs">
-              {user.email}{user.phone ? ` · ${user.phone}` : ""}
-            </p>
-            <p className="ibx-fg-subtle mt-1 text-[11px]">
-              {isProviderApproved ? "Espace professionnel actif" : "Membre IBXPress"}
-            </p>
-          </div>
+  return <header className={styles.profileCard + " " + styles.profileNavy}>
+    <div className={styles.profileTop}>
+      <div className={styles.avatar}>{user.avatar ? <img src={user.avatar} alt="" /> : initials}</div>
+      <div>
+        <span className={styles.eyebrow}>Fortia Hub · Mon compte</span>
+        <h1>{name}</h1>
+        <div className={styles.credentials}>
+          {verified || !onOpenKyc
+            ? <span className={styles.credential} data-good={verified}>{verification}</span>
+            : <button type="button" onClick={onOpenKyc} className={styles.credential}>{verification}</button>}
+          {qualified && <span className={styles.credential} data-good="true"><BadgeCheck />{badgeType === "gold" ? "Entreprise vérifiée" : "Profil qualifié"}</span>}
         </div>
       </div>
-
-      <div className="ibx-divider flex flex-wrap gap-x-8 gap-y-3 px-5 py-4 sm:px-6">
-        <Stat icon={<BookOpen className="h-4 w-4" />} value={stats.courses} label="Formations" />
-        <Stat icon={<Award className="h-4 w-4" />} value={stats.certificates} label="Certificats" />
-        <Stat icon={<ShoppingBag className="h-4 w-4" />} value={stats.purchases} label="Achats" />
-      </div>
-    </section>
-  );
-}
-
-function Stat({ icon, value, label }: { icon: React.ReactNode; value: number; label: string }) {
-  return (
-    <div className="flex items-center gap-2">
-      <span className="ibx-fg-subtle">{icon}</span>
-      <span className="ibx-fg text-base font-black">{value}</span>
-      <span className="ibx-fg-muted text-[11px] font-semibold">{label}</span>
+      <button type="button" className={styles.secondary} onClick={onEdit}><Pencil className={styles.icon} />Modifier le profil</button>
     </div>
-  );
+    <nav className={styles.personalStats} aria-label="Activité personnelle">
+      {activity.map(([label, value, href]) => <Link href={href} key={label}><strong>{value}</strong><span>{label}</span></Link>)}
+    </nav>
+  </header>;
 }

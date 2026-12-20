@@ -1,0 +1,28 @@
+.page { min-height: 80vh; background: var(--ibx-bg); color: var(--ibx-fg); }
+.wrap { width: min(100% - 2rem, 74rem); margin-inline: auto; padding: 1.25rem 0 5rem; }
+.back { display: inline-flex; align-items: center; gap: .4rem; font-size: .81rem; font-weight: 700; color: var(--ibx-fg-muted); min-height: 2rem; }
+.back:hover { color: var(--ibx-fg); }
+.header {
+  margin: .6rem 0 1rem; padding: clamp(1.15rem,4vw,2.4rem); min-height: 10rem;
+  display: flex; align-items: center; gap: 1rem; justify-content: space-between;
+  border-radius: 20px; background: #082344; color: #fff;
+}
+.header h1 { font-size: clamp(1.45rem,4vw,2.45rem); line-height: 1.13; font-weight: 820; letter-spacing: -.038em; margin: .34rem 0; }
+.header p:not(.eyebrow) { color: #d6e2ef; font-size: .86rem; max-width: 37rem; }
+.eyebrow { font-size: .67rem; color: #f3ca72; letter-spacing: .14em; font-weight: 770; text-transform: uppercase; }
+.heroArt { width: clamp(3.75rem,14vw,8rem); flex: none; }
+.search { max-width: 28rem; display: flex; align-items: center; gap: .55rem; padding: .15rem .7rem; border: 1px solid var(--ibx-border); background: var(--ibx-surface); color: var(--ibx-fg-muted); border-radius: 10px; margin-bottom: 1rem; }
+.search:focus-within { outline: 2px solid var(--ibx-focus); outline-offset: 2px; }
+.search svg { flex-shrink: 0; }
+.search input { padding: .56rem .1rem; min-width: 0; width: 100%; outline: none; font-size: .85rem; color: var(--ibx-fg); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); gap: .7rem; }
+.item { height: 100%; display: flex; gap: .55rem; align-items: center; min-height: 4.4rem; padding: .45rem .64rem .45rem .45rem; border-radius: 13px; background: var(--ibx-surface); border: 1px solid var(--ibx-border); transition: border-color .18s ease; }
+.item:hover { border-color: var(--ibx-accent); }
+.item:focus-visible, .back:focus-visible { outline: 2px solid var(--ibx-focus); outline-offset: 2px; }
+.itemText { display: grid; flex: 1; min-width: 0; gap: .15rem; }
+.itemText strong { font-size: .82rem; overflow-wrap: anywhere; }
+.itemText small { font-size: .7rem; color: var(--ibx-fg-muted); }
+.art { width: 3.85rem; padding: .06rem; height: 3.25rem; flex: none; }
+.arrow { flex: none; color: var(--ibx-fg-muted); }
+.empty { text-align: center; color: var(--ibx-fg-muted); border: 1px dashed var(--ibx-border); border-radius: 15px; padding: 1.5rem; font-size: .85rem; }
+@media (prefers-reduced-motion: reduce) { .item { transition: none; } }

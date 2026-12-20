@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
-import { motion, AnimatePresence } from "motion/react";
+import { motion, AnimatePresence, useReducedMotion } from "motion/react";
+import { createPortal } from "react-dom";
+import styles from "./layout/FortiaNavigation.module.css";
 import { X, Send, User, Headphones, RefreshCw } from "lucide-react";
 
 interface ChatMessage {
@@ -17,7 +19,9 @@ interface ChatMessage {
  * - Au survol : affiche "Bonjour je suis Fortia AI..."
  * - Au clic : ouvre le popup chat complet (sans redirection)
  */
-export function FloatingAiAssistant() {
+export function FloatingAiAssistant({ presentation = "floating" }: { presentation?: "floating" | "header" } = {}) {
+  const compact = presentation === "header";
+  const reduceMotion = useReducedMotion();
   const [isOpen, setIsOpen] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
   const [isWelcoming, setIsWelcoming] = useState(true);
@@ -33,6 +37,8 @@ export function FloatingAiAssistant() {
   const [isLoading, setIsLoading] = useState(false);
   const [isTyping, setIsTyping] = useState(false);
   const chatBodyRef = useRef<HTMLDivElement>(null);
+  const headerButtonRef = useRef<HTMLButtonElement>(null);
+  const chatInputRef = useRef<HTMLInputElement>(null);
 
   // ===== Drag : position du robot flottant =====
   const [robotPos, setRobotPos] = useState<{ x: number; y: number } | null>(null);
@@ -53,13 +59,14 @@ export function FloatingAiAssistant() {
 
   // Position initiale du robot : bas droite
   useEffect(() => {
+    if (compact) return;
     setRobotPos({
       x: Math.max(8, window.innerWidth - 88),
       y: Math.max(8, window.innerHeight - 168),
     });
     setPopupBelow(true);
     setPopupAlignLeft(true);
-  }, []);
+  }, [compact]);
 
   // Auto-scroll des messages
   useEffect(() => {
@@ -117,6 +124,23 @@ export function FloatingAiAssistant() {
       setIsTyping(false);
     }
   };
+
+  useEffect(() => {
+    if (!isOpen || !compact) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setIsOpen(false);
+        headerButtonRef.current?.focus();
+      }
+    };
+    const timer = window.setTimeout(() => chatInputRef.current?.focus(), 30);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [isOpen, compact]);
 
   // ===== DRAG : déplacer le robot à la souris / au doigt =====
   const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
@@ -176,13 +200,16 @@ export function FloatingAiAssistant() {
     if (!rect) return;
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    const popupW = Math.min(400, vw - 16);
+    const popupW = Math.min(400, vw - 24);
     const popupH = 480;
 
     // Vertical : au-dessus du robot si possible, sinon en dessous
     let top: number;
     let below = false;
-    if (rect.top - popupH - 12 >= 12) {
+    if (compact) {
+      top = Math.min(rect.bottom + 9, Math.max(12, vh - 240));
+      below = true;
+    } else if (rect.top - popupH - 12 >= 12) {
       top = rect.top - popupH - 12;
     } else {
       top = Math.max(12, Math.min(rect.bottom + 12, vh - popupH - 12));
@@ -205,7 +232,13 @@ export function FloatingAiAssistant() {
 
   return (
     <>
-      {/* ===== BULLE ROBOT IA FLOTTANTE (déplaçable) ===== */}
+      {compact ? (
+        <div ref={robotWrapRef}>
+          <button ref={headerButtonRef} type="button" className={styles.utility} onClick={toggleChat} title="Fortia AI" aria-label="Ouvrir l’assistant Fortia AI" aria-haspopup="dialog" aria-expanded={isOpen}>
+            <Headphones size={18} aria-hidden="true" />
+          </button>
+        </div>
+      ) : (
       <div
         ref={robotWrapRef}
         className={`fixed z-[100] ${
@@ -328,16 +361,19 @@ export function FloatingAiAssistant() {
         </motion.button>
       </div>
 
-      {/* ===== POPUP CHAT IA ===== */}
-      <AnimatePresence>
+      )}
+      {/* Le portail évite que le panneau soit rogné par l’en-tête fixe. */}
+      {typeof document !== "undefined" && createPortal(<AnimatePresence>
         {isOpen && popupPos && (
           <motion.div
-            initial={{ opacity: 0, y: 40, scale: 0.95 }}
+            initial={reduceMotion ? false : { opacity: 0, y: 12, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 40, scale: 0.95 }}
-            transition={{ duration: 0.3, ease: "easeOut" }}
-            style={{ left: popupPos.left, top: popupPos.top }}
-            className="fixed z-[110] w-[340px] sm:w-[400px] max-w-[calc(100vw-2rem)] flex flex-col bg-[#021231] border-2 border-[#D69E25]/50 rounded-3xl shadow-2xl shadow-black/60 overflow-hidden"
+            exit={reduceMotion ? { opacity: 1 } : { opacity: 0, y: 12, scale: 0.98 }}
+            transition={{ duration: reduceMotion ? 0 : 0.18, ease: "easeOut" }}
+            role="dialog"
+            aria-label="Assistant Fortia AI"
+            style={{ left: popupPos.left, top: popupPos.top, width: "min(400px, calc(100vw - 24px))", maxHeight: "calc(100dvh - " + (popupPos.top + 12) + "px)" }}
+            className="fixed z-[110] flex flex-col bg-[#082344] border border-[#D69E25]/50 rounded-2xl shadow-xl overflow-hidden"
           >
             {/* Header */}
             <div className="relative bg-gradient-to-r from-[#011D46] via-[#0A2A5E] to-[#011D46] border-b border-[#D69E25]/40 p-4 flex items-center gap-3">
@@ -368,7 +404,9 @@ export function FloatingAiAssistant() {
                 <p className="text-[10px] text-slate-400 truncate">Conseiller Académique & Assistant Intelligent</p>
               </div>
               <button
-                onClick={() => setIsOpen(false)}
+                type="button"
+                aria-label="Fermer l’assistant"
+                onClick={() => { setIsOpen(false); if (compact) headerButtonRef.current?.focus(); }}
                 className="p-1.5 rounded-lg bg-white/5 text-slate-400 hover:text-white hover:bg-white/10 transition"
               >
                 <X className="w-4 h-4" />
@@ -376,7 +414,7 @@ export function FloatingAiAssistant() {
             </div>
 
             {/* Messages */}
-            <div ref={chatBodyRef} className="flex-1 overflow-y-auto p-4 space-y-3 max-h-[360px] bg-[#031531]">
+            <div ref={chatBodyRef} className="min-h-0 flex-1 overflow-y-auto p-4 space-y-3 max-h-[360px] bg-[#031531]">
               {messages.map((msg) => {
                 const isUser = msg.sender === "user";
                 return (
@@ -424,7 +462,9 @@ export function FloatingAiAssistant() {
                 value={inputPrompt}
                 onChange={(e) => setInputPrompt(e.target.value)}
                 placeholder="Posez votre question..."
-                className="flex-1 bg-[#021231] border border-slate-700 text-white placeholder-slate-400 text-[11px] rounded-xl px-3.5 py-2.5 focus:outline-none focus:border-[#D69E25]"
+                ref={chatInputRef}
+                aria-label="Votre question"
+                className="min-w-0 flex-1 bg-[#021231] border border-slate-700 text-white placeholder-slate-400 text-[11px] rounded-xl px-3.5 py-2.5 focus:outline-none focus:border-[#D69E25]"
               />
               <button
                 type="submit"
@@ -436,7 +476,7 @@ export function FloatingAiAssistant() {
             </form>
           </motion.div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>, document.body)}
     </>
   );
 }

@@ -13,7 +13,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import {
   Search,
   X,
@@ -62,6 +62,7 @@ interface SearchResultsModalProps {
 
 export function SearchResultsModal({ onClose, onNavigate }: SearchResultsModalProps) {
   const router = useRouter();
+  const reduceMotion = useReducedMotion();
   const { searchQuery, setSearchQuery, setSelectedCourseForPlayer } = useUi();
   const { isAdmin } = useAuth();
   const { courses } = useCatalog();
@@ -421,9 +422,11 @@ export function SearchResultsModal({ onClose, onNavigate }: SearchResultsModalPr
       onClick={close}
     >
       <motion.div
-        initial={{ opacity: 0, y: -12, scale: 0.98 }}
+        role="dialog"
+        aria-label="Résultats de recherche"
+        initial={reduceMotion ? false : { opacity: 0, y: -12, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ duration: 0.18 }}
+        transition={{ duration: reduceMotion ? 0 : 0.18 }}
         onClick={(event) => event.stopPropagation()}
         className="relative flex flex-col w-full max-w-2xl mt-2 sm:mt-3 rounded-3xl bg-[#011D46] border border-[#D69E25]/40 shadow-2xl overflow-hidden"
         style={{ maxHeight: `calc(100dvh - ${headerOffset}px - 1.5rem)` }}
@@ -442,7 +445,8 @@ export function SearchResultsModal({ onClose, onNavigate }: SearchResultsModalPr
           <button
             type="button"
             onClick={() => setSearchQuery("")}
-            className="text-slate-500 hover:text-white transition shrink-0"
+            className="text-slate-300 hover:text-white transition shrink-0"
+            hidden={!query}
             title="Effacer la recherche"
             aria-label="Effacer la recherche"
           >
@@ -451,9 +455,11 @@ export function SearchResultsModal({ onClose, onNavigate }: SearchResultsModalPr
           <button
             type="button"
             onClick={close}
-            className="hidden sm:inline-flex text-[10px] font-black text-slate-400 bg-white/5 border border-white/10 rounded-md px-2 py-1 hover:text-white transition shrink-0"
+            aria-label="Fermer la recherche"
+            className="inline-flex min-h-8 items-center gap-1 px-1.5 rounded-md text-slate-300 hover:text-white hover:bg-white/10 transition shrink-0"
           >
-            ÉCHAP
+            <X className="h-4 w-4 sm:hidden" aria-hidden="true" />
+            <span className="hidden sm:inline text-[10px] font-bold">ÉCHAP</span>
           </button>
         </div>
 

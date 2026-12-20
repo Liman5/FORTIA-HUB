@@ -85,6 +85,10 @@ export interface ExplorerItem {
   image: string;
   description: string;
   price: number;
+  priceAvailable?: boolean;
+  originalPrice?: number;
+  fileFormat?: string;
+  artworkCode?: string;
   isFree: boolean;
   /** Libellé de catégorie réel (domaine du vendeur / catégorie de formation). */
   categoryLabel: string;
@@ -100,12 +104,29 @@ export interface ExplorerItem {
   author: string;
 }
 
+/** Public labels must never fall back to an account's email address. */
+export function publicCatalogueName(values: unknown[], fallback: string): string {
+  for (const raw of values) {
+    if (typeof raw !== "string") continue;
+    const value = raw.trim();
+    if (value && !/[^\s<>@]+@[^\s<>@]+/.test(value)) return value;
+  }
+  return fallback;
+}
+
+function cataloguePrice(raw: unknown): number | undefined {
+  if (typeof raw !== "number" && typeof raw !== "string") return undefined;
+  if (typeof raw === "string" && !raw.trim()) return undefined;
+  const price = Number(raw);
+  return Number.isFinite(price) && price >= 0 ? price : undefined;
+}
+
 /** Normalise une formation pour l'exploration. */
 export function toCourseItem(course: any): ExplorerItem {
   const info = getCourseCategoryInfo(course);
   const categoryLabel = info.label || String(course?.categoryLabel || "Formation");
   const categorySlug = info.code || slugifyCategory(categoryLabel);
-  const price = Number(course?.price) || 0;
+  const price = cataloguePrice(course?.price);
   const duration = Number(course?.durationHours) || 0;
   return {
     key: `course-${course.id}`,
@@ -115,7 +136,8 @@ export function toCourseItem(course: any): ExplorerItem {
     href: courseHref(course),
     image: String(course.image || ""),
     description: String(course.description || ""),
-    price,
+    price: price ?? 0,
+    priceAvailable: price !== undefined,
     isFree: isFreePrice(price),
     categoryLabel,
     categorySlug,
@@ -127,7 +149,7 @@ export function toCourseItem(course: any): ExplorerItem {
     meta: [String(course.level || "").replace(/_/g, " "), duration > 0 ? `${duration} h` : ""]
       .filter(Boolean)
       .join(" · "),
-    author: String(course.instructor?.name || course.instructorName || "FORTIA HUB"),
+    author: publicCatalogueName([course.instructor?.name, course.instructorName], "Formateur Fortia Hub"),
   };
 }
 
@@ -135,7 +157,8 @@ export function toCourseItem(course: any): ExplorerItem {
 export function toProductItem(product: any): ExplorerItem {
   const categoryLabel = String(product?.typeLabel || product?.type || "Produit numérique");
   const categorySlug = slugifyCategory(categoryLabel);
-  const price = Number(product?.price) || 0;
+  const price = cataloguePrice(product?.price);
+  const oldPrice = cataloguePrice(product?.originalPrice);
   return {
     key: `product-${product.id}`,
     kind: "product",
@@ -144,7 +167,8 @@ export function toProductItem(product: any): ExplorerItem {
     href: productHref(product),
     image: String(product.image || product.bannerImage || ""),
     description: String(product.description || ""),
-    price,
+    price: price ?? 0,
+    priceAvailable: price !== undefined,
     isFree: isFreePrice(price),
     categoryLabel,
     categorySlug,
@@ -156,7 +180,10 @@ export function toProductItem(product: any): ExplorerItem {
     meta: [String(product.fileFormat || ""), String(product.fileSize || "")]
       .filter(Boolean)
       .join(" · "),
-    author: String(product.storeName || "FORTIA HUB"),
+    author: publicCatalogueName([product.storeName], "Boutique Fortia Hub"),
+    artworkCode: String(product?.type || ""),
+    fileFormat: String(product?.fileFormat || ""),
+    originalPrice: price !== undefined && oldPrice !== undefined && oldPrice > price ? oldPrice : undefined,
   };
 }
 

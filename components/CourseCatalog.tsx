@@ -1,23 +1,26 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { motion } from "motion/react";
 import { Course, CartItem } from "@/lib/types";
-import { OptimizedImage } from "./OptimizedImage";
+import { ContentCover } from "@/components/discovery/ContentCover";
+import { FortiaArtwork } from "@/components/discovery/FortiaArtwork";
+import { FavoriteButton } from "@/components/ui/FavoriteButton";
+import { publicCatalogueName } from "@/lib/data/explorer";
+import styles from "./catalogue.module.css";
 import {
   Clock,
-  Users,
+  ListVideo,
   ShoppingCart,
   Play,
   Star,
   RotateCcw,
   X,
   ChevronDown,
-  GraduationCap,
+  Search,
   SlidersHorizontal,
 } from "lucide-react";
 import { useAppStore } from "@/lib/store/AppStore";
-import { formatPricePair, resolveMoneyConfig } from "@/lib/data/currency";
+import { formatFcfa, formatPricePair, resolveMoneyConfig } from "@/lib/data/currency";
 import {
   COURSE_VIEWS,
   applyCourseView,
@@ -93,6 +96,8 @@ export const CourseCatalog: React.FC<CourseCatalogProps> = ({
   hasMoreCourses = false,
   onLoadMoreCourses,
 }) => {
+  const { siteContent } = useAppStore();
+  const { rate } = resolveMoneyConfig(siteContent);
   const [selectedCategory, setSelectedCategory] = useState<string>(categoryParam || "all");
   const [selectedView, setSelectedView] = useState<string>(viewParam || "all");
   const [selectedLevel, setSelectedLevel] = useState<string>("all");
@@ -102,6 +107,7 @@ export const CourseCatalog: React.FC<CourseCatalogProps> = ({
 
   /** Un filtre est-il actif ? (sert à choisir entre total serveur et résultats locaux) */
   const isFiltering =
+    selectedView !== "all" ||
     selectedCategory !== "all" ||
     selectedLevel !== "all" ||
     selectedPrice !== "all" ||
@@ -136,20 +142,20 @@ export const CourseCatalog: React.FC<CourseCatalogProps> = ({
     [courses]
   );
 
-  const filteredCourses = useMemo(() => {
+  const filteredCourses = useMemo<Course[]>(() => {
     const q = (searchQuery || "").toLowerCase().trim();
 
-    let list = filterCoursesByCategoryParam(
+    let list: Course[] = filterCoursesByCategoryParam(
       courses || [],
       selectedCategory === "all" ? null : selectedCategory
     );
 
     // Filtre par centre de formation (lien « Nos centres » de l'accueil)
     if (centerParam) {
-      list = list.filter((course: any) => String(course?.centerId || "") === centerParam);
+      list = list.filter((course) => String(course?.centerId || "") === centerParam);
     }
 
-    list = list.filter((course: any) => {
+    list = list.filter((course) => {
       const levelOk = selectedLevel === "all" || course?.level === selectedLevel;
       const range = PRICE_RANGES.find((r) => r.id === selectedPrice) || PRICE_RANGES[0];
       const priceOk = range.test(Number(course?.price) || 0);
@@ -203,38 +209,38 @@ export const CourseCatalog: React.FC<CourseCatalogProps> = ({
   };
 
   return (
-    <section className="relative min-h-[600px] overflow-x-clip py-5" id="courses-section">
+    <section className={`${styles.catalog} relative min-h-[600px] overflow-x-clip py-5`} id="courses-section">
       <div className="ibx-container relative z-10 space-y-4">
 
         {/* ===================== EN-TÊTE DU CATALOGUE ===================== */}
-        <div className="space-y-2.5">
-          <div className="flex flex-wrap items-end justify-between gap-2">
-            <div className="min-w-0">
-              <h2 className="ibx-h2 flex items-center gap-2">
-                <GraduationCap
-                  className="h-4 w-4 shrink-0"
-                  style={{ color: "var(--ibx-accent-strong)" }}
-                  aria-hidden="true"
-                />
-                <span className="truncate">{title}</span>
-              </h2>
-              <p className="ibx-small mt-0.5">
-                Formations certifiantes — filtrez par catégorie, niveau et prix.
-              </p>
+        <div className="space-y-3">
+          <header className={styles.heading}>
+            <div>
+              <span className={styles.eyebrow}>Fortia Hub / Académie</span>
+              <h1>{title}</h1>
+              <p>Trouvez votre prochaine formation par thème, niveau ou prix.</p>
             </div>
-            <span className="ibx-badge shrink-0">
-              {/* Nombre TOTAL côté serveur lorsque aucun filtre local n'est actif,
-                  sinon le nombre de résultats réellement filtrés. */}
+            <span className={styles.resultCount} aria-live="polite">
               {isFiltering
                 ? `${filteredCourses.length} résultat${filteredCourses.length > 1 ? "s" : ""}`
-                : `${catalogTotal ?? filteredCourses.length} formation${
-                    (catalogTotal ?? filteredCourses.length) > 1 ? "s" : ""
-                  }`}
+                : `${catalogTotal ?? filteredCourses.length} formation${(catalogTotal ?? filteredCourses.length) > 1 ? "s" : ""}`}
             </span>
-          </div>
-
+          </header>
           {/* Recherche globale : puce retirable + filtres avancés */}
           <div className="flex flex-wrap items-center gap-2">
+            {onSearchChange && (
+              <label className="relative block min-w-0 flex-[1_1_15rem]">
+                <span className="sr-only">Rechercher dans les formations</span>
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2" aria-hidden="true" />
+                <input
+                  type="search"
+                  className="ibx-input w-full !pl-9"
+                  value={searchQuery}
+                  onChange={(event) => onSearchChange(event.target.value)}
+                  placeholder="Rechercher une formation…"
+                />
+              </label>
+            )}
             {searchQuery && (
               <button
                 type="button"
@@ -256,7 +262,7 @@ export const CourseCatalog: React.FC<CourseCatalogProps> = ({
                   ? "ibx-btn-primary"
                   : "ibx-btn-outline"
               }`}
-              aria-expanded={showMoreFilters}
+              aria-expanded={showMoreFilters} aria-controls="course-filters"
             >
               <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
               Filtres
@@ -276,7 +282,7 @@ export const CourseCatalog: React.FC<CourseCatalogProps> = ({
 
           {/* Filtres secondaires : niveau + prix */}
           {showMoreFilters && (
-            <div className="ibx-card-muted flex flex-wrap gap-2 p-2.5">
+            <div className={styles.filters} id="course-filters">
               <label className="flex items-center gap-1.5 text-[10px] font-semibold" style={{ color: "var(--ibx-fg-muted)" }}>
                 Niveau
                 <select
@@ -301,7 +307,7 @@ export const CourseCatalog: React.FC<CourseCatalogProps> = ({
                 >
                   {PRICE_RANGES.map((range) => (
                     <option key={range.id} value={range.id}>
-                      {range.label}
+                      {range.id === "low" ? `Moins de ${formatFcfa(50, rate)}` : range.id === "mid" ? `${formatFcfa(50, rate)} à ${formatFcfa(100, rate)}` : range.id === "high" ? `Plus de ${formatFcfa(100, rate)}` : range.label}
                     </option>
                   ))}
                 </select>
@@ -311,27 +317,19 @@ export const CourseCatalog: React.FC<CourseCatalogProps> = ({
         </div>
 
         {/* ========== CATÉGORIES (une seule ligne, défilement fluide) ========== */}
-        <div className="ibx-scroll-x snap-x" role="group" aria-label="Catégories de formations">
-          {categoryOptions.map((cat) => {
-            const isActive = selectedCategory === cat.id;
-            const CatIcon = cat.icon;
-            return (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() => handleSelectCategory(cat.id)}
-                aria-pressed={isActive}
-                className="ibx-chip snap-start"
-                data-active={isActive ? "true" : "false"}
-              >
-                {CatIcon && <CatIcon className="h-3 w-3" aria-hidden="true" />}
-                <span>{cat.label}</span>
-                {cat.count > 0 && (
-                  <span className="text-[9px] font-bold opacity-70">{cat.count}</span>
-                )}
-              </button>
-            );
-          })}
+        <div className={styles.categories} role="group" aria-label="Catégories de formations">
+          {categoryOptions.map((cat) => (
+            <button
+              key={cat.id}
+              type="button"
+              onClick={() => handleSelectCategory(cat.id)}
+              aria-pressed={selectedCategory === cat.id}
+              className={styles.tile}
+            >
+              <FortiaArtwork label={cat.label} slug={cat.id} className={styles.tileArtwork} />
+              <span>{cat.label}{cat.count > 0 && <small className={styles.tileCount}>{cat.count} formation{cat.count > 1 ? "s" : ""}</small>}</span>
+            </button>
+          ))}
         </div>
 
         {/* ===================== VUES / TRIS ===================== */}
@@ -358,23 +356,28 @@ export const CourseCatalog: React.FC<CourseCatalogProps> = ({
         {filteredCourses.length === 0 ? (
           <div className="ibx-empty">
             <p className="ibx-h3">
-              Aucune formation disponible dans cette catégorie pour le moment.
+              {hasMoreCourses ? "Aucune formation trouvée parmi les résultats chargés." : "Aucune formation disponible dans cette catégorie pour le moment."}
             </p>
             <p className="ibx-small mx-auto mt-1 max-w-md">
               Choisissez une autre catégorie ou parcourez l&apos;ensemble du catalogue.
             </p>
-            <button type="button" onClick={handleReset} className="ibx-btn ibx-btn-primary mt-3">
+            {hasMoreCourses && onLoadMoreCourses && (
+              <button type="button" onClick={onLoadMoreCourses} className="ibx-btn ibx-btn-outline mt-3">
+                Charger les formations suivantes
+              </button>
+            )}
+            <button type="button" onClick={handleReset} className="ibx-btn ibx-btn-primary ml-2 mt-3">
               Explorer toutes les formations
             </button>
           </div>
         ) : (
           <>
-            <div className="grid grid-cols-2 gap-2.5 sm:gap-3 md:grid-cols-3 lg:gap-4 xl:grid-cols-4">
-              {visibleCourses.map((course, index) => (
+            <div className={styles.cards}>
+              {visibleCourses.map((course) => (
                 <CourseCardItem
                   key={course.id}
                   course={course}
-                  index={index}
+
                   onSelect={onSelectCourse}
                   onAddToCart={onAddToCart}
                   onRate={onRateCourse}
@@ -417,253 +420,108 @@ export const CourseCatalog: React.FC<CourseCatalogProps> = ({
   );
 };
 
-/* =====================================================================
-   CARTE DE FORMATION
-   Réutilise uniquement les informations réellement disponibles (image,
-   titre, formateur, niveau, durée, apprenants, prix). La note chiffrée
-   n'est affichée que si des avis existent réellement ; les étoiles
-   restent cliquables pour permettre la notation existante.
-   ===================================================================== */
+/* Carte de formation : des informations réelles et une couverture toujours stable. */
 function CourseCardItem({
   course,
-  index,
   onSelect,
   onAddToCart,
   onRate,
 }: {
-  course: any;
-  index: number;
+  course: Course;
   onSelect: (course: Course) => void;
   onAddToCart: (item: CartItem) => void;
   onRate?: (courseId: string, rating: number) => void;
 }) {
   const { siteContent } = useAppStore();
   const money = resolveMoneyConfig(siteContent);
-  const price = Number(course?.price) || 0;
-  const pricePair = formatPricePair(price, money);
-  const instructorName =
-    course?.instructor?.name || course?.instructorName || "Formateur FORTIA HUB";
-  const avatarSrc = course?.instructor?.avatar || course?.instructorAvatar || "";
-  const initial = instructorName.trim().charAt(0).toUpperCase() || "F";
-  const reviewsCount = Number(course?.reviewsCount) || 0;
-  const rating = Number(course?.rating) || 0;
+  const price = Number(course.price);
+  const hasPrice = course.price != null && Number.isFinite(price) && price >= 0;
+  const pricePair = hasPrice ? formatPricePair(price, money) : null;
+  const instructorName = publicCatalogueName([course.instructor?.name, (course as { instructorName?: string }).instructorName], "Équipe pédagogique");
+  const avatarSrc = course.instructor?.avatar;
+  const reviewsCount = Number(course.reviewsCount) || 0;
+  const rating = Number(course.rating);
+  const duration = Number(course.durationHours);
+  const lessons = Number(course.lessonsCount);
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 14 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, margin: "-50px" }}
-      transition={{ duration: 0.35, delay: Math.min(index, 6) * 0.04, ease: "easeOut" }}
-      className="ibx-card-flat ibx-interactive group relative flex flex-col overflow-hidden"
-    >
-      {/* Texture douce : léger dégradé doré, cohérent avec les autres cartes */}
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0"
-        style={{
-          background:
-            "linear-gradient(158deg, color-mix(in srgb, var(--ibx-accent) 9%, transparent) 0%, transparent 46%)",
-        }}
-      />
-
-      {/* Couverture */}
-      <div className="ibx-media relative h-32 sm:h-36">
-        {course?.image ? (
-          <OptimizedImage
-            src={course.image}
-            alt={course.title}
-            fallbackCategory={course.categoryLabel}
-            className="w-full h-full object-cover group-hover:scale-105 transition duration-700"
-          />
-        ) : (
-          <div className="w-full h-full flex items-center justify-center">
-            <GraduationCap
-              className="h-6 w-6"
-              style={{ color: "var(--ibx-fg-subtle)" }}
-            />
-          </div>
-        )}
-
-        {course?.categoryLabel && (
-          <span
-            className="absolute left-1.5 top-1.5 max-w-[70%] truncate rounded-full px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wide"
-            style={{ backgroundColor: "var(--ibx-accent)", color: "#1c1405" }}
-          >
-            {course.categoryLabel}
-          </span>
-        )}
-
-        {course?.badge && (
-          <span
-            className="absolute right-1.5 top-1.5 max-w-[45%] truncate rounded px-1.5 py-0.5 text-[8px] font-bold"
-            style={{ backgroundColor: "var(--ibx-surface)", color: "var(--ibx-accent-strong)", border: "1px solid var(--ibx-border)" }}
-          >
-            {course.badge}
-          </span>
-        )}
-
-        {course?.level && (
-          <span
-            className="absolute bottom-1.5 left-1.5 rounded px-1 py-px text-[8px] font-semibold"
-            style={{
-              backgroundColor: "color-mix(in srgb, var(--ibx-surface) 90%, transparent)",
-              color: "var(--ibx-fg-muted)",
-              border: "1px solid var(--ibx-border)",
-            }}
-          >
-            {course.level}
-          </span>
-        )}
-
+    <article className={styles.card} data-kind="course">
+      <div className={styles.media}>
+        <ContentCover src={course.image} label={course.categoryLabel || course.title} slug={course.category} kind="course" className={styles.mediaCover} />
         <button
           type="button"
           onClick={() => onSelect(course)}
-          className="absolute inset-0 flex items-center justify-center bg-[#021231]/40 opacity-0 transition duration-300 focus:opacity-100 group-hover:opacity-100"
-          title="Voir la formation"
-          aria-label={`Voir la formation ${course?.title || ""}`}
-        >
-          <span
-            className="flex h-9 w-9 items-center justify-center rounded-full"
-            style={{ backgroundColor: "var(--ibx-accent)", color: "#1c1405" }}
-          >
-            <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
-          </span>
-        </button>
-      </div>
-
-      {/* Contenu */}
-      <div className="flex flex-1 flex-col gap-2 p-2.5 sm:p-3">
-        <div className="space-y-1">
-          <h3
-            onClick={() => onSelect(course)}
-            className="ibx-h3 line-clamp-2 cursor-pointer !text-[12.5px] leading-[1.3] sm:!text-[13px] transition-colors group-hover:!text-[var(--ibx-accent-strong)]"
-          >
-            {course?.title}
-          </h3>
-
-          {course?.description && (
-            <p className="ibx-tiny line-clamp-2 !text-[9.5px]">
-              {course.description}
-            </p>
-          )}
+          className={styles.coverButton}
+          aria-label={`Voir la formation ${course.title}`}
+        />
+        <span className={styles.badge}>Formation</span>
+        {course.badge && <span className={styles.editorialBadge}>{course.badge}</span>}
+        <div className={styles.mediaActions}>
+          <FavoriteButton resourceType="course" resourceId={course.id} className={styles.fav} />
         </div>
-
-        <div
-          className="mt-auto space-y-1.5 border-t pt-2"
-          style={{ borderColor: "var(--ibx-border)" }}
-        >
-          {/* Formateur */}
-          <div className="flex items-center gap-1.5">
-            {avatarSrc ? (
-              <img
-                src={avatarSrc}
-                alt={instructorName}
-                className="h-5 w-5 rounded-full object-cover"
-                loading="lazy"
-              />
-            ) : (
-              <span
-                className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[9px] font-bold"
-                style={{ backgroundColor: "var(--ibx-surface-muted)", color: "var(--ibx-fg-muted)" }}
-              >
-                {initial}
-              </span>
-            )}
-            <span className="ibx-tiny truncate !text-[9.5px] font-semibold">
-              {instructorName}
-            </span>
-          </div>
-
-          {/* Note (si avis réels) + statistiques disponibles */}
-          <div className="flex items-center justify-between gap-1.5 text-[9px]">
-            <div className="flex items-center gap-0.5">
-              {[1, 2, 3, 4, 5].map((star) => {
-                const filled = reviewsCount > 0 && star <= Math.round(rating);
-                return (
+      </div>
+      <div className={styles.body}>
+        {course.categoryLabel && <span className={styles.category}>{course.categoryLabel}</span>}
+        <h3 className={styles.title}>
+          <button type="button" onClick={() => onSelect(course)}>{course.title}</button>
+        </h3>
+        <div className={styles.creator}>
+          {avatarSrc ? <img src={avatarSrc} alt="" loading="lazy" /> : (
+            <span aria-hidden="true" className={styles.creatorAvatar}>{instructorName.charAt(0).toUpperCase()}</span>
+          )}
+          <span title={instructorName}>{instructorName}</span>
+        </div>
+        <div className={styles.meta}>
+          {course.level && <span>{course.level}</span>}
+          {duration > 0 && <span><Clock size={11} aria-hidden="true" />{duration.toLocaleString("fr-FR")} h</span>}
+          {lessons > 0 && <span><ListVideo size={11} aria-hidden="true" />{lessons} leçon{lessons > 1 ? "s" : ""}</span>}
+        </div>
+        <div className={styles.reviews}>
+          {reviewsCount > 0 && Number.isFinite(rating) && rating > 0 ? (
+            <span className={styles.score}><Star size={12} aria-hidden="true" /><strong>{rating.toLocaleString("fr-FR", { maximumFractionDigits: 1 })}</strong> ({reviewsCount})</span>
+          ) : <span>Sans avis</span>}
+          {onRate && (
+            <details className={styles.ratingAction}>
+              <summary>Noter</summary>
+              <div className={styles.ratingButtons}>
+                {[1, 2, 3, 4, 5].map((star) => (
                   <button
                     key={star}
                     type="button"
-                    onClick={() => onRate?.(course.id, star)}
-                    title={`Noter ${star} étoile${star > 1 ? "s" : ""}`}
+                    onClick={() => onRate(course.id, star)}
                     aria-label={`Noter ${star} étoile${star > 1 ? "s" : ""}`}
-                    className="transition hover:scale-110"
                   >
-                    <Star
-                      className="h-2.5 w-2.5"
-                      style={
-                        filled
-                          ? { color: "var(--ibx-accent)", fill: "var(--ibx-accent)" }
-                          : { color: "var(--ibx-fg-subtle)" }
-                      }
-                    />
+                    <Star size={11} aria-hidden="true" fill={reviewsCount > 0 && star <= Math.round(rating) ? "currentColor" : "none"} />
                   </button>
-                );
-              })}
-              {reviewsCount > 0 ? (
-                <span className="ml-1 font-semibold" style={{ color: "var(--ibx-fg-muted)" }}>
-                  {rating.toFixed(1)}{" "}
-                  <span style={{ color: "var(--ibx-fg-subtle)" }}>({reviewsCount})</span>
-                </span>
-              ) : (
-                <span className="ml-1 font-semibold" style={{ color: "var(--ibx-fg-subtle)" }}>
-                  Nouveau
-                </span>
-              )}
-            </div>
-            <div className="flex shrink-0 items-center gap-2" style={{ color: "var(--ibx-fg-muted)" }}>
-              <span className="flex items-center gap-0.5">
-                <Clock className="h-2.5 w-2.5" style={{ color: "var(--ibx-accent-strong)" }} aria-hidden="true" />
-                {Number(course?.durationHours) || 0}h
-              </span>
-              <span className="flex items-center gap-0.5">
-                <Users className="h-2.5 w-2.5" style={{ color: "var(--ibx-accent-strong)" }} aria-hidden="true" />
-                {Number(course?.studentsCount) || 0}
-              </span>
-            </div>
-          </div>
-
-          {/* Prix + actions — FCFA principal, USD secondaire facultatif */}
-          <div className="flex items-end justify-between gap-1.5 pt-0.5">
-            <div className="min-w-0">
-              <span className="ibx-price block !text-[12.5px] sm:!text-[13px]">{pricePair.primary}</span>
-              {pricePair.secondary && (
-                <span className="ibx-tiny mt-0.5 block !text-[9px]">{pricePair.secondary}</span>
-              )}
-            </div>
-            <div className="flex shrink-0 items-center gap-1">
+                ))}
+              </div>
+            </details>
+          )}
+        </div>
+        <div className={styles.footer}>
+          <p className={styles.price}>
+            {pricePair ? pricePair.primary : "Prix sur la fiche"}
+            {pricePair?.secondary && <small>{pricePair.secondary}</small>}
+          </p>
+          <div className={styles.actions}>
+            {hasPrice && (
               <button
                 type="button"
-                onClick={() =>
-                  onAddToCart({
-                    id: course.id,
-                    type: "course",
-                    title: course.title,
-                    price,
-                    image: course.image,
-                    categoryLabel: course.categoryLabel,
-                  })
-                }
-                className="ibx-btn ibx-btn-outline !px-1.5 !py-1"
+                onClick={() => onAddToCart({ id: course.id, type: "course", title: course.title, price, image: course.image, categoryLabel: course.categoryLabel })}
+                className={styles.iconButton}
                 title="Ajouter au panier"
-                aria-label={`Ajouter ${course?.title || "la formation"} au panier`}
+                aria-label={`Ajouter ${course.title} au panier`}
               >
-                <ShoppingCart className="h-3 w-3" aria-hidden="true" />
+                <ShoppingCart size={14} aria-hidden="true" />
               </button>
-              <button
-                type="button"
-                onClick={() => onSelect(course)}
-                className="ibx-btn ibx-btn-primary !px-1.5 !py-1 !text-[9.5px]"
-              >
-                <Play className="h-2.5 w-2.5 fill-current" aria-hidden="true" />
-                <span className="hidden sm:inline">Suivre</span>
-                <span className="sm:hidden">Voir</span>
-              </button>
-            </div>
+            )}
+            <button type="button" onClick={() => onSelect(course)} className={styles.primary}>
+              <Play size={13} aria-hidden="true" /> Voir le cours
+            </button>
           </div>
         </div>
       </div>
-    </motion.div>
+    </article>
   );
 }
-
 
