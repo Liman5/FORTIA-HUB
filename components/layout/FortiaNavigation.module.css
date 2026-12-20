@@ -178,3 +178,30 @@
 @media (prefers-reduced-motion: reduce) {
   .utility { transition: none; }
 }
+.messageBadge {
+  position: absolute;
+  top: -.35rem;
+  right: -.7rem;
+  min-width: .98rem;
+  height: .95rem;
+  display: grid;
+  place-items: center;
+  padding-inline: .16rem;
+  border-radius: 1rem;
+  background: #e8ba58;
+  color: #192538;
+  font-size: .56rem;
+  font-weight: 800;
+  line-height: 1;
+}
+.desktopServices {
+  display: none;
+  align-items: center;
+  gap: .38rem;
+  white-space: nowrap;
+  font-size: .77rem;
+  font-weight: 720;
+  color: #e2ecfa;
+  padding-inline: .65rem;
+}
+@media (min-width: 1024px) { .desktopServices { display: inline-flex; } }

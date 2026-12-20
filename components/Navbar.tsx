@@ -20,6 +20,7 @@ import {
   Info,
   AlertTriangle,
   ChevronRight,
+  BriefcaseBusiness,
   Menu,
 } from "lucide-react";
 
@@ -162,6 +163,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           )}
 
           <div className={styles.headerActions}>
+            {!isLandingPage && <Link href="/services" className={styles.utility + " " + styles.desktopServices} prefetch={false}><BriefcaseBusiness size={16} aria-hidden="true" /> Services</Link>}
             {!isLandingPage && <FloatingAiAssistant presentation="header" />}
             {/* Notifications - Popup Dropdown avec max 5 (masqué sur la landing page) */}
             {!isLandingPage && (

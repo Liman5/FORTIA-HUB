@@ -17,7 +17,7 @@ import { useSearchParams, useRouter } from "next/navigation";
 import {
   ArrowLeft, Send, Loader2, MessageSquare, RefreshCw, MoreVertical,
   Archive, ArchiveRestore, CheckCheck, Check, ExternalLink, Link2, Flag, BookOpen, Package,
-  Paperclip, X, ShieldAlert, Receipt, FileText, AlertTriangle, Search,
+  Paperclip, X, ShieldAlert, Receipt, FileText, AlertTriangle, Search, LockKeyhole,
 } from "lucide-react";
 import {
   archiveConversationApi, createChatQuoteApi, fetchConversationDetail, fetchConversations,
@@ -28,6 +28,9 @@ import {
 } from "@/lib/services/messagingClient";
 import { playChatPopSound } from "@/lib/services/appNotifications";
 import { uploadFileToR2 } from "@/lib/services/clientUpload";
+import { ChatAppearance, useChatTheme } from "./ChatAppearance";
+import { matchesChatSearch } from "./chatAppearanceModel";
+import styles from "./FortiaMessages.module.css";
 
 interface LocalMessage extends ChatMessageItem {
   pending?: boolean;
@@ -41,6 +44,18 @@ interface HistoryState {
 
 function formatTime(iso: string): string {
   return new Date(iso).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+}
+function formatActivity(iso: string): string {
+  const date = new Date(iso);
+  const now = new Date();
+  if (!Number.isFinite(date.getTime())) return "";
+  return date.toDateString() === now.toDateString()
+    ? formatTime(iso)
+    : date.toLocaleDateString("fr-FR", {
+        day: "numeric",
+        month: "short",
+        ...(date.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}),
+      });
 }
 function formatDay(iso: string): string {
   return new Date(iso).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
@@ -68,6 +83,9 @@ export function MessagesPage() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const initialConversation = searchParams.get("c") || "";
+  const theme = useChatTheme();
+  const [listSearch, setListSearch] = useState("");
+  const pageRef = useRef<HTMLDivElement>(null);
 
   const [conversations, setConversations] = useState<ConversationListEntry[]>([]);
   const [listLoading, setListLoading] = useState(true);
@@ -127,6 +145,22 @@ export function MessagesPage() {
   const bottomRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const lastIncomingIdRef = useRef<string>("");
+
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    const root = pageRef.current;
+    if (!viewport || !root) return;
+    const resize = () => {
+      if (viewport.scale !== 1) return;
+      root.style.setProperty("--chat-visible-height", Math.round(viewport.height) + "px");
+    };
+    resize();
+    viewport.addEventListener("resize", resize);
+    return () => {
+      viewport.removeEventListener("resize", resize);
+      root.style.removeProperty("--chat-visible-height");
+    };
+  }, []);
 
   const loadConversations = useCallback(async () => {
     const result = await fetchConversations({ role: roleFilter, archived: archivedView });
@@ -314,6 +348,8 @@ export function MessagesPage() {
 
   // ---- Historique : ouvrir une conversation = état empilé ----------------
   useEffect(() => {
+    const state = window.history.state as HistoryState | null;
+    if (state?.fhMessages && (state.conversation || "") === initialConversation) return;
     if (initialConversation) {
       // Entrée directe (?c=…) : on insère d'abord une entrée « liste » pour
       // que le retour revienne à la liste, pas hors de l'application.
@@ -334,6 +370,10 @@ export function MessagesPage() {
         "/messages"
       );
     }
+    setActiveId(initialConversation);
+  }, [initialConversation]);
+
+  useEffect(() => {
     const onPop = () => {
       const state = window.history.state as HistoryState | null;
       setActiveId(state?.fhMessages && state?.conversation ? state.conversation : "");
@@ -341,7 +381,7 @@ export function MessagesPage() {
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
-  }, [initialConversation]);
+  }, []);
 
   // ---- Fermer le menu « ⋮ » au clic extérieur ----------------------------
   useEffect(() => {
@@ -426,11 +466,13 @@ export function MessagesPage() {
 
   // ---- Navigation --------------------------------------------------------
   const openConversation = (id: string) => {
+    if (id === activeId) return;
+    const replaceCurrent = Boolean(activeId);
     setActiveId(id);
     setThreadError("");
     setNotice("");
     setMenuOpen(false);
-    window.history.pushState(
+    window.history[replaceCurrent ? "replaceState" : "pushState"](
       { ...(window.history.state || {}), fhMessages: true, conversation: id } satisfies HistoryState,
       "",
       `/messages?c=${encodeURIComponent(id)}`
@@ -456,11 +498,8 @@ export function MessagesPage() {
     );
   };
 
-  /** Retour depuis la liste : quitte progressivement vers la page précédente. */
-  const leaveMessages = () => {
-    if (window.history.length > 1) router.back();
-    else router.push("/library");
-  };
+  /** L’écran immersif comporte toujours une sortie, même avec un lien direct. */
+  const leaveMessages = () => router.push("/");
 
   const loadOlder = async () => {
     if (!activeId || loadingOlder || messages.length === 0) return;
@@ -577,8 +616,11 @@ export function MessagesPage() {
   };
 
   const visibleConversations = useMemo(
-    () => conversations.filter((item) => (!onlyUnread || item.unread > 0)),
-    [conversations, onlyUnread]
+    () => conversations.filter((item) =>
+      (!onlyUnread || item.unread > 0) &&
+      matchesChatSearch(listSearch, item.other.name, item.context?.title, item.course.title, item.lastMessagePreview)
+    ),
+    [conversations, onlyUnread, listSearch]
   );
 
   // ---- Devis : options, filtre de recherche et calcul en direct ----------
@@ -621,248 +663,144 @@ export function MessagesPage() {
   const quoteOriginal = selectedQuoteOption ? selectedQuoteOption.priceUsd : 0;
   const quoteFinal = Math.max(0, quoteOriginal * (1 - quoteDiscount / 100));
 
+  const contextKind = detail?.context?.kind || activeEntry?.context?.kind || "course";
+  const contextTitle = detail?.context?.title || detail?.course.title || activeEntry?.context?.title || activeEntry?.course.title;
+  const contact = detail?.other || activeEntry?.other;
+  const ThreadContextIcon = contextKind === "direct" ? MessageSquare : contextKind === "product" ? Package : BookOpen;
+
   return (
-    <div className="h-[100dvh] w-full bg-[#021231] text-white overflow-hidden flex">
-      {/* ===== COLONNE LISTE (mobile : plein écran / PC : colonne fixe) ===== */}
-      <aside
-        className={`${activeId ? "hidden lg:flex" : "flex"} w-full lg:w-[340px] flex-col min-h-0 shrink-0 lg:border-r border-slate-800 bg-[#021231]`}
-      >
-        <header className="shrink-0 flex items-center gap-2.5 px-3 py-3 border-b border-slate-800 bg-[#011D46]">
-          <button
-            type="button"
-            onClick={leaveMessages}
-            className="p-2 rounded-xl border border-slate-700 text-slate-300 hover:text-white"
-            aria-label="Retour"
-          >
-            <ArrowLeft className="w-4 h-4" />
+    <div ref={pageRef} className={styles.workspace} data-chat-theme={theme}>
+      <aside aria-label="Liste des conversations" className={styles.sidebar} data-collapsed={Boolean(activeId)}>
+        <header className={styles.listHeader}>
+          <button type="button" onClick={leaveMessages} className={styles.iconButton} aria-label="Retour à l’accueil" title="Retour à l’accueil">
+            <ArrowLeft size={19} aria-hidden="true" />
           </button>
-          <span className="w-9 h-9 rounded-2xl bg-[#D69E25]/15 border border-[#D69E25]/40 flex items-center justify-center shrink-0">
-            <MessageSquare className="w-4 h-4 text-[#D69E25]" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <h1 className="text-sm font-black leading-tight">Messages</h1>
-            <p className="text-[10px] text-slate-400 font-semibold">Échanges privés apprenant ↔ formateur</p>
+          <div className={styles.listHeading}>
+            <span className={styles.eyebrow}><LockKeyhole size={11} aria-hidden="true" /> Échanges privés</span>
+            <h1>Messages</h1>
           </div>
-          <button
-            type="button"
-            onClick={loadConversations}
-            className="p-2 rounded-xl border border-slate-700 text-slate-400 hover:text-[#D69E25]"
-            title="Actualiser"
-          >
-            <RefreshCw className="w-4 h-4" />
+          <ChatAppearance choice={theme} />
+          <button type="button" onClick={loadConversations} className={styles.iconButton} aria-label="Actualiser les conversations" title="Actualiser les conversations">
+            <RefreshCw size={17} aria-hidden="true" />
           </button>
         </header>
 
-        <div className="shrink-0 flex items-center gap-2 px-3 pt-2.5 border-b border-slate-800/70">
-          {(
-            [
-              ["all", "Tous"],
-              ["learner", "Mes échanges"],
-              ["professional", "Mes clients"],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => {
+        <div className={styles.listTools}>
+          <label className={styles.searchField}>
+            <Search size={16} aria-hidden="true" />
+            <input type="search" aria-label="Rechercher dans les conversations" placeholder="Rechercher une conversation…" value={listSearch} onChange={(event) => setListSearch(event.target.value)} />
+            {listSearch && <button type="button" onClick={() => setListSearch("")} aria-label="Effacer la recherche"><X size={15} aria-hidden="true" /></button>}
+          </label>
+
+          <div className={styles.roleFilters} role="group" aria-label="Type de conversation">
+            {([["all", "Tous"], ["learner", "Mes échanges"], ["professional", "Mes clients"]] as const).map(([key, label]) => (
+              <button key={key} type="button" aria-pressed={roleFilter === key} onClick={() => {
+                if (roleFilter === key) return;
                 setListLoading(true);
                 setRoleFilter(key);
-              }}
-              className={`px-2.5 py-1.5 rounded-lg border text-[10px] font-bold transition ${
-                roleFilter === key
-                  ? "bg-[#D69E25]/15 border-[#D69E25] text-[#D69E25]"
-                  : "bg-[#011D46] border-slate-700 text-slate-300"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        <div className="shrink-0 flex items-center gap-2 px-3 py-2.5 border-b border-slate-800/70">
-          <button
-            type="button"
-            onClick={() => setOnlyUnread((v) => !v)}
-            className={`px-2.5 py-1.5 rounded-lg border text-[10px] font-bold transition ${
-              onlyUnread
-                ? "bg-[#D69E25]/15 border-[#D69E25] text-[#D69E25]"
-                : "bg-[#011D46] border-slate-700 text-slate-300"
-            }`}
-          >
-            Non lues
-          </button>
-          <button
-            type="button"
-            onClick={() => {
+              }}>{label}</button>
+            ))}
+          </div>
+          <div className={styles.statusFilters} role="group" aria-label="État de la conversation">
+            <button type="button" aria-pressed={onlyUnread} onClick={() => setOnlyUnread((value) => !value)}><span aria-hidden="true" /> Non lues</button>
+            <button type="button" aria-pressed={archivedView} onClick={() => {
               setListLoading(true);
-              setArchivedView((v) => !v);
-            }}
-            className={`px-2.5 py-1.5 rounded-lg border text-[10px] font-bold transition ${
-              archivedView
-                ? "bg-[#D69E25]/15 border-[#D69E25] text-[#D69E25]"
-                : "bg-[#011D46] border-slate-700 text-slate-300"
-            }`}
-          >
-            Archivées
-          </button>
+              setArchivedView((value) => !value);
+            }}><Archive size={15} aria-hidden="true" /> Archivées</button>
+          </div>
         </div>
 
-        {listError && (
-          <p className="mx-3 mt-2 text-[11px] font-semibold text-red-300 bg-red-500/10 border border-red-500/30 rounded-xl p-3">
-            {listError}
-          </p>
-        )}
-
-        <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none px-3 py-3 space-y-2">
-          {listLoading ? (
-            <div className="py-8 text-center text-xs text-slate-400 inline-flex items-center gap-2 w-full justify-center">
-              <Loader2 className="w-4 h-4 animate-spin text-[#D69E25]" /> Chargement…
+        <div className={styles.listScroll} aria-busy={listLoading}>
+          {listError ? <p className={styles.errorNote} role="alert">{listError}</p> : listLoading ? (
+            <div className={styles.loading} role="status">
+              <Loader2 size={17} className="motion-safe:animate-spin" aria-hidden="true" /> Chargement…
             </div>
           ) : visibleConversations.length === 0 ? (
-            <div className="rounded-2xl bg-[#011D46] border border-slate-700/60 p-6 text-center space-y-1.5">
-              <p className="text-xs font-black text-white">Aucune conversation</p>
-              <p className="text-[11px] text-slate-400 leading-relaxed">
-                Depuis une formation ou un produit, cliquez sur « Contacter le formateur » ou
-                « Contacter le vendeur » pour ouvrir un échange privé.
-              </p>
+            <div className={styles.emptyList}>
+              <span className={styles.emptyIcon}><MessageSquare size={24} aria-hidden="true" /></span>
+              <strong>{listSearch ? "Aucun résultat" : archivedView ? "Aucune conversation archivée" : onlyUnread ? "Tout est lu" : "Aucune conversation"}</strong>
+              <p>{listSearch ? "Essayez un autre nom ou un autre sujet." : archivedView || onlyUnread ? "Vous pouvez revenir à toutes vos conversations." : "Vous pouvez contacter un formateur ou un vendeur depuis une formation ou un produit."}</p>
+              {(listSearch || archivedView || onlyUnread) && (
+                <button type="button" className={styles.textButton} onClick={() => {
+                  setListSearch("");
+                  setOnlyUnread(false);
+                  if (archivedView) { setListLoading(true); setArchivedView(false); }
+                }}>Réinitialiser les filtres</button>
+              )}
             </div>
-          ) : (
-            visibleConversations.map((item) => (
+          ) : visibleConversations.map((item) => {
+            const kind = item.context?.kind || "course";
+            const Icon = kind === "product" ? Package : kind === "direct" ? MessageSquare : BookOpen;
+            return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => openConversation(item.id)}
-                className={`w-full text-left rounded-2xl border p-3 transition flex items-start gap-3 ${
-                  activeId === item.id
-                    ? "bg-[#D69E25]/10 border-[#D69E25]"
-                    : "bg-[#011D46] border-slate-700/60 hover:border-[#D69E25]/50"
-                }`}
+                className={styles.threadButton}
+                aria-current={activeId === item.id ? "true" : undefined}
+                data-unread={item.unread > 0}
               >
-                <span className="relative shrink-0">
-                  {item.other.avatar ? (
-                    <img src={item.other.avatar} alt="" className="w-10 h-10 rounded-full object-cover border border-slate-700" />
-                  ) : (
-                    <span className="w-10 h-10 rounded-full bg-[#D69E25]/15 border border-[#D69E25]/40 text-[#D69E25] flex items-center justify-center text-xs font-black">
-                      {(item.other.name || "M").slice(0, 1).toUpperCase()}
-                    </span>
-                  )}
-                  {item.other.presence?.online && (
-                    <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-400 border-2 border-[#021231]" />
-                  )}
+                <span className={styles.avatar} aria-hidden="true">
+                  {item.other.avatar ? <img src={item.other.avatar} alt="" /> : <span>{(item.other.name || "M").slice(0, 1).toUpperCase()}</span>}
+                  {item.other.presence?.online && <i />}
                 </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-black text-white truncate">{item.other.name}</span>
-                    {item.unread > 0 && (
-                      <span className="shrink-0 min-w-[18px] text-center text-[9px] font-black bg-[#D69E25] text-[#021231] rounded-full px-1.5 py-0.5">
-                        {item.unread}
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-[10px] font-semibold truncate mt-0.5">
-                    {item.other.presence?.online ? (
-                      <span className="text-emerald-400">en ligne</span>
-                    ) : (
-                      <span className="text-slate-500">{formatPresence(item.other.presence) || "hors ligne"}</span>
-                    )}
-                  </p>
-                  <p className="text-[10px] text-[#D69E25] font-bold truncate mt-0.5 flex items-center gap-1">
-                    {item.context?.kind === "direct" ? (
-                      <MessageSquare className="w-3 h-3 shrink-0" />
-                    ) : (item.context?.kind || "course") === "product" ? (
-                      <Package className="w-3 h-3 shrink-0" />
-                    ) : (
-                      <BookOpen className="w-3 h-3 shrink-0" />
-                    )}
-                    <span className="truncate">{item.context?.title || item.course.title}</span>
-                  </p>
-                  <p className="text-[10px] text-slate-400 truncate mt-0.5">
-                    {item.lastMessagePreview || "Aucun message — lancez la discussion."}
-                  </p>
-                </div>
+                <span className={styles.threadInfo}>
+                  <span className={styles.threadTopline}>
+                    <strong>{item.other.name}</strong>
+                    {item.lastMessageAt && <time dateTime={item.lastMessageAt}>{formatActivity(item.lastMessageAt)}</time>}
+                  </span>
+                  <span className={styles.threadContext}><Icon size={13} aria-hidden="true" /><span>{item.context?.title || item.course.title || "Discussion privée"}</span></span>
+                  <span className={styles.threadPreview}>
+                    <span>{item.lastMessagePreview || "Aucun message pour le moment."}</span>
+                    {item.unread > 0 && <span className={styles.unread} aria-label={item.unread + " non lus"}>{item.unread > 99 ? "99+" : item.unread}</span>}
+                  </span>
+                </span>
               </button>
-            ))
-          )}
+            );
+          })}
         </div>
       </aside>
 
-      {/* ===== COLONNE CONVERSATION (plein écran, composeur fixe) ===== */}
-      <section
-        className={`${activeId ? "flex" : "hidden lg:flex"} flex-1 min-w-0 flex-col min-h-0 bg-[#021231]`}
-      >
+      <section className={styles.thread} data-empty={!activeId} aria-label="Conversation">
         {!activeId ? (
-          <div className="flex-1 flex flex-col items-center justify-center text-center p-10 gap-3">
-            <span className="w-14 h-14 rounded-2xl bg-[#D69E25]/15 border border-[#D69E25]/40 flex items-center justify-center">
-              <MessageSquare className="w-7 h-7 text-[#D69E25]" />
-            </span>
-            <p className="text-sm font-black text-white">Sélectionnez une conversation</p>
-            <p className="text-[11px] text-slate-400 max-w-xs leading-relaxed">
-              Chaque échange est privé et rattaché à une formation précise.
-            </p>
+          <div className={styles.threadStage}>
+            <div className={styles.emptyThread}>
+              <span className={styles.emptyIcon}><MessageSquare size={31} aria-hidden="true" /></span>
+              <h2>Choisissez une conversation</h2>
+              <p>Retrouvez ici vos échanges privés autour d’une formation, d’un produit ou d’un service.</p>
+            </div>
           </div>
         ) : threadError ? (
-          <div className="p-6 space-y-3">
-            <p className="text-[11px] font-semibold text-red-300 bg-red-500/10 border border-red-500/30 rounded-xl p-3">
-              {threadError}
-            </p>
-            <button
-              type="button"
-              onClick={closeConversation}
-              className="px-4 py-2 rounded-xl border border-slate-700 text-slate-300 text-[11px] font-bold"
-            >
-              Retour aux conversations
-            </button>
+          <div className={styles.threadStage}>
+            <div className={styles.emptyThread}>
+              <p className={styles.errorNote} role="alert">{threadError}</p>
+              <button type="button" onClick={closeConversation} className={styles.iconLabeled}><ArrowLeft size={17} aria-hidden="true" /> Retour aux conversations</button>
+            </div>
           </div>
         ) : (
           <>
-            <header className="shrink-0 flex items-center gap-2.5 px-3 py-2.5 border-b border-slate-800 bg-[#011D46]">
-              <button
-                type="button"
-                onClick={closeConversation}
-                className="p-2 rounded-xl border border-slate-700 text-slate-300 hover:text-white"
-                aria-label="Retour aux conversations"
-              >
-                <ArrowLeft className="w-4 h-4" />
+            <header className={styles.threadHeader}>
+              <button type="button" onClick={closeConversation} className={styles.iconButton} aria-label="Retour aux conversations" title="Retour aux conversations">
+                <ArrowLeft size={19} aria-hidden="true" />
               </button>
-              {detail?.other.avatar ? (
-                <img src={detail.other.avatar} alt="" className="w-9 h-9 rounded-full object-cover border border-slate-700 shrink-0" />
-              ) : (
-                <span className="w-9 h-9 rounded-full bg-[#D69E25]/15 border border-[#D69E25]/40 text-[#D69E25] flex items-center justify-center text-xs font-black shrink-0">
-                  {(detail?.other.name || "M").slice(0, 1).toUpperCase()}
-                </span>
-              )}
-              <div className="min-w-0 flex-1">
-                <p className="text-xs sm:text-sm font-black text-white truncate">
-                  {detail?.other.name || "Conversation"}
-                </p>
-                <p className="text-[10px] font-semibold truncate">
-                  {detail?.other.presence?.online ? (
-                    <span className="text-emerald-400">en ligne</span>
-                  ) : (
-                    <span className="text-slate-500">
-                      {formatPresence(detail?.other.presence) || "hors ligne"}
-                    </span>
-                  )}
-                </p>
-                <p className="text-[10px] text-[#D69E25] font-bold truncate flex items-center gap-1 mt-0.5">
-                  {detail?.context?.kind === "direct" ? (
-                    <MessageSquare className="w-3 h-3 shrink-0" />
-                  ) : (detail?.context?.kind || "course") === "product" ? (
-                    <Package className="w-3 h-3 shrink-0" />
-                  ) : (
-                    <BookOpen className="w-3 h-3 shrink-0" />
-                  )}
-                  <span className="truncate">
-                    {detail?.context?.title || detail?.course.title || ""}
-                  </span>
-                </p>
+              <span className={styles.avatar} aria-hidden="true">
+                {contact?.avatar ? <img src={contact.avatar} alt="" /> : <span>{(contact?.name || "M").slice(0, 1).toUpperCase()}</span>}
+                {contact?.presence?.online && <i />}
+              </span>
+              <div className={styles.activeContact}>
+                <h2>{contact?.name || "Conversation"}</h2>
+                <div className={styles.activeMeta}>
+                  {contact?.presence && <span data-online={contact.presence.online}>{formatPresence(contact.presence)}</span>}
+                  {contextTitle && <span><ThreadContextIcon size={13} aria-hidden="true" /><span>{contextTitle}</span></span>}
+                </div>
               </div>
+              <ChatAppearance choice={theme} />
 
               <div className="relative shrink-0" ref={menuRef}>
                 <button
                   type="button"
                   onClick={() => setMenuOpen((open) => !open)}
-                  className="p-2 rounded-xl border border-slate-700 text-slate-300 hover:text-[#D69E25] hover:border-[#D69E25]/50 transition"
+                  className={styles.iconButton}
                   aria-label="Options de la conversation"
                   aria-haspopup="menu"
                   aria-expanded={menuOpen}
@@ -872,13 +810,13 @@ export function MessagesPage() {
                 {menuOpen && (
                   <div
                     role="menu"
-                    className="absolute right-0 top-full mt-1.5 w-56 rounded-2xl bg-[#011D46] border border-slate-700 shadow-2xl z-50 overflow-hidden"
+                    className={styles.threadMenu}
                   >
                     <button
                       type="button"
                       role="menuitem"
                       onClick={toggleArchive}
-                      className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-[11px] font-bold text-slate-200 hover:bg-white/5 transition text-left"
+                      className={styles.menuItem}
                     >
                       {activeEntry?.archived ? (
                         <ArchiveRestore className="w-3.5 h-3.5 text-[#D69E25]" />
@@ -891,7 +829,7 @@ export function MessagesPage() {
                       type="button"
                       role="menuitem"
                       onClick={markAsReadManually}
-                      className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-[11px] font-bold text-slate-200 hover:bg-white/5 transition text-left"
+                      className={styles.menuItem}
                     >
                       <CheckCheck className="w-3.5 h-3.5 text-[#D69E25]" />
                       Marquer comme lu
@@ -902,7 +840,7 @@ export function MessagesPage() {
                         role="menuitem"
                         onClick={openCoursePage}
                         disabled={!(detail?.context?.slug || detail?.course.slug)}
-                        className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-[11px] font-bold text-slate-200 hover:bg-white/5 transition text-left disabled:opacity-40"
+                        className={styles.menuItem}
                       >
                         <ExternalLink className="w-3.5 h-3.5 text-[#D69E25]" />
                         {(detail?.context?.kind || "course") === "product"
@@ -914,7 +852,7 @@ export function MessagesPage() {
                       type="button"
                       role="menuitem"
                       onClick={copyConversationLink}
-                      className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-[11px] font-bold text-slate-200 hover:bg-white/5 transition text-left"
+                      className={styles.menuItem}
                     >
                       <Link2 className="w-3.5 h-3.5 text-[#D69E25]" />
                       Copier le lien de la conversation
@@ -924,7 +862,7 @@ export function MessagesPage() {
                         type="button"
                         role="menuitem"
                         onClick={openQuote}
-                        className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-[11px] font-bold text-slate-200 hover:bg-white/5 transition text-left"
+                        className={styles.menuItem}
                       >
                         <Receipt className="w-3.5 h-3.5 text-[#D69E25]" />
                         Établir un devis / une facture
@@ -937,7 +875,7 @@ export function MessagesPage() {
                         setMenuOpen(false);
                         setReportOpen(true);
                       }}
-                      className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-[11px] font-bold text-red-300 hover:bg-red-500/10 transition text-left"
+                      className={styles.menuItem + " " + styles.danger}
                     >
                       <ShieldAlert className="w-3.5 h-3.5" />
                       Signaler la conversation
@@ -948,7 +886,7 @@ export function MessagesPage() {
             </header>
             {/* Bandeau épinglé : contenus achetés (devis réglés ou achats existants) */}
             {purchase && (
-              <div className="shrink-0 px-3 sm:px-5 py-2.5 bg-emerald-500/10 border-b border-emerald-500/30 space-y-2">
+              <div className={styles.purchaseStrip}>
                 <div className="flex items-center gap-3">
                   <span className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center shrink-0">
                     {purchase.targetType === "product" ? (
@@ -991,7 +929,7 @@ export function MessagesPage() {
                     </button>
                     {purchasesOpen && (
                       <div className="space-y-1.5">
-                        {purchases.map((item) => (
+                        {purchases.slice(1).map((item) => (
                           <div
                             key={`${item.targetType}:${item.targetId}`}
                             className="flex items-center gap-2 rounded-xl bg-[#011D46]/60 border border-emerald-500/20 px-2.5 py-2"
@@ -1027,31 +965,31 @@ export function MessagesPage() {
             )}
 
             {/* Zone des messages : SEULE partie qui défile (barre de défilement masquée) */}
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none px-3 sm:px-5 py-4 space-y-1.5">
+            <div className={styles.threadStage}>
+            <div className={styles.messageScroll} role="log" aria-label="Messages de la conversation" aria-live="polite" aria-busy={threadLoading}>
               {hasMore && (
                 <div className="text-center pb-2">
                   <button
                     type="button"
                     onClick={loadOlder}
                     disabled={loadingOlder}
-                    className="text-[10px] font-bold text-[#D69E25] hover:underline disabled:opacity-50"
+                    className={styles.textButton}
                   >
                     {loadingOlder ? "Chargement…" : "Charger les messages plus anciens"}
                   </button>
                 </div>
               )}
               {threadLoading && messages.length === 0 && (
-                <div className="py-14 text-center text-[11px] text-slate-400 inline-flex items-center gap-2 w-full justify-center">
+                <div className={styles.loading}>
                   <Loader2 className="w-4 h-4 animate-spin text-[#D69E25]" /> Chargement de la
                   conversation…
                 </div>
               )}
               {!threadLoading && messages.length === 0 && (
-                <div className="py-12 text-center space-y-2 px-4">
-                  <p className="text-xs font-bold text-slate-200">
-                    Vous avez une question sur cette formation ?
-                  </p>
-                  <p className="text-[11px] text-slate-400">Échangez directement avec votre formateur.</p>
+                <div className={styles.firstMessage}>
+                  <span className={styles.emptyIcon}><MessageSquare size={24} aria-hidden="true" /></span>
+                  <strong>Commencez la conversation</strong>
+                  <p>{contextKind === "course" ? "Posez votre question sur la formation." : contextKind === "product" ? "Posez votre question sur le produit." : "Écrivez votre premier message."}</p>
                 </div>
               )}
               {messages.map((message, index) => {
@@ -1060,18 +998,14 @@ export function MessagesPage() {
                 return (
                   <React.Fragment key={message.id}>
                     {newDay && (
-                      <div className="flex items-center gap-2 py-2">
-                        <span className="h-px flex-1 bg-slate-800" />
-                        <span className="text-[9px] font-bold uppercase tracking-wide text-slate-500 whitespace-nowrap">
-                          {formatDay(message.createdAt)}
-                        </span>
-                        <span className="h-px flex-1 bg-slate-800" />
+                      <div className={styles.dayDivider}>
+                        <time dateTime={message.createdAt}>{formatDay(message.createdAt)}</time>
                       </div>
                     )}
                     {/* ===== Devis / facture (carte dédiée, payable par le client) ===== */}
                     {message.quote && (
                       <div className="flex justify-center py-1">
-                        <div className="w-full max-w-md rounded-2xl bg-[#011D46] border border-[#D69E25]/50 overflow-hidden">
+                        <div className={styles.quoteCard}>
                           <div className="flex items-center gap-2 px-4 py-2.5 bg-[#D69E25]/10 border-b border-[#D69E25]/30">
                             <Receipt className="w-4 h-4 text-[#D69E25]" />
                             <span className="text-[11px] font-black text-[#D69E25] uppercase tracking-wide">
@@ -1132,12 +1066,12 @@ export function MessagesPage() {
                     )}
 
                     {!message.quote && (
-                    <div className={`flex ${message.mine ? "justify-end" : "justify-start"} gap-2 group`}>
+                    <div className={styles.messageLine} data-mine={message.mine}>
                       {!message.mine && (
                         <button
                           type="button"
                           onClick={() => report(message)}
-                          className="self-end mb-1 opacity-0 group-hover:opacity-100 transition text-slate-600 hover:text-red-400"
+                          className={styles.reportButton}
                           title="Signaler ce message"
                           aria-label="Signaler ce message"
                         >
@@ -1145,11 +1079,8 @@ export function MessagesPage() {
                         </button>
                       )}
                       <div
-                        className={`max-w-[85%] sm:max-w-[70%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed whitespace-pre-wrap break-words ${
-                          message.mine
-                            ? "bg-[#D69E25]/90 text-[#021231] font-semibold rounded-br-md"
-                            : "bg-[#011D46] border border-slate-700/70 text-slate-100 rounded-bl-md"
-                        } ${message.failed ? "opacity-70 ring-1 ring-red-500/60" : ""}`}
+                        className={styles.bubble}
+                        data-failed={Boolean(message.failed)}
                       >
                         {/* Pièce jointe : image (visionneuse interne), PDF (téléchargement) */}
                         {message.attachment &&
@@ -1163,7 +1094,7 @@ export function MessagesPage() {
                               <img
                                 src={message.attachment.url}
                                 alt={message.attachment.name}
-                                className="max-h-56 w-auto rounded-xl border border-black/10 object-cover"
+                                className={styles.messageImage}
                                 loading="lazy"
                               />
                             </button>
@@ -1173,11 +1104,7 @@ export function MessagesPage() {
                               target="_blank"
                               rel="noreferrer"
                               download={message.attachment.name}
-                              className={`mb-1.5 flex items-center gap-2 rounded-xl px-2.5 py-2 text-[10px] font-bold ${
-                                message.mine
-                                  ? "bg-[#021231]/10 text-[#021231]"
-                                  : "bg-white/5 text-slate-200 border border-slate-700"
-                              }`}
+                              className={styles.attachment}
                             >
                               <FileText className="w-4 h-4 shrink-0" />
                               <span className="truncate">{message.attachment.name}</span>
@@ -1185,11 +1112,9 @@ export function MessagesPage() {
                           ))}
                         {message.body && <span>{message.body}</span>}
                         <span
-                          className={`mt-1 flex items-center justify-end gap-1 text-[9px] font-semibold ${
-                            message.mine ? "text-[#021231]/70" : "text-slate-500"
-                          }`}
+                          className={styles.messageMeta}
                         >
-                          {formatTime(message.createdAt)}
+                          <time dateTime={message.createdAt}>{formatTime(message.createdAt)}</time>
                           {message.mine && message.pending && (
                             <Loader2 className="w-3 h-3 animate-spin" />
                           )}
@@ -1206,9 +1131,9 @@ export function MessagesPage() {
                           {/* Accusé de lecture : double coche BLEUE si vu, simple si envoyé */}
                           {message.mine && !message.pending && !message.failed && (
                             message.readAt ? (
-                              <CheckCheck className="w-4 h-4 text-sky-400 drop-shadow-[0_0_2px_rgba(56,189,248,0.9)]" />
+                              <CheckCheck size={15} className={styles.receiptRead} aria-label="Lu" />
                             ) : (
-                              <Check className="w-3 h-3 opacity-60" />
+                              <Check size={13} aria-label="Envoyé" />
                             )
                           )}
                         </span>
@@ -1220,9 +1145,10 @@ export function MessagesPage() {
               })}
               <div ref={bottomRef} />
             </div>
+            </div>
 
             {notice && (
-              <p className="shrink-0 px-4 py-1.5 text-[10px] font-semibold text-slate-400 border-t border-slate-800/60">
+              <p className={styles.notice} role="status">
                 {notice}
               </p>
             )}
@@ -1230,11 +1156,11 @@ export function MessagesPage() {
             {/* Composeur FIXE : ne défile jamais avec les messages */}
             <form
               onSubmit={send}
-              className="shrink-0 border-t border-slate-800 bg-[#011D46] px-3 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
+              className={styles.composer} aria-label="Composer un message"
             >
               {/* Aperçu de la pièce jointe avant envoi */}
               {pendingFile && (
-                <div className="mb-2 flex items-center gap-2 rounded-xl bg-[#021231] border border-slate-700 p-2">
+                <div className={styles.pendingFile}>
                   {pendingFile.type.startsWith("image/") ? (
                     <img
                       src={pendingFile.url}
@@ -1263,7 +1189,7 @@ export function MessagesPage() {
                 </div>
               )}
 
-              <div className="flex items-end gap-2">
+              <div className={styles.composerRow}>
                 {/* Pièce jointe : photo / capture / PDF */}
                 <input
                   ref={fileInputRef}
@@ -1276,7 +1202,7 @@ export function MessagesPage() {
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   disabled={uploading || sending}
-                  className="shrink-0 w-10 h-10 rounded-xl border border-slate-700 text-[#D69E25] flex items-center justify-center hover:bg-[#D69E25]/10 transition disabled:opacity-50"
+                  className={styles.iconButton}
                   title="Joindre une photo ou un PDF"
                   aria-label="Joindre un fichier"
                 >
@@ -1289,7 +1215,7 @@ export function MessagesPage() {
                     type="button"
                     onClick={openQuote}
                     disabled={sending}
-                    className="shrink-0 w-10 h-10 rounded-xl border border-slate-700 text-[#D69E25] flex items-center justify-center hover:bg-[#D69E25]/10 transition disabled:opacity-50"
+                    className={styles.iconButton}
                     title="Établir un devis / une facture"
                     aria-label="Établir un devis"
                   >
@@ -1301,7 +1227,7 @@ export function MessagesPage() {
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
+                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                       e.preventDefault();
                       send();
                     }
@@ -1309,12 +1235,13 @@ export function MessagesPage() {
                   rows={1}
                   maxLength={2000}
                   placeholder="Écrivez votre message…"
-                  className="flex-1 bg-[#021231] border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-[#D69E25] resize-none max-h-32"
+                  aria-label="Votre message"
+                  className={styles.composerInput}
                 />
                 <button
                   type="submit"
                   disabled={sending || (!draft.trim() && !pendingFile)}
-                  className="shrink-0 w-10 h-10 rounded-xl bg-[#D69E25] text-[#021231] flex items-center justify-center hover:bg-amber-400 transition disabled:opacity-50"
+                  className={styles.sendButton}
                   aria-label="Envoyer le message"
                 >
                   {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
@@ -1729,4 +1656,3 @@ export function MessagesPage() {
     </div>
   );
 }
-

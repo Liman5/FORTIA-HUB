@@ -4,7 +4,7 @@ import { QrCodeImage } from "@/components/ui/QrCodeImage";
 import React, { useState, useRef } from 'react';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'motion/react';
-import { UserProfile, MarketplaceOrder, TrainingCenter } from '../types';
+import type { UserProfile, MarketplaceOrder } from '../types';
 import { apiDeleteAccount, apiToggleTwoFactor, apiGetTwoFactorStatus, apiTwoFactorSetup } from '../services/api';
 import { uploadFileToR2 } from '../lib/services/clientUpload';
 import { apiWritePlatform } from '../lib/services/platformWrite';
@@ -20,93 +20,44 @@ import {
   isPushSupported,
 } from '../lib/services/appNotifications';
 import { 
-  User, 
-  BookOpen, 
   CreditCard, 
   CheckCircle, 
-  Settings, 
   ShieldCheck,
   Trash2,
   AlertTriangle,
   Lock,
   Loader2,
   X,
-  ShoppingBag,
   Wallet,
   Bell,
   KeyRound,
   Smartphone,
   Check,
-  MessageSquare,
+  ArrowLeft,
   ChevronDown,
-  ChevronRight,
   LogOut,
   LifeBuoy,
   Moon,
   Sun,
 } from 'lucide-react';
-import { fetchUnreadSummary } from '@/lib/services/messagingClient';
 import { registerFcmToken, unregisterFcmToken, getFcmLastError } from '@/lib/services/fcmClient';
-import { ProfileHeader } from '@/components/member/ProfileHeader';
 import { MemberArt } from '@/components/member/MemberArt';
 import m from '@/components/member/MemberExperience.module.css';
-import { useFavorites } from '@/lib/store/favoritesStore';
 import { ProfilePersonalCard } from '@/components/member/ProfilePersonalCard';
 import { useTheme } from '../lib/store/ThemeProvider';
 
-interface MemberDashboardProps {
+interface MemberSettingsProps {
   user: UserProfile;
   onLogout?: () => void;
-  initialTab?: 'payments' | 'settings';
+  editProfile?: boolean;
   orders?: MarketplaceOrder[];
-  onOpenVendor?: () => void;
-  onOpenInstructor?: () => void;
-  providerProfileManager?: React.ReactNode;
-  isProviderApproved?: boolean;
-  providerTypeLabel?: string;
-  hasApprovedStore?: boolean;
-  /** Une boutique existe mais est encore en attente d'approbation admin. */
-  hasPendingStore?: boolean;
-  hasSuspendedStore?: boolean;
-  hasProviderProfile?: boolean;
-  vendorSales?: number;
-  instructorStatus?: TrainingCenter['status'];
-  kycStatus?: UserProfile['kycStatus'];
-  isAdmin?: boolean;
-  /** Ouvre la modale de soumission / suivi du dossier KYC. */
-  onOpenKyc?: () => void;
-  badgeType?: 'green' | 'gold' | 'none';
+  kycStatus: UserProfile["kycStatus"];
+  onOpenKyc: () => void;
   onUpdateProfile?: (updates: Partial<UserProfile>) => void;
 }
 
-export const MemberDashboard: React.FC<MemberDashboardProps> = ({
-  user,
-  onLogout,
-  initialTab = 'settings',
-  orders = [],
-  onOpenVendor,
-  onOpenInstructor,
-  providerProfileManager,
-  isProviderApproved = false,
-  providerTypeLabel = 'Freelance',
-  hasApprovedStore = false,
-  hasPendingStore = false,
-  hasSuspendedStore = false,
-  hasProviderProfile = false,
-  vendorSales,
-  instructorStatus,
-  kycStatus,
-  isAdmin = false,
-  onOpenKyc,
-  badgeType,
-  onUpdateProfile
-}) => {
+export function MemberSettings({ user, onLogout, editProfile = false, orders = [], kycStatus, onOpenKyc, onUpdateProfile }: MemberSettingsProps) {
   const { isDarkMode, toggleTheme } = useTheme();
-  const [editSignal, setEditSignal] = useState(0);
-  /* Favoris : compteur partagé avec la page /favorites (même store). */
-  const { count: favoritesCount } = useFavorites();
-  const [activeTab, setActiveTab] = useState<'payments' | 'settings'>(initialTab || 'settings');
-  const [isProviderFormOpen, setIsProviderFormOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [confirmCheckbox, setConfirmCheckbox] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -177,24 +128,6 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
     }
     setPushTesting(false);
   };
-
-  // ===== Messagerie : compteur de messages non lus (badge numéroté) =====
-  const [chatUnread, setChatUnread] = useState(0);
-  React.useEffect(() => {
-    let mounted = true;
-    const load = async () => {
-      const summary = await fetchUnreadSummary();
-      if (mounted) setChatUnread(summary.total);
-    };
-    load();
-    const timer = setInterval(() => {
-      if (typeof document === "undefined" || document.visibilityState === "visible") load();
-    }, 25000);
-    return () => {
-      mounted = false;
-      clearInterval(timer);
-    };
-  }, []);
 
   // ===== Sécurité : 2FA =====
   const [twoFactorEnabled, setTwoFactorEnabled] = useState<boolean>(false);
@@ -367,12 +300,6 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
     }
   };
 
-  React.useEffect(() => {
-    if (initialTab) {
-      setActiveTab(initialTab);
-    }
-  }, [initialTab]);
-
   const handleInitiateAccountDeletion = async () => {
     if (!confirmCheckbox) return;
     setIsDeleting(true);
@@ -403,9 +330,6 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
     }
   };
 
-  const enrolledIds = user?.enrolledCourseIds ?? [];
-  const purchasedIds = user?.purchasedProductIds ?? [];
-  const earnedCertificates = user?.earnedCertificates ?? [];
   const buyerEmail = user?.email?.toLowerCase();
   const myOrders = orders.filter(order => order.buyerUserId && user?.id
     ? order.buyerUserId === user.id : !!buyerEmail && order.buyerEmail?.toLowerCase() === buyerEmail);
@@ -417,66 +341,24 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
     })),
     ...(user?.paymentHistory ?? []).map(payment => ({ ...payment, orderNumber: '' })),
   ].filter((payment, index, records) => records.findIndex(record => record.id === payment.id) === index);
-  const mergedProductIds = new Set(purchasedIds.filter(Boolean));
-  for (const order of myOrders) if (order.productId && order.status === 'Payé' && (!order.saleScope || order.saleScope === 'digital_product')) mergedProductIds.add(order.productId);
-  const profileUnlocked = !!providerProfileManager;
-  const storeCanAccess = hasApprovedStore;
-  const storePending = !hasApprovedStore && hasPendingStore;
-  const storeCanApply = !hasApprovedStore && !hasPendingStore && !hasSuspendedStore && isProviderApproved;
-  const instructorUnlocked = isProviderApproved;
-  if (!user) return <section className={m.scope}><p className={m.feedback} role="status">Chargement de votre espace membre…</p></section>;
 
   return (
     <section className={m.scope}>
       <div className={m.wrap}>
-        <ProfileHeader user={user} badgeType={badgeType} kycStatus={kycStatus ?? user.kycStatus}
-          onOpenKyc={onOpenKyc}
-          stats={{ courses: new Set(enrolledIds.filter(Boolean)).size, certificates: earnedCertificates.length, purchases: mergedProductIds.size, favorites: favoritesCount }}
-          onEdit={() => {
-            setActiveTab("settings");
-            setEditSignal(value => value + 1);
-            window.requestAnimationFrame(() => document.getElementById("coordonnees")?.scrollIntoView({ block: "start" }));
-          }}
-        />
+        <div className={m.settingsTop}>
+          <div><span className={m.eyebrow}>Mon compte</span><h1 className={m.settingsTitle}>Paramètres du compte</h1>
+            <p className={m.muted}>Informations personnelles, préférences et sécurité.</p></div>
+          <Link href="/member" className={m.secondary}><ArrowLeft className={m.icon} />Retour à mon compte</Link>
+        </div>
 
-        <div className={m.accountGrid}>
-          <div className={m.accountPrimary}>
-            <div className={m.tabs} aria-label="Sections du compte">
-              <button type="button" className={m.tab} aria-pressed={activeTab === "settings"} data-current={activeTab === "settings"} onClick={() => setActiveTab("settings")}>
-                <Settings className={m.icon} /> Paramètres
-              </button>
-              <button type="button" className={m.tab} aria-pressed={activeTab === "payments"} data-current={activeTab === "payments"} onClick={() => setActiveTab("payments")}>
-                <CreditCard className={m.icon} /> Paiements
-              </button>
+        <div className={m.settingsCards}>
+          <div className="space-y-3 ibx-profile-page">
+            <div id="coordonnees" className="scroll-mt-20">
+              <ProfilePersonalCard user={{ ...user, kycStatus }} editSignal={editProfile ? 1 : 0}
+                onSaved={updates => onUpdateProfile?.(updates)} fileInputRef={fileInputRef}
+                onAvatarChange={handleAvatarChange} isUploadingAvatar={isUploadingAvatar}
+                avatarError={avatarError} avatarSuccess={avatarSuccess} />
             </div>
-            {activeTab === "payments" && (
-              <section className={m.panel} aria-label="Historique de paiement">
-                <div className={m.heading}><h2>Historique des paiements</h2><Link href="/library?onglet=receipts">Mes reçus PDF</Link></div>
-                {!paymentHistory.length ? (
-                  <div className={m.surface + " " + m.empty}><MemberArt motif="receipts" /><h3>Aucun paiement enregistré</h3><p className={m.muted}>Vos paiements et leur statut apparaîtront ici.</p></div>
-                ) : (
-                  <ul className={m.surface + " " + m.rows}>{paymentHistory.map(pay => (
-                    <li key={pay.id} className={m.row}>
-                      <span className={m.iconBox}><Wallet className={m.icon} /></span>
-                      <div className={m.rowText}>
-                        <strong>{(pay.items || []).join(" · ") || "Paiement Fortia Hub"}</strong>
-                        <p className={m.muted}>{[pay.orderNumber || pay.id, pay.date, pay.method].filter(Boolean).join(" · ")}</p>
-                        <span className={m.muted}>{pay.status}</span>
-                      </div>
-                      <span className={m.receiptAmount}>{new Intl.NumberFormat("fr-FR", { style: "currency", currency: "USD" }).format(pay.amount)}</span>
-                    </li>
-                  ))}</ul>
-                )}
-              </section>
-            )}
-            {activeTab === "settings" && <div className="space-y-3 ibx-profile-page">
-              <div id="coordonnees" className="scroll-mt-20">
-                <ProfilePersonalCard user={{ ...user, kycStatus: kycStatus ?? user.kycStatus }} editSignal={editSignal}
-                  onSaved={updates => onUpdateProfile?.(updates)} fileInputRef={fileInputRef}
-                  onAvatarChange={handleAvatarChange} isUploadingAvatar={isUploadingAvatar}
-                  avatarError={avatarError} avatarSuccess={avatarSuccess} />
-              </div>
-
               <details className={m.surface + " " + m.settingsGroup}>
                 <summary><span className="inline-flex items-center gap-2"><Bell className={m.icon} /> Notifications et application</span><ChevronDown /></summary>
                 <div className={m.settingsBody}>
@@ -721,74 +603,51 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
 
                 </div>
               </details>
-            </div>}
+
           </div>
 
-          <aside className={m.accountSide} aria-label="Raccourcis et espaces professionnels">
-            <section className={m.surface + " " + m.professional} aria-labelledby="compte-pro">
-              <div className={m.proHeading}>
-                <div><span className={m.eyebrow}>Activité professionnelle</span><h2 id="compte-pro">Mes espaces</h2>
-                  <p className={m.muted}>{!isProviderApproved ? "Vérifiez votre identité avant d’ouvrir un espace." : "Retrouvez vos outils professionnels sans quitter votre compte."}</p>
-                </div>
-                <MemberArt motif="account" />
-              </div>
-
-              {!isProviderApproved && onOpenKyc && <button type="button" onClick={onOpenKyc} className={m.proAction}>
-                <span className={m.iconBox}><ShieldCheck className={m.icon} /></span>
-                <span><strong>{kycStatus === "en_attente" ? "Suivre ma vérification" : kycStatus === "rejete" ? "Corriger mon dossier" : "Vérifier mon identité"}</strong>
-                  <small>{kycStatus === "en_attente" ? "Dossier en attente de validation" : "Vérification KYC"}</small></span>
-                <ChevronRight className={m.icon} />
-              </button>}
-
-              <button type="button" className={m.proAction} disabled={storePending || hasSuspendedStore}
-                onClick={() => storeCanAccess || storeCanApply ? onOpenVendor?.() : onOpenKyc?.()}>
-                <span className={m.iconBox}><ShoppingBag className={m.icon} /></span>
-                <span><strong>{storeCanAccess ? "Accéder à ma boutique" : storePending ? "Boutique en attente" : hasSuspendedStore ? "Boutique suspendue" : "Devenir vendeur"}</strong>
-                  <small>{storePending ? "En attente d’approbation" : hasSuspendedStore ? "L’accès à la boutique est suspendu" : storeCanAccess && typeof vendorSales === "number" ? String(vendorSales) + (vendorSales === 1 ? " vente enregistrée" : " ventes enregistrées") : storeCanApply || storeCanAccess ? "Vendre vos produits numériques" : "Vérification requise"}</small></span>
-                {storeCanAccess || storeCanApply ? <ChevronRight className={m.icon} /> : <Lock className={m.icon} />}
-              </button>
-
-              <button type="button" className={m.proAction} disabled={instructorStatus === "banned"}
-                onClick={() => instructorUnlocked ? onOpenInstructor?.() : onOpenKyc?.()}>
-                <span className={m.iconBox}><BookOpen className={m.icon} /></span>
-                <span><strong>{instructorStatus === "active" && instructorUnlocked ? "Accéder à mon espace formateur" : instructorStatus === "banned" || instructorStatus === "suspended" ? "Centre de formation suspendu" : instructorStatus === "pending" && instructorUnlocked ? "Suivre l’ouverture de mon centre" : "Devenir formateur"}</strong>
-                  <small>{instructorStatus === "banned" ? "Accès suspendu" : instructorUnlocked ? "Formations et espace pédagogique" : "Vérification requise"}</small></span>
-                {instructorUnlocked && instructorStatus !== "banned" ? <ChevronRight className={m.icon} /> : <Lock className={m.icon} />}
-              </button>
-
-              <button type="button" className={m.proAction} aria-expanded={profileUnlocked ? isProviderFormOpen : undefined}
-                aria-controls={profileUnlocked ? "provider-profile-section" : undefined}
-                onClick={() => profileUnlocked ? setIsProviderFormOpen(value => !value) : onOpenKyc?.()}>
-                <span className={m.iconBox}><User className={m.icon} /></span>
-                <span><strong>{profileUnlocked && hasProviderProfile ? "Gérer mon profil " + providerTypeLabel.toLowerCase() : "Devenir freelance"}</strong>
-                  <small>{profileUnlocked ? "Profil public et prestations" : "Vérification requise"}</small></span>
-                {profileUnlocked ? <ChevronDown className={m.icon} /> : <Lock className={m.icon} />}
-              </button>
-            </section>
-
-            <section className={m.surface} aria-label="Accès rapides">
-              <Link className={m.settingsLink} href="/messages"><span className={m.iconBox}><MessageSquare className={m.icon} /></span>
-                <span><strong>Messages</strong><small>Vos conversations privées</small></span>{chatUnread > 0 && <span className={m.badge}>{chatUnread > 99 ? "99+" : chatUnread}</span>}<ChevronRight className={m.icon} />
-              </Link>
+          <aside className={m.accountSide} aria-label="Préférences et autres paramètres">
+            <section className={m.surface} aria-label="Préférences">
               <button type="button" className={m.settingsLink} onClick={toggleTheme}><span className={m.iconBox}>{isDarkMode ? <Moon className={m.icon} /> : <Sun className={m.icon} />}</span>
-                <span><strong>Préférence de thème</strong><small>{isDarkMode ? "Sombre · Passer au thème clair" : "Clair · Passer au thème sombre"}</small></span><ChevronRight className={m.icon} />
+                <span><strong>Préférence de thème</strong><small>{isDarkMode ? "Sombre · Passer au thème clair" : "Clair · Passer au thème sombre"}</small></span>
+              </button>
+              <button type="button" className={m.settingsLink} onClick={onOpenKyc}><span className={m.iconBox}><ShieldCheck className={m.icon} /></span>
+                <span><strong>Vérification de l’identité</strong><small>{kycStatus === "approuve" ? "Identité vérifiée" : kycStatus === "en_attente" ? "Dossier en cours de validation" : kycStatus === "rejete" ? "Dossier à corriger" : "Vérification KYC"}</small></span>
               </button>
               <a className={m.settingsLink} href="mailto:support@fortiahub.com"><span className={m.iconBox}><LifeBuoy className={m.icon} /></span>
-                <span><strong>Assistance</strong><small>Contacter l’équipe Fortia Hub</small></span><ChevronRight className={m.icon} />
+                <span><strong>Assistance</strong><small>Contacter l’équipe Fortia Hub</small></span>
               </a>
-              {isAdmin && <Link className={m.settingsLink} href="/admin"><span className={m.iconBox}><ShieldCheck className={m.icon} /></span>
-                <span><strong>Administration</strong><small>Espace réservé</small></span><ChevronRight className={m.icon} />
-              </Link>}
               {onLogout && <button type="button" className={m.settingsLink} onClick={onLogout}><span className={m.iconBox}><LogOut className={m.icon} /></span>
-                <span><strong>Se déconnecter</strong></span><ChevronRight className={m.icon} />
+                <span><strong>Se déconnecter</strong></span>
               </button>}
             </section>
+
+            <details className={m.surface + " " + m.settingsGroup}>
+              <summary><span className="inline-flex items-center gap-2"><CreditCard className={m.icon} /> Paiements et reçus</span><ChevronDown /></summary>
+              <div className={m.settingsBody}>
+                <Link href="/library?onglet=receipts" className={m.secondary}>Mes reçus PDF</Link>
+                <div className={m.settingsPayment}>
+                {!paymentHistory.length ? (
+                  <div className={m.surface + " " + m.empty}><MemberArt motif="receipts" /><h3>Aucun paiement enregistré</h3><p className={m.muted}>Vos paiements et leur statut apparaîtront ici.</p></div>
+                ) : (
+                  <ul className={m.surface + " " + m.rows}>{paymentHistory.map(pay => (
+                    <li key={pay.id} className={m.row}>
+                      <span className={m.iconBox}><Wallet className={m.icon} /></span>
+                      <div className={m.rowText}>
+                        <strong>{(pay.items || []).join(" · ") || "Paiement Fortia Hub"}</strong>
+                        <p className={m.muted}>{[pay.orderNumber || pay.id, pay.date, pay.method].filter(Boolean).join(" · ")}</p>
+                        <span className={m.muted}>{pay.status}</span>
+                      </div>
+                      <span className={m.receiptAmount}>{new Intl.NumberFormat("fr-FR", { style: "currency", currency: "USD" }).format(pay.amount)}</span>
+                    </li>
+                  ))}</ul>
+                )}
+
+                </div>
+              </div>
+            </details>
           </aside>
         </div>
-
-        {profileUnlocked && <section id="provider-profile-section" hidden={!isProviderFormOpen} aria-label="Mon profil professionnel">
-          {isProviderFormOpen ? providerProfileManager : null}
-        </section>}
       </div>
       {/* ===== DELETE MODAL ===== */}
       <AnimatePresence>
@@ -1051,4 +910,4 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
       </AnimatePresence>
     </section>
   );
-};
+}

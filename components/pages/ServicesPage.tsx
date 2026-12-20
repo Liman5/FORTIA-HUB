@@ -1,41 +1,48 @@
 "use client";
 
-import React, { useEffect } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { Loader2 } from "lucide-react";
 import { useAppStore } from "@/lib/store/AppStore";
 import { useMarketplace } from "@/lib/store/domains/contexts";
 import { ServicesAgency } from "@/components/ServicesAgency";
+import type { ServicePackage } from "@/lib/types";
 import { fetchServices } from "@/lib/services/api/services";
 import { clearCache } from "@/lib/services/api/http";
 
-export function ServicesPage() {
-  const { services, setServices, submitQuote } = useMarketplace();
-  const { platformLoaded } = useAppStore();
+const subscribeToHydration = () => () => {};
+const getClientSnapshot = () => true;
+const getServerSnapshot = () => false;
 
-  // Lecture FRAÎCHE des services à l'ouverture de la page : une image de carte
-  // (ou un prix, une description) modifiée dans l'administration doit apparaître
-  // immédiatement, sans attendre l'expiration du cache du domaine « services ».
+export function ServicesPage() {
+  const { services, setServices } = useMarketplace();
+  const { platformLoaded } = useAppStore();
+  const hydrated = useSyncExternalStore(subscribeToHydration, getClientSnapshot, getServerSnapshot);
+
+  // Lecture fraîche des services à l’ouverture : préserver les changements
+  // de visuel ou de description effectués dans l’administration.
   useEffect(() => {
+    let active = true;
     clearCache(["services"]);
     fetchServices({}, true)
       .then((data) => {
-        if (data?.servicePackages?.length) {
-          setServices(data.servicePackages as any);
+        if (active && data?.servicePackages?.length) {
+          setServices(data.servicePackages as ServicePackage[]);
         }
       })
       .catch(() => {});
+    return () => { active = false; };
   }, [setServices]);
 
-  if (!platformLoaded) {
+  if (!hydrated || !platformLoaded) {
     return (
-      <div className="min-h-screen bg-[#021231] text-white flex items-center justify-center">
-        <div className="flex flex-col items-center gap-3">
-          <Loader2 className="w-8 h-8 animate-spin text-[#D69E25]" />
-          <p className="text-xs text-slate-400">Chargement des services...</p>
+      <div className="ibx-ui grid min-h-[60vh] place-items-center px-4" role="status">
+        <div className="text-center">
+          <Loader2 className="mx-auto h-7 w-7 animate-spin motion-reduce:animate-none text-[var(--ibx-accent-strong)]" aria-hidden="true" />
+          <p className="ibx-small mt-2">Chargement des prestations…</p>
         </div>
       </div>
     );
   }
 
-  return <ServicesAgency services={services} onSubmitQuote={submitQuote} />;
+  return <ServicesAgency services={services} />;
 }

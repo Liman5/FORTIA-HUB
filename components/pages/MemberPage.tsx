@@ -5,7 +5,8 @@ import { ArrowRight, Loader2, Lock } from "lucide-react";
 import { useAppStore } from "@/lib/store/AppStore";
 import { useAuth, useCatalog, useMarketplace, useUi } from "@/lib/store/domains/contexts";
 import { useActiveSection } from "@/lib/store/useActiveSection";
-import { MemberDashboard } from "@/components/MemberDashboard";
+import { MemberSettings } from "@/components/MemberDashboard";
+import { MemberOverview } from "@/components/member/MemberOverview";
 import { ProviderProfileManager } from "@/components/ProviderProfileManager";
 import { MemberArt } from "@/components/member/MemberArt";
 import styles from "@/components/member/MemberExperience.module.css";
@@ -13,15 +14,15 @@ import type { UserProfile } from "@/lib/types";
 
 const normalized = (value?: string) => (value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
-export function MemberPage({ initialTab }: { initialTab?: "settings" | "payments" }) {
+export function MemberPage({ view = "overview", editProfile = false }: { view?: "overview" | "settings"; editProfile?: boolean }) {
   const { setKycModalOpen } = useUi();
   const { isUserLoggedIn, userProfile, sessionChecking, kycSubmissions, myKycSubmissions, myOrders, isAdmin, logoutUser, loginUser } = useAuth();
-  const { stores, freelances, enterprises } = useMarketplace();
+  const { stores, marketplaceProducts, freelances, enterprises } = useMarketplace();
   const { trainingCenters } = useCatalog();
   const { platformLoaded, refreshPlatformData } = useAppStore();
   const { setActiveTab } = useActiveSection();
 
-  if (sessionChecking || (isUserLoggedIn && (!userProfile || !platformLoaded))) {
+  if (sessionChecking || (isUserLoggedIn && (!userProfile || (view === "overview" && !platformLoaded)))) {
     return <div className={styles.scope}><div className={styles.wrap}><p className={styles.surface + " " + styles.feedback} role="status">
       <Loader2 className={styles.icon + " motion-safe:animate-spin"} /> Chargement de votre espace membre…
     </p></div></div>;
@@ -54,30 +55,23 @@ export function MemberPage({ initialTab }: { initialTab?: "settings" | "payments
     : submissionState.startsWith("rejet") ? "rejete" : userProfile.kycStatus;
   const ownedStores = email ? (stores ?? []).filter(store => store.ownerEmail?.toLowerCase() === email) : [];
   const activeStore = ownedStores.find(store => store.status === "active");
+  const memberStore = activeStore ?? ownedStores.find(store => store.status === "pending") ?? ownedStores.find(store => store.status === "suspended");
+  const openKyc = () => setKycModalOpen(true);
+  if (view === "settings") return <MemberSettings
+    user={userProfile} kycStatus={status} editProfile={editProfile} orders={myOrders}
+    onOpenKyc={openKyc} onLogout={logoutUser} onUpdateProfile={updates => loginUser(updates as UserProfile)}
+  />;
+
   const ownedCenters = id ? (trainingCenters ?? []).filter(center => center.ownerId === id) : [];
   const center = ownedCenters.find(item => item.status === "active") ??
     [...ownedCenters].sort((a, b) => String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")))[0];
 
-  return <MemberDashboard
-    user={userProfile}
-    onOpenVendor={() => setActiveTab("vendor")}
-    onOpenInstructor={() => setActiveTab("instructor")}
+  return <MemberOverview
+    user={userProfile} kycStatus={status} badgeType={freelance?.badge || (enterprise ? "gold" : userProfile.badge)}
+    orders={myOrders} products={marketplaceProducts ?? []} stores={stores ?? []} ownedStore={memberStore}
+    instructorStatus={center?.status} providerEligible={approved} isAdmin={isAdmin}
+    providerTypeLabel={freelance ? "freelance" : enterprise ? "entreprise" : undefined}
     providerProfileManager={approved ? <ProviderProfileManager user={userProfile} freelance={freelance} enterprise={enterprise} onSaved={refreshPlatformData} /> : null}
-    isProviderApproved={approved}
-    hasProviderProfile={!!(freelance || enterprise)}
-    providerTypeLabel={freelance ? "Freelance" : enterprise ? "Entreprise" : "Freelance"}
-    hasApprovedStore={!!activeStore}
-    hasPendingStore={ownedStores.some(store => store.status === "pending")}
-    hasSuspendedStore={!activeStore && ownedStores.some(store => store.status === "suspended")}
-    vendorSales={activeStore?.salesCount}
-    instructorStatus={center?.status}
-    kycStatus={status}
-    onOpenKyc={() => setKycModalOpen(true)}
-    badgeType={freelance?.badge || (enterprise ? "gold" : userProfile.badge)}
-    isAdmin={isAdmin}
-    orders={myOrders as Parameters<typeof MemberDashboard>[0]["orders"]}
-    onLogout={logoutUser}
-    onUpdateProfile={updates => loginUser(updates as UserProfile)}
-    initialTab={initialTab || "settings"}
+    openKyc={openKyc} openVendor={() => setActiveTab("vendor")} openInstructor={() => setActiveTab("instructor")}
   />;
 }

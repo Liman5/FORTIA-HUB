@@ -6,14 +6,13 @@ import type { UserProfile } from "@/lib/types";
 import styles from "./MemberExperience.module.css";
 
 export function ProfileHeader({
-  user, badgeType, kycStatus, stats, onOpenKyc, onEdit,
+  user, badgeType, kycStatus, stats, onOpenKyc,
 }: {
   user: UserProfile;
   badgeType?: "green" | "gold" | "none";
   kycStatus: UserProfile["kycStatus"];
   stats: { courses: number; certificates: number; purchases: number; favorites: number };
   onOpenKyc?: () => void;
-  onEdit: () => void;
 }) {
   const qualified = badgeType === "green" || badgeType === "gold";
   const verified = kycStatus === "approuve";
@@ -43,7 +42,7 @@ export function ProfileHeader({
           {qualified && <span className={styles.credential} data-good="true"><BadgeCheck />{badgeType === "gold" ? "Entreprise vérifiée" : "Profil qualifié"}</span>}
         </div>
       </div>
-      <button type="button" className={styles.secondary} onClick={onEdit}><Pencil className={styles.icon} />Modifier le profil</button>
+      <Link href="/settings?modifier=1#coordonnees" className={styles.secondary}><Pencil className={styles.icon} />Modifier le profil</Link>
     </div>
     <nav className={styles.personalStats} aria-label="Activité personnelle">
       {activity.map(([label, value, href]) => <Link href={href} key={label}><strong>{value}</strong><span>{label}</span></Link>)}

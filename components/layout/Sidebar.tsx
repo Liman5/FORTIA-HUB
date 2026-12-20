@@ -5,6 +5,7 @@ import {
   Info,
   Award,
   Building2,
+  BriefcaseBusiness,
   Headphones,
   BookOpen,
   X,
@@ -30,6 +31,7 @@ interface SidebarProps {
 }
 
 const sidebarLinks = [
+  { id: "services", label: "Services", icon: BriefcaseBusiness },
   { id: "blog", label: "Blog & Actualités", icon: BookOpen },
   { id: "about", label: "À Propos", icon: Info },
   { id: "verifier", label: "Attestation", icon: Award },

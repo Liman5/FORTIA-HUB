@@ -179,3 +179,66 @@
 .contact button { min-height:2.65rem; border-color:var(--member-line); border-radius:.65rem; color:var(--member-ink); font-size:.82rem; font-weight:750; }
 .contact button:hover { background:var(--member-tint); }
 .contact span > span { color:var(--member-muted); }
+
+.overviewTop, .settingsTop { display:flex; align-items:center; justify-content:space-between; gap:.75rem; flex-wrap:wrap; }
+.overviewTop p { margin:0; }
+.overviewSection { display:grid; gap:.8rem; min-width:0; }
+.overviewSection .heading h2 { font-size:clamp(1.16rem, 3vw, 1.45rem); }
+.overviewSection .heading .eyebrow { display:block; margin-bottom:.3rem; }
+.roleGrid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.9rem; }
+.roleCard {
+  --role-face:#eef5fd; --role-tint:#dceaf9; --role-ink:#184975;
+  border:1px solid var(--member-line); border-radius:1.02rem; padding:1rem;
+  min-width:0; display:flex; flex-direction:column; background:var(--member-card);
+}
+.roleCard[data-role=freelance] { --role-face:#eef7f2; --role-tint:#dbefe4; --role-ink:#1c5d4b; }
+.roleCard[data-role=instructor] { --role-face:#f8f2e9; --role-tint:#efe3cd; --role-ink:#704b14; }
+:global(html.dark) .roleCard { --role-face:#1a3555; --role-tint:#23476b; --role-ink:#bee0ff; }
+:global(html.dark) .roleCard[data-role=freelance] { --role-face:#164137; --role-tint:#1e4b40; --role-ink:#a3e9d1; }
+:global(html.dark) .roleCard[data-role=instructor] { --role-face:#403021; --role-tint:#544021; --role-ink:#f6d9a1; }
+.roleTop { min-height:5rem; overflow:hidden; background:var(--role-face); color:var(--role-ink); border-radius:.7rem; display:flex; align-items:center; justify-content:space-between; padding:.45rem .85rem; margin-bottom:.72rem; }
+.roleIcon { display:grid; place-items:center; width:2.5rem; height:2.5rem; border-radius:.65rem; background:var(--role-tint); }
+.roleIcon svg { width:1.25rem; height:1.25rem; }
+.roleArt { display:block; width:6.3rem; height:4.2rem; max-width:55%; }
+.roleStatus { display:inline-flex; align-self:flex-start; align-items:center; background:var(--member-tint); color:var(--member-muted); border:1px solid var(--member-line); border-radius:.7rem; padding:.22rem .46rem; line-height:1.2; font-size:.69rem; font-weight:800; }
+.roleStatus[data-state=active] { color:var(--member-ok); }
+.roleStatus[data-state=pending] { color:var(--member-accent); }
+.roleStatus[data-state=blocked] { color:#98352b; }
+:global(html.dark) .roleStatus[data-state=blocked] { color:#f4a59d; }
+.roleCard h3 { margin:.43rem 0 .35rem; font-size:1.12rem; font-weight:800; letter-spacing:-.022em; line-height:1.24; }
+.roleCard p, .roleCard small { margin:0 0 .72rem; color:var(--member-muted); font-size:.82rem; line-height:1.45; }
+.roleCard small { margin-top:-.28rem; font-weight:750; }
+.roleAction, .roleUnavailable {
+  display:flex; justify-content:space-between; align-items:center; gap:.45rem;
+  width:100%; margin-top:auto; padding:.56rem .72rem; min-height:2.55rem;
+  border:1px solid var(--member-line); border-radius:.62rem; font-size:.82rem; font-weight:800;
+  color:var(--role-ink); background:var(--role-face); text-align:left;
+}
+.roleAction { cursor:pointer; }.roleAction:hover { background:var(--role-tint); }
+.roleUnavailable { justify-content:flex-start; color:var(--member-muted); background:var(--member-tint); }
+.providerPanel { min-width:0; }
+.overviewGrid { display:grid; grid-template-columns:minmax(0,1fr) minmax(17rem,.85fr); align-items:start; gap:1rem; }
+.discovery {
+  display:grid; grid-template-columns:minmax(0,1fr) minmax(4rem,7.5rem); gap:.65rem; align-items:center;
+  background:#082344; color:white; border:1px solid #224466; border-radius:1.1rem; min-height:13rem;
+  padding:1.2rem; overflow:hidden;
+}
+.discoveryText { min-width:0; }.discoveryText h3 { font-size:clamp(1.08rem, 3vw, 1.47rem); font-weight:800; line-height:1.21; letter-spacing:-.02em; margin:.53rem 0; overflow-wrap:anywhere; }
+.discoveryText p { color:#c6d9eb; margin:0; font-size:.83rem; line-height:1.45; }
+.discoveryLabel { color:#f0c776; font-size:.72rem; font-weight:800; display:inline-flex; align-items:center; gap:.35rem; }
+.discoveryAction { margin-top:.7rem; padding:.49rem .58rem; border:1px solid #54728d; border-radius:.53rem; display:inline-flex; gap:.38rem; align-items:center; color:white; text-decoration:none; font-size:.78rem; font-weight:750; }
+.discoveryAction:hover { background:#173a5c; }
+.discoveryArt { width:100%; height:auto; }
+.discoveryCover { width:100%; aspect-ratio:1; border-radius:.75rem; overflow:hidden; background:#203b55; }
+.discoveryCover > span { display:block; width:100%; height:100%; }
+.offerPrice { display:flex; flex-wrap:wrap; gap:.4rem .6rem; align-items:center; }
+.offerPrice strong { color:#fff; }
+.settingsTitle { margin:0 0 .25rem; font-size:clamp(1.65rem,5vw,2.65rem); letter-spacing:-.05em; font-weight:800; line-height:1.12; }
+.settingsCards { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(14rem,.8fr); gap:.85rem; align-items:start; }
+.settingsCards > * { min-width:0; }
+.settingsPanelInner { margin:0; }
+.settingsPayment { margin-top:.65rem; }
+.settingsPayment .row:first-child { border:0; }
+@media(max-width:58rem) { .overviewGrid,.settingsCards { grid-template-columns:minmax(0,1fr); } }
+@media(max-width:48rem) { .roleGrid { grid-template-columns: minmax(0,1fr); } .roleTop { min-height:3.75rem; }.roleArt {height:3.3rem;} }
+@media(max-width:25rem) { .discovery {grid-template-columns:minmax(0,1fr) 4.1rem;padding:.9rem;} .discoveryText h3 {font-size:1.1rem;} }
