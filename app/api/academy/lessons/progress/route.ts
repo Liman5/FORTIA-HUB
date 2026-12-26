@@ -16,11 +16,12 @@ export const POST = withApiRoute(async (req: NextRequest) => {
   await enforceRateLimit("academyProgress", req, user.id);
   const body = parseOrThrow(lessonProgressSchema, await req.json().catch(() => null));
 
+  if(body.accountId && body.accountId!==user.id)throw unauthorizedError();
   const progress = await recordLessonProgress(
     user.id,
     body.courseId,
     body.lessonId,
-    body.completed ?? true
+    body.completed ?? true,body.evidence
   );
 
   return NextResponse.json({

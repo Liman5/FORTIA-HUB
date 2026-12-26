@@ -3,7 +3,7 @@ import { jsonSafe } from "@/lib/server/json";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/services/authSession";
 import { requireAdmin } from "@/lib/server/requireAdmin";
-import { hasEntitlement } from "@/lib/modules/payments/entitlements";
+import {readPolicy} from "@/lib/modules/academy/pedagogy";
 
 
 export const dynamic = "force-dynamic";
@@ -37,7 +37,7 @@ export async function GET(
         },
         quizzes: {
           orderBy: { displayOrder: "asc" },
-          include: { options: true },
+          include: { options: {orderBy:{displayOrder:"asc"}} },
         },
       },
     });
@@ -54,37 +54,24 @@ export async function GET(
     const canEdit = Boolean(admin) || Boolean(viewer && viewer.id === course.instructorId);
 
     // Une formation non publiée n'existe pas pour un visiteur / un autre membre.
-    if (!course.isPublished && !canEdit) {
+    if ((!course.isPublished||course.moderationStatus!=="ok") && !canEdit) {
       return jsonSafe({ error: "Formation introuvable." }, { status: 404 });
     }
 
-    // Contenu des leçons : propriétaire, admin, formation gratuite, ou droit réel.
-    const [entitled, enrollment] = viewer?.id
-      ? await Promise.all([
-          hasEntitlement(viewer.id, "course", course.id).catch(() => false),
-          prisma.courseEnrollment
-            .findUnique({
-              where: { userId_courseId: { userId: viewer.id, courseId: course.id } },
-              select: { id: true },
-            })
-            .catch(() => null),
-        ])
-      : [false, null];
-    const hasCourseAccess =
-      canEdit || (Number(course.price) === 0 && course.isPublished) || entitled || !!enrollment;
-
+    const policy=await readPolicy(course.id);
+    const hasCourseAccess=canEdit;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const c: any = course;
     let learningOutcomes: unknown[] = [];
     try {
-      const parsed = JSON.parse(String(c.learningOutcomes || "[]"));
+      const parsed = Array.isArray(c.learningOutcomes)?c.learningOutcomes:JSON.parse(String(c.learningOutcomes || "[]"));
       if (Array.isArray(parsed)) learningOutcomes = parsed;
     } catch {
       learningOutcomes = [];
     }
 
     const data = {
-      id: c.id,
+      id: c.id, pedagogy:policy,
       title: c.title,
       slug: c.slug,
       instructorId: c.instructorId || "",
@@ -128,14 +115,15 @@ export async function GET(
           videoCodeHash: hasCourseAccess ? lesson.videoCodeHash || undefined : undefined,
         })),
       })),
-      quiz: (c.quizzes || []).map((quiz: any) => ({
+      quiz: (c.quizzes || []).map((quiz: any,index:number) => ({
         id: quiz.id,
         question: quiz.question,
-        explanation: quiz.explanation || "",
-        options: (quiz.options || []).map((option: any) => option.optionText),
+        explanation:canEdit?quiz.explanation:"",
+        options: !canEdit&&policy.rules[index]?.format==="Courte"?[]:(quiz.options || []).map((option: any) => option.optionText),
         optionIds: (quiz.options || []).map((option: any) => option.id),
         ...(canEdit
           ? {
+              correctAnswers:quiz.options.flatMap((o:{isCorrect:boolean},i:number)=>o.isCorrect?[i]:[]),
               correctAnswer: (quiz.options || []).findIndex(
                 (option: any) => option.isCorrect
               ),
@@ -145,7 +133,7 @@ export async function GET(
       isLite: false,
     };
 
-    return jsonSafe({ success: true, data });
+    return jsonSafe({ success: true, data },{headers:{"Cache-Control":"private, no-store"}});
   } catch (error: any) {
     console.error("[CATALOG DETAIL] Erreur:", error);
     return jsonSafe({ error: "Erreur de lecture de la formation." }, { status: 500 });

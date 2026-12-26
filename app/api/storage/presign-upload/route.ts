@@ -54,6 +54,7 @@ function typeMaxSize(contentType: string): number {
 const ALLOWED_MIME: Record<string, { types: Set<string>; maxSize: number }> = {
   [R2_BUCKETS.COURSE_MEDIA]: {
     types: new Set([
+      "audio/mpeg", "audio/wav",
       "video/mp4",
       "video/quicktime",
       "video/webm",

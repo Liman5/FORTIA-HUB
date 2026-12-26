@@ -6,6 +6,7 @@
 // lorsque la formation en comporte. Aucune valeur client n'est utilisée.
 // ============================================================
 
+import { readPolicy } from "./pedagogy";
 import { prisma } from "@/lib/prisma";
 import { AppError } from "@/lib/server/errors";
 import { logger } from "@/lib/server/logger";
@@ -93,24 +94,29 @@ function toDto(row: {
 /** Évalue l'éligibilité sans rien écrire. */
 export async function evaluateCertificateEligibility(
   userId: string,
-  courseId: string
+  courseId: string,
 ): Promise<CertificateEligibility> {
   const access = await assertCourseAccess(userId, courseId);
   const progress = await computeCourseProgress(userId, courseId);
   const reasons: string[] = [];
+  if (!(await readPolicy(courseId)).certificate)
+    reasons.push("Attestation désactivée par le formateur.");
 
   if (progress.totalLessons === 0) {
     reasons.push("Cette formation ne contient aucune leçon vérifiable.");
   } else if (progress.completedLessons < progress.totalLessons) {
-    reasons.push(`Leçons terminées : ${progress.completedLessons}/${progress.totalLessons}.`);
+    reasons.push(
+      `Leçons terminées : ${progress.completedLessons}/${progress.totalLessons}.`,
+    );
   }
 
   if (progress.totalQuizzes > 0) {
     const passedAll =
-      progress.bestQuiz?.passed === true && progress.bestQuiz.total >= progress.totalQuizzes;
+      progress.bestQuiz?.passed === true &&
+      progress.bestQuiz.total >= progress.totalQuizzes;
     if (!passedAll) {
       reasons.push(
-        `Quiz non validé (seuil 70 %, score requis sur ${progress.totalQuizzes} question(s)).`
+        `Quiz non validé (score requis sur ${progress.totalQuizzes} question(s)).`,
       );
     }
   }
@@ -126,14 +132,17 @@ export async function evaluateCertificateEligibility(
 
 /** Délivre (ou retourne) l'attestation officielle d'une formation. */
 export async function issueCourseCertificate(
-  input: IssueCertificateInput
+  input: IssueCertificateInput,
 ): Promise<CertificateDTO> {
   const existing = await prisma.certificate.findFirst({
     where: { userId: input.userId, courseId: input.courseId },
   });
   if (existing) return toDto(existing);
 
-  const eligibility = await evaluateCertificateEligibility(input.userId, input.courseId);
+  const eligibility = await evaluateCertificateEligibility(
+    input.userId,
+    input.courseId,
+  );
 
   if (!eligibility.eligible) {
     if (!(input.isAdmin && input.force)) {
@@ -146,7 +155,7 @@ export async function issueCourseCertificate(
             path: "eligibility",
             message: reason,
           })),
-        }
+        },
       );
     }
     logger.warn("certificate_forced_by_admin", {
@@ -174,8 +183,8 @@ export async function issueCourseCertificate(
   });
   const grade = gradeFor(
     eligibility.progress.totalQuizzes > 0
-      ? eligibility.progress.bestQuiz?.percent ?? 0
-      : null
+      ? (eligibility.progress.bestQuiz?.percent ?? 0)
+      : null,
   );
 
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -197,7 +206,7 @@ export async function issueCourseCertificate(
           issueDate,
           grade,
           qrCodeUrl: `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(
-            `FORTIA-HUB-CERT:${certificateNumber}`
+            `FORTIA-HUB-CERT:${certificateNumber}`,
           )}`,
           verified: true,
         },
@@ -211,7 +220,8 @@ export async function issueCourseCertificate(
       });
       return toDto(row);
     } catch (error) {
-      if (String((error as { code?: string })?.code || "") !== "P2002") throw error;
+      if (String((error as { code?: string })?.code || "") !== "P2002")
+        throw error;
       // Course concurrente : l'attestation existe déjà (unicité métier).
       const concurrent = await prisma.certificate.findFirst({
         where: { userId: input.userId, courseId: input.courseId },
@@ -223,7 +233,6 @@ export async function issueCourseCertificate(
   throw new AppError(
     500,
     "CERTIFICATE_NUMBER_COLLISION",
-    "Impossible de générer un numéro unique."
+    "Impossible de générer un numéro unique.",
   );
 }
-

@@ -197,6 +197,7 @@ export async function loadOfflineVideoUrl(
     db.transaction(STORE_NAME, "readonly").objectStore(STORE_NAME).get(buildKey(userId, courseId, lessonId))
   ).catch(() => null)) as OfflineVideoRecord | null;
   if (!rec) return null;
+  if(Date.now()-rec.savedAt>48*3600000)throw Error("Autorisation locale expirée. Retirez cette copie et renouvelez-la en ligne.");
 
   const secret = rec.videoProtected ? code || "" : accountSecret(rec.userId);
   const key = await deriveKey(secret, b64ToBytes(rec.salt));

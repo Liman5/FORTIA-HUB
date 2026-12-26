@@ -5,6 +5,7 @@
 // service métier `lib/modules/academy`, réponse compatible.
 // ============================================================
 
+import { prisma } from "@/lib/prisma";
 import { NextResponse } from "next/server";
 import {
   WriteError,
@@ -30,10 +31,46 @@ import type { WriteHandlerContext } from "../types";
 
 export async function handleAcademyAction(
   action: string,
-  context: WriteHandlerContext
+  context: WriteHandlerContext,
 ): Promise<Response | null> {
   const { auth, data } = context;
 
+  if (
+    !auth.isAdmin &&
+    (action === "submit-course-by-instructor" || action === "update-course")
+  ) {
+    const owner = requireActorUser(auth);
+    if (action === "update-course") await assertCourseAccess(auth, data.id);
+    const course =
+      action === "update-course"
+        ? await prisma.course.findUnique({
+            where: { id: String(data.id) },
+            select: { centerId: true, moderationStatus: true },
+          })
+        : null;
+    const centerId = course?.centerId || uuidOrNull(data.centerId);
+    const center = centerId
+      ? await prisma.trainingCenter.findUnique({
+          where: { id: centerId },
+          select: { status: true, feePaid: true, ownerId: true },
+        })
+      : null;
+    if (
+      center?.status === "banned" ||
+      (!course && (!center || center.ownerId !== owner.id))
+    )
+      throw new WriteError(403, "Centre de formation inaccessible.");
+    if (
+      data.isPublished &&
+      (owner.kycStatus !== "approuve" ||
+        (course && course.moderationStatus !== "ok") ||
+        (center && !center.feePaid && center.status !== "active"))
+    )
+      throw new WriteError(
+        403,
+        "Publication indisponible. Vérifiez la validation KYC, l’activation du centre et la modération.",
+      );
+  }
   switch (action) {
     case "create-course": {
       const id = await createCourseRecord(data);
@@ -52,15 +89,25 @@ export async function handleAcademyAction(
     case "create-course-category": {
       const result = await createCourseCategory(data);
       if (!result.ok) {
-        return NextResponse.json({ error: result.error }, { status: result.status || 400 });
+        return NextResponse.json(
+          { error: result.error },
+          { status: result.status || 400 },
+        );
       }
-      return NextResponse.json({ success: true, id: result.id, code: result.code });
+      return NextResponse.json({
+        success: true,
+        id: result.id,
+        code: result.code,
+      });
     }
 
     case "update-course-category": {
       const result = await updateCourseCategory(data);
       if (!result.ok) {
-        return NextResponse.json({ error: result.error }, { status: result.status || 400 });
+        return NextResponse.json(
+          { error: result.error },
+          { status: result.status || 400 },
+        );
       }
       return NextResponse.json({ success: true, id: result.id });
     }
@@ -68,7 +115,10 @@ export async function handleAcademyAction(
     case "delete-course-category": {
       const result = await deleteCourseCategory(data.id);
       if (!result.ok) {
-        return NextResponse.json({ error: result.error }, { status: result.status || 400 });
+        return NextResponse.json(
+          { error: result.error },
+          { status: result.status || 400 },
+        );
       }
       return NextResponse.json({ success: true });
     }
@@ -79,7 +129,7 @@ export async function handleAcademyAction(
       }
       const updated = await setCourseFeaturedRecord(
         String(data.courseId),
-        !!data.isFeatured
+        !!data.isFeatured,
       );
       return NextResponse.json({
         success: true,
@@ -96,7 +146,7 @@ export async function handleAcademyAction(
       if (!instructorId) {
         throw new WriteError(
           401,
-          "Session formateur introuvable ou expirée : reconnectez-vous puis republiez la formation."
+          "Session formateur introuvable ou expirée : reconnectez-vous puis republiez la formation.",
         );
       }
 
@@ -121,7 +171,10 @@ export async function handleAcademyAction(
       await assertCourseAccess(auth, data.id);
       const deleted = await archiveAndDeleteCourse(String(data.id));
       if (!deleted) {
-        return NextResponse.json({ error: "Formation introuvable." }, { status: 404 });
+        return NextResponse.json(
+          { error: "Formation introuvable." },
+          { status: 404 },
+        );
       }
       return NextResponse.json({ success: true, archived: true });
     }

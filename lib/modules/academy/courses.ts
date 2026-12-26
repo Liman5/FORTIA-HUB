@@ -2,6 +2,8 @@
 // FORTIA HUB — SERVICE MÉTIER DES FORMATIONS (Phase 6)
 // ============================================================
 
+import { writePolicy } from "./pedagogy";
+import { AppError } from "@/lib/server/errors";
 import { prisma } from "@/lib/prisma";
 import { UUID_PATTERN } from "@/lib/validation/common";
 import { normalizeCourseLevel, slugifyCourseTitle } from "./courseIdentity";
@@ -12,7 +14,10 @@ type TransactionClient = Parameters<
 
 export type CourseWriteData = Record<string, any>;
 
-export async function uniqueCourseSlug(base: string, excludeId?: string): Promise<string> {
+export async function uniqueCourseSlug(
+  base: string,
+  excludeId?: string,
+): Promise<string> {
   const root = slugifyCourseTitle(base) || `cours-${Date.now()}`;
   let candidate = root;
   let suffix = 2;
@@ -27,7 +32,9 @@ export async function uniqueCourseSlug(base: string, excludeId?: string): Promis
   return `${root}-${Date.now()}`;
 }
 
-export async function resolveCourseCategoryId(ref: unknown): Promise<string | undefined> {
+export async function resolveCourseCategoryId(
+  ref: unknown,
+): Promise<string | undefined> {
   const value = String(ref || "").trim();
   if (!value) return undefined;
   const category = await prisma.courseCategory
@@ -41,97 +48,155 @@ export async function resolveCourseCategoryId(ref: unknown): Promise<string | un
 async function createChapters(
   tx: TransactionClient,
   courseId: string,
-  chapters: unknown
+  chapters: unknown,
 ): Promise<void> {
   if (!Array.isArray(chapters)) return;
-  for (const [index, chapter] of chapters.entries()) {
-    const createdChapter = await tx.courseChapter.create({
-      data: {
-        courseId,
-        title: chapter.title || "Chapitre " + (index + 1),
+  const current = await tx.courseChapter.findMany({
+    where: { courseId },
+    include: { lessons: true },
+  });
+  const saved = new Set(current.map((c) => c.id)),
+    known = new Set(current.flatMap((c) => c.lessons.map((l) => l.id)));
+  const keep: string[] = [],
+    lessonIds: string[] = [];
+  for (const [displayOrder, c] of chapters.entries()) {
+    const data = {
+      courseId,
+      title: String(c.title || "Module " + (displayOrder + 1)),
+      displayOrder,
+    };
+    const row = saved.has(c.id)
+      ? await tx.courseChapter.update({ where: { id: c.id }, data })
+      : await tx.courseChapter.create({ data });
+    keep.push(row.id);
+    if (!Array.isArray(c.lessons))
+      throw new AppError(400, "INVALID_MODULE", "Module incomplet.");
+    for (const [index, l] of c.lessons.entries()) {
+      const fields = {
+        chapterId: row.id,
+        title: String(l.title || "Leçon " + (index + 1)),
+        duration: String(l.duration || ""),
+        type: l.type || "video",
+        videoUrl: String(l.videoUrl || ""),
+        content: String(l.content || ""),
+        videoProtected: !!l.videoProtected,
+        videoCodeHash: String(l.videoCodeHash || ""),
         displayOrder: index,
-      },
-    });
-    if (!Array.isArray(chapter.lessons)) continue;
-    for (const [lessonIndex, lesson] of chapter.lessons.entries()) {
-      await tx.courseLesson.create({
-        data: {
-          chapterId: createdChapter.id,
-          title: lesson.title || "Lecon " + (lessonIndex + 1),
-          duration: lesson.duration || "15 min",
-          type: lesson.type || "video",
-          videoUrl: lesson.videoUrl || "",
-          content: lesson.content || "",
-          videoProtected: !!lesson.videoProtected,
-          videoCodeHash: String(lesson.videoCodeHash || ""),
-          displayOrder: lessonIndex,
-        } as never,
-      });
+      };
+      const lesson = known.has(l.id)
+        ? await tx.courseLesson.update({ where: { id: l.id }, data: fields })
+        : await tx.courseLesson.create({ data: fields });
+      lessonIds.push(lesson.id);
     }
   }
+  const omitted = [...known].filter((id) => !lessonIds.includes(id));
+  if (omitted.length) {
+    if (
+      await tx.courseLessonProgress.count({
+        where: { lessonId: { in: omitted } },
+      })
+    )
+      throw new AppError(
+        409,
+        "LESSON_IN_USE",
+        "Une leçon déjà suivie ne peut être supprimée. Conservez-la dans le programme.",
+      );
+    await tx.courseLesson.deleteMany({ where: { id: { in: omitted } } });
+  }
+  await tx.courseChapter.deleteMany({
+    where: { courseId, id: { notIn: keep }, lessons: { none: {} } },
+  });
 }
 
 async function createQuizzes(
   tx: TransactionClient,
   courseId: string,
-  quizzes: unknown
+  quizzes: unknown,
 ): Promise<void> {
   if (!Array.isArray(quizzes)) return;
+  const current = await tx.courseQuiz.findMany({
+    where: { courseId },
+    select: { id: true },
+  });
+  const keep: string[] = [];
   for (const [index, quiz] of quizzes.entries()) {
-    const createdQuiz = await tx.courseQuiz.create({
-      data: {
-        courseId,
-        question: quiz.question || "",
-        explanation: quiz.explanation || "",
-        displayOrder: index,
-      },
-    });
-    if (!Array.isArray(quiz.options)) continue;
+    if (
+      !quiz.question?.trim() ||
+      !Array.isArray(quiz.options) ||
+      !quiz.options.length ||
+      quiz.options.some((v: unknown) => typeof v !== "string" || !v.trim()) ||
+      !quiz.options.some(
+        (_: unknown, i: number) =>
+          quiz.correctAnswers?.includes(i) || i === quiz.correctAnswer,
+      )
+    )
+      throw new AppError(400, "INVALID_QUIZ", "Question ou choix incomplet.");
+    const data = {
+      courseId,
+      question: quiz.question,
+      explanation: quiz.explanation || "",
+      displayOrder: index,
+    };
+    const createdQuiz = current.some((q) => q.id === quiz.id)
+      ? await tx.courseQuiz.update({ where: { id: quiz.id }, data })
+      : await tx.courseQuiz.create({ data });
+    keep.push(createdQuiz.id);
+    await tx.quizOption.deleteMany({ where: { quizId: createdQuiz.id } });
     for (const [optionIndex, option] of quiz.options.entries()) {
       await tx.quizOption.create({
         data: {
           quizId: createdQuiz.id,
           optionText: option,
-          isCorrect: optionIndex === (quiz.correctAnswer ?? 0),
+          isCorrect: Array.isArray(quiz.correctAnswers)
+            ? quiz.correctAnswers.includes(optionIndex)
+            : optionIndex === quiz.correctAnswer,
           displayOrder: optionIndex,
         },
       });
     }
   }
+  await tx.courseQuiz.deleteMany({ where: { courseId, id: { notIn: keep } } });
 }
 
 /** Création administrative (l'instructeur n'est pas imposé par la session). */
-export async function createCourseRecord(data: CourseWriteData): Promise<string> {
+export async function createCourseRecord(
+  data: CourseWriteData,
+): Promise<string> {
   const categoryId = await resolveCourseCategoryId(data.category);
-  return prisma.$transaction(async (tx) => {
-    const course = await tx.course.create({
-      data: {
-        title: data.title || "Cours sans titre",
-        slug: data.slug || "cours-" + Date.now(),
-        categoryId,
-        categoryLabel: data.categoryLabel || data.category || "",
-        description: data.description || "",
-        fullDescription: data.fullDescription || "",
-        level: data.level || "Tous_niveaux",
-        durationHours: data.durationHours || 0,
-        lessonsCount: data.lessonsCount || 0,
-        price: data.price || 0,
-        rating: 5.0,
-        reviewsCount: 0,
-        studentsCount: 0,
-        image: data.image || "",
-        badge: data.badge || "",
-        instructorName: data.instructorName || "",
-        instructorRole: data.instructorRole || "",
-        instructorAvatar: data.instructorAvatar || "",
-        learningOutcomes: data.learningOutcomes || [],
-        isPublished: data.isPublished ?? true,
-        isFeatured: data.isFeatured ?? false,
-      } as never,
-    });
-    await createChapters(tx, course.id, data.chapters);
-    return course.id;
-  });
+  return prisma.$transaction(
+    async (tx) => {
+      const course = await tx.course.create({
+        data: {
+          title: data.title || "Cours sans titre",
+          slug: data.slug || "cours-" + Date.now(),
+          categoryId,
+          categoryLabel: data.categoryLabel || data.category || "",
+          description: data.description || "",
+          fullDescription: data.fullDescription || "",
+          level: data.level || "Tous_niveaux",
+          durationHours: data.durationHours || 0,
+          lessonsCount: data.lessonsCount || 0,
+          price: data.price || 0,
+          rating: 0,
+          reviewsCount: 0,
+          studentsCount: 0,
+          image: data.image || "",
+          badge: data.badge || "",
+          instructorName: data.instructorName || "",
+          instructorRole: data.instructorRole || "",
+          instructorAvatar: data.instructorAvatar || "",
+          learningOutcomes: data.learningOutcomes || [],
+          isPublished: data.isPublished ?? true,
+          isFeatured: data.isFeatured ?? false,
+        } as never,
+      });
+      await createChapters(tx, course.id, data.chapters);
+      await createQuizzes(tx, course.id, data.quiz);
+      await writePolicy(tx, course.id, data.pedagogy);
+      return course.id;
+    },
+    { timeout: 30000 },
+  );
 }
 
 export interface InstructorCourseInput {
@@ -141,89 +206,102 @@ export interface InstructorCourseInput {
 }
 
 export async function createInstructorCourseRecord(
-  input: InstructorCourseInput
+  input: InstructorCourseInput,
 ): Promise<string> {
   const { data } = input;
-  const categoryId = await resolveCourseCategoryId(data.category || data.categoryId);
+  const categoryId = await resolveCourseCategoryId(
+    data.category || data.categoryId,
+  );
   const title = String(data.title || "").trim() || "Cours sans titre";
   const slug = await uniqueCourseSlug(String(data.slug || title));
 
-  return prisma.$transaction(async (tx) => {
-    const course = await tx.course.create({
-      data: {
-        title,
-        slug,
-        instructorId: input.instructorId,
-        centerId: input.centerId || undefined,
-        categoryId,
-        categoryLabel: data.categoryLabel || data.category || "",
-        description: data.description || "",
-        fullDescription: data.fullDescription || "",
-        level: normalizeCourseLevel(data.level),
-        durationHours: data.durationHours || 0,
-        lessonsCount: data.lessonsCount || 0,
-        price: data.price || 0,
-        image: data.image || "",
-        badge: data.badge || "",
-        instructorName: data.instructorName || "",
-        instructorRole: data.instructorRole || "",
-        instructorAvatar: data.instructorAvatar || "",
-        learningOutcomes: data.learningOutcomes || [],
-        isPublished: data.isPublished ?? false,
-      } as never,
-    });
-    await createChapters(tx, course.id, data.chapters);
-    await createQuizzes(tx, course.id, data.quiz);
-    return course.id;
-  });
+  return prisma.$transaction(
+    async (tx) => {
+      const course = await tx.course.create({
+        data: {
+          title,
+          slug,
+          instructorId: input.instructorId,
+          centerId: input.centerId || undefined,
+          categoryId,
+          categoryLabel: data.categoryLabel || data.category || "",
+          description: data.description || "",
+          fullDescription: data.fullDescription || "",
+          level: normalizeCourseLevel(data.level),
+          durationHours: data.durationHours || 0,
+          lessonsCount: data.lessonsCount || 0,
+          price: data.price || 0,
+          image: data.image || "",
+          badge: data.badge || "",
+          instructorName: data.instructorName || "",
+          instructorRole: data.instructorRole || "",
+          instructorAvatar: data.instructorAvatar || "",
+          learningOutcomes: data.learningOutcomes || [],
+          isPublished: data.isPublished ?? false,
+        } as never,
+      });
+      await createChapters(tx, course.id, data.chapters);
+      await createQuizzes(tx, course.id, data.quiz);
+      await writePolicy(tx, course.id, data.pedagogy);
+      return course.id;
+    },
+    { timeout: 30000 },
+  );
 }
 
 export async function updateCourseRecord(
   courseId: string,
   data: CourseWriteData,
-  options: { isAdmin: boolean }
+  options: { isAdmin: boolean },
 ): Promise<string> {
   const categoryId =
-    data.categoryId ?? (data.category ? await resolveCourseCategoryId(data.category) : undefined);
+    data.categoryId ??
+    (data.category ? await resolveCourseCategoryId(data.category) : undefined);
 
-  return prisma.$transaction(async (tx) => {
-    const updated = await tx.course.update({
-      where: { id: courseId },
-      data: {
-        title: data.title ?? undefined,
-        slug: data.slug ?? undefined,
-        categoryId,
-        categoryLabel: data.categoryLabel ?? undefined,
-        description: data.description ?? undefined,
-        fullDescription: data.fullDescription ?? undefined,
-        level: data.level ?? undefined,
-        durationHours: data.durationHours ?? undefined,
-        lessonsCount: data.lessonsCount ?? undefined,
-        price: data.price ?? undefined,
-        image: data.image ?? undefined,
-        badge: data.badge ?? undefined,
-        instructorName: data.instructorName ?? undefined,
-        instructorRole: data.instructorRole ?? undefined,
-        instructorAvatar: data.instructorAvatar ?? undefined,
-        learningOutcomes: data.learningOutcomes ?? undefined,
-        // Champs de réputation / mise en avant : réservés à l'administration.
-        rating: options.isAdmin ? (data.rating ?? undefined) : undefined,
-        reviewsCount: options.isAdmin ? (data.reviewsCount ?? undefined) : undefined,
-        isPublished: data.isPublished ?? undefined,
-        isFeatured: options.isAdmin ? (data.isFeatured ?? undefined) : undefined,
-      } as never,
-    });
+  return prisma.$transaction(
+    async (tx) => {
+      const updated = await tx.course.update({
+        where: { id: courseId },
+        data: {
+          title: data.title ?? undefined,
+          slug: data.slug ?? undefined,
+          categoryId,
+          categoryLabel: data.categoryLabel ?? undefined,
+          description: data.description ?? undefined,
+          fullDescription: data.fullDescription ?? undefined,
+          level: data.level ? normalizeCourseLevel(data.level) : undefined,
+          durationHours: data.durationHours ?? undefined,
+          lessonsCount: data.lessonsCount ?? undefined,
+          price: data.price ?? undefined,
+          image: data.image ?? undefined,
+          badge: data.badge ?? undefined,
+          instructorName: data.instructorName ?? undefined,
+          instructorRole: data.instructorRole ?? undefined,
+          instructorAvatar: data.instructorAvatar ?? undefined,
+          learningOutcomes: data.learningOutcomes ?? undefined,
+          // Champs de réputation / mise en avant : réservés à l'administration.
+          rating: options.isAdmin ? (data.rating ?? undefined) : undefined,
+          reviewsCount: options.isAdmin
+            ? (data.reviewsCount ?? undefined)
+            : undefined,
+          isPublished: data.isPublished ?? undefined,
+          isFeatured: options.isAdmin
+            ? (data.isFeatured ?? undefined)
+            : undefined,
+        } as never,
+      });
 
-    if (Array.isArray(data.chapters)) {
-      await tx.courseChapter.deleteMany({ where: { courseId } });
-      await createChapters(tx, courseId, data.chapters);
-    }
-    if (Array.isArray(data.quiz)) {
-      await tx.courseQuiz.deleteMany({ where: { courseId } });
-      await createQuizzes(tx, courseId, data.quiz);
-    }
-    return updated.id;
-  });
+      if (Array.isArray(data.chapters)) {
+        await createChapters(tx, courseId, data.chapters);
+      }
+      if (Array.isArray(data.quiz)) {
+        await createQuizzes(tx, courseId, data.quiz);
+      }
+      await writePolicy(tx, courseId, data.pedagogy);
+      return updated.id;
+    },
+    { timeout: 30000 },
+  );
 }
 
 export async function suspendCourseRecord(courseId: string): Promise<string> {
@@ -236,7 +314,7 @@ export async function suspendCourseRecord(courseId: string): Promise<string> {
 
 export async function setCourseFeaturedRecord(
   courseId: string,
-  isFeatured: boolean
+  isFeatured: boolean,
 ): Promise<{ id: string; isFeatured: boolean }> {
   return prisma.course.update({
     where: { id: courseId },
@@ -245,7 +323,9 @@ export async function setCourseFeaturedRecord(
   });
 }
 
-export async function archiveAndDeleteCourse(courseId: string): Promise<boolean> {
+export async function archiveAndDeleteCourse(
+  courseId: string,
+): Promise<boolean> {
   const course = await prisma.course.findUnique({
     where: { id: courseId },
     include: {
@@ -290,4 +370,3 @@ export async function archiveAndDeleteCourse(courseId: string): Promise<boolean>
 
   return true;
 }
-

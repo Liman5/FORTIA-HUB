@@ -10,7 +10,7 @@
 export const MB = 1024 * 1024;
 
 /** Catégories de fichiers acceptées sur la plateforme. */
-export type UploadKind = "image" | "kyc" | "document" | "archive" | "video";
+export type UploadKind = "image" | "kyc" | "document" | "archive" | "video" | "audio";
 
 export interface UploadLimit {
   /** Taille maximale en octets. */
@@ -56,6 +56,7 @@ export const UPLOAD_LIMITS: Record<UploadKind, UploadLimit> = {
       "application/zip,application/x-zip-compressed,application/x-rar-compressed,application/vnd.rar,application/x-7z-compressed",
     name: "archive",
   },
+  audio: {maxBytes:50*MB,label:"50 Mo",formats:"MP3, WAV",accept:"audio/mpeg,audio/wav",name:"audio"},
   video: {
     maxBytes: 500 * MB,
     label: "500 Mo",
@@ -73,7 +74,7 @@ export const BUCKET_KINDS: Record<string, UploadKind[]> = {
   "site-media": ["image", "document"],
   "kyc-documents": ["image", "document"],
   "product-files": ["document", "archive", "video"],
-  "course-media": ["video", "document", "archive"],
+  "course-media": ["audio","video", "document", "archive"],
 };
 
 /**
@@ -155,6 +156,7 @@ export function fileExtension(fileName: string): string {
  */
 export function contentTypeFor(file: File): string {
   const declared = (file.type || "").toLowerCase();
+  if(declared==="audio/x-wav"&&fileExtension(file.name)==="wav")return "audio/wav";
   if (declared) return declared;
   return EXTENSION_MIME[fileExtension(file.name)] || "application/octet-stream";
 }
@@ -167,6 +169,7 @@ export function detectUploadKind(file: File): UploadKind | null {
 
   const ext = fileExtension(file.name);
   const mime = EXTENSION_MIME[ext] || "";
+  if (mime.startsWith("audio/")&&(!type||type===mime||type==="audio/x-wav"&&ext==="wav")) return "audio";
   if (mime.startsWith("image/")) return "image";
   if (mime.startsWith("video/")) return "video";
   if (["zip", "rar", "7z"].includes(ext)) return "archive";

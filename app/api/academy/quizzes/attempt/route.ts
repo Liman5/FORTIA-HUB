@@ -20,6 +20,7 @@ export const POST = withApiRoute(async (req: NextRequest) => {
   await enforceRateLimit("academyProgress", req, user.id);
   const body = parseOrThrow(quizAttemptSchema, await req.json().catch(() => null));
 
-  const result = await recordQuizAttempt(user.id, body.courseId, body.answers);
+  const result = await recordQuizAttempt(user.id, body.courseId, body.answers,body.scope,body.start);
+  if("expired" in result)return NextResponse.json({error:"Durée dépassée. Tentative enregistrée."},{status:409});
   return NextResponse.json({ success: true, data: result });
 });

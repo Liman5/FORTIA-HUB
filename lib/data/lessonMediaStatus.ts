@@ -2,16 +2,16 @@ const INTERNAL_FOLDERS = new Set([
   "course-media", "course-previews", "course-preview-staging", "product-files", "kyc-documents", "certificates",
 ]);
 
-export function isDirectExternalSupport(url: URL, kind: "video" | "pdf", folder?: string) {
+export function isDirectExternalSupport(url: URL, kind: "video" | "audio" | "pdf", folder?: string) {
   if (url.protocol !== "https:" || url.username || url.password ||
       url.hostname.endsWith(".r2.cloudflarestorage.com") || (folder && INTERNAL_FOLDERS.has(folder))) return false;
   const signed = [...url.searchParams.keys()].some((param) => param.toLowerCase().startsWith("x-amz-"));
   if (signed) return false;
-  return kind === "pdf" ? /\.pdf$/i.test(url.pathname) : /\.(?:mp4|m4v|webm|mov|ogv)$/i.test(url.pathname);
+  return kind==="audio"?/\.(mp3|wav)$/i.test(url.pathname):kind === "pdf" ? /\.pdf$/i.test(url.pathname) : /\.(?:mp4|m4v|webm|mov|ogv)$/i.test(url.pathname);
 }
 
-export function lessonMediaNotice(kind: "video" | "pdf", status: number, code?: string) {
-  const name = kind === "pdf" ? "Support PDF" : "Vidéo";
+export function lessonMediaNotice(kind: "video" | "audio" | "pdf", status: number, code?: string) {
+  const name = kind==="audio"?"Audio":kind === "pdf" ? "Support PDF" : "Vidéo";
   if (status === 404 || code === "LESSON_MEDIA_MISSING") {
     return { title: name + " indisponible", detail: "Le fichier n’est pas encore disponible pour cette leçon.", retry: false };
   }

@@ -100,6 +100,8 @@ export interface InstructorStoragePurchase {
 }
 
 export interface Course {
+  isPublished?: boolean;
+  pedagogy?:import("./data/pedagogy").Pedagogy;
   id: string;
   title: string;
   slug: string;

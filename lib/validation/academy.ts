@@ -4,18 +4,30 @@ import { shortText, uuidSchema } from "./common";
 export const lessonProgressSchema = z.object({
   courseId: uuidSchema,
   lessonId: uuidSchema,
+  accountId: uuidSchema.optional(),
+  evidence: z
+    .object({
+      position: z.number().nonnegative(),
+      total: z.number().positive(),
+      elapsed: z.number().nonnegative(),
+    })
+    .optional(),
   completed: z.boolean().default(true),
 });
 
 export const quizAnswerSchema = z.object({
   quizId: uuidSchema,
-  optionId: uuidSchema,
+  optionId: z.string().trim().min(1).max(1000),
 });
 
-export const quizAttemptSchema = z.object({
-  courseId: uuidSchema,
-  answers: z.array(quizAnswerSchema).min(1, "Aucune réponse fournie.").max(200),
-});
+export const quizAttemptSchema = z
+  .object({
+    courseId: uuidSchema,
+    scope: z.string().trim().min(1).max(240).default("Final"),
+    start: z.boolean().default(false),
+    answers: z.array(quizAnswerSchema).max(200),
+  })
+  .refine((v) => v.start || v.answers.length > 0);
 
 export const certificateIssueSchema = z.object({
   courseId: uuidSchema,

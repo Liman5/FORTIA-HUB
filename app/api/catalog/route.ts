@@ -115,8 +115,10 @@ export async function GET(req: NextRequest) {
 
     // Brouillons : uniquement pour un utilisateur authentifié ou un admin
 
+    let owner:string|undefined;
     if (includeUnpublished) {
       const [user, admin] = await Promise.all([getCurrentUser(req), requireAdmin(req)]);
+      if(!admin&&user)owner=user.id;
       if (!user && !admin) {
         return jsonSafe(
           { error: "Session requise pour consulter les formations non publiées." },
@@ -127,7 +129,8 @@ export async function GET(req: NextRequest) {
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const where: any = {};
-    if (!includeUnpublished) where.isPublished = true;
+    if (!includeUnpublished) {where.isPublished = true;where.moderationStatus="ok";}
+    if(owner)where.AND=[{OR:[{isPublished:true,moderationStatus:"ok"},{instructorId:owner}]}];
     if (view === "mises-en-avant") where.isFeatured = true;
     if (center) where.centerId = center;
     if (codes.length > 0) where.category = { code: { in: codes } };

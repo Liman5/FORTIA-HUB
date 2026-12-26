@@ -70,7 +70,7 @@ export async function GET(req: NextRequest) {
       prisma.instructorCommission.findMany({ orderBy: { createdAt: "desc" } }),
       prisma.instructorStoragePurchase.findMany({ orderBy: { createdAt: "desc" } }),
       prisma.platformConfig.findMany({
-        where: { NOT: [{ key: { startsWith: "campaign-counts:" } }, { key: "campaigns:v2" }] },
+        where: { NOT: [{key:{startsWith:"academy:"}},{ key: { startsWith: "campaign-counts:" } }, { key: "campaigns:v2" }] },
       }),
       prisma.store.findMany({ orderBy: { createdAt: "desc" } }),
       prisma.course.findMany({

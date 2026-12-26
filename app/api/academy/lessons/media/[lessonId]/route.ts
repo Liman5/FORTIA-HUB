@@ -33,7 +33,7 @@ async function resolveLessonMedia(req: NextRequest, offline: boolean) {
   const access = await assertCourseAccess(user.id, courseId, course);
   const reference = lesson.videoUrl.trim();
   const kind = getLearnLessonKind(lesson.type, lesson.content, reference);
-  if (!reference || (kind !== "video" && kind !== "pdf")) throw notFoundError("Ce support n’est pas disponible.");
+  if (!reference || (kind !== "video" && kind !== "audio" && kind !== "pdf")) throw notFoundError("Ce support n’est pas disponible.");
 
   const youtube = kind === "video" ? toSafeYoutubeEmbed(reference) : null;
   if (offline) {
@@ -70,7 +70,7 @@ async function resolveLessonMedia(req: NextRequest, offline: boolean) {
     if (!lessonMediaMatchesCourse(parsed.entityId, {
       courseId, centerId: course.centerId, instructorId: course.instructorId, centerOwnerId: course.center?.ownerId,
     })) throw forbiddenError();
-    const eligible = access.entitled || Number(course.price) === 0 || course.instructorId === user.id;
+    const eligible = access.entitled || !!access.enrollmentId || Number(course.price) === 0 || course.instructorId === user.id;
     if (!eligible && !await requireAdmin(req)) throw forbiddenError();
     let url: string;
     try {
@@ -85,7 +85,7 @@ async function resolveLessonMedia(req: NextRequest, offline: boolean) {
     return NextResponse.json({ success: true, url, kind, offline: kind === "video", expiresIn: 3600 }, { headers: noStore });
   }
   // Older public media links remain readable; no untrusted URL is fetched on the server.
-  if (external && isDirectExternalSupport(external, kind, parsed?.folder)) {
+  if (external && Number(course.price)===0 && isDirectExternalSupport(external, kind, parsed?.folder)) {
     return NextResponse.json({ success: true, url: external.href, kind, offline: kind === "video" }, { headers: noStore });
   }
   throw notFoundError("Lien du support indisponible.");

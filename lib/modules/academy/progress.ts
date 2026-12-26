@@ -8,12 +8,15 @@
 
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { hasEntitlement } from "@/lib/modules/payments/entitlements";
+import { activeRight } from "@/lib/data/ownedItems";
 import {
-  AppError,
-  forbiddenError,
-  notFoundError,
-} from "@/lib/server/errors";
+  completion,
+  groupRules,
+  matchesAnswer,
+  defaultRule,
+} from "@/lib/data/pedagogy";
+import { readPolicy } from "./pedagogy";
+import { AppError, forbiddenError, notFoundError } from "@/lib/server/errors";
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
@@ -26,6 +29,7 @@ export interface CourseAccess {
     categoryLabel: string;
     price: unknown;
     isPublished: boolean;
+    instructorId?: string | null;
   };
   enrollmentId: string | null;
   entitled: boolean;
@@ -36,37 +40,57 @@ export interface CourseProgressSummary {
   completedLessons: number;
   progressPercent: number;
   totalQuizzes: number;
-  bestQuiz: { score: number; total: number; percent: number; passed: boolean } | null;
+  bestQuiz: {
+    score: number;
+    total: number;
+    percent: number;
+    passed: boolean;
+  } | null;
 }
 
 /** Vérifie l'accès réel (entitlement, inscription ou formation gratuite publiée). */
 export async function assertCourseAccess(
   userId: string,
   courseId: string,
-  loadedCourse?: CourseAccess["course"]
+  loadedCourse?: CourseAccess["course"],
 ): Promise<CourseAccess> {
-  const course = loadedCourse?.id === courseId ? loadedCourse : await prisma.course.findUnique({
-    where: { id: courseId },
-    select: {
-      id: true,
-      title: true,
-      categoryLabel: true,
-      price: true,
-      isPublished: true,
-    },
-  });
+  const course =
+    loadedCourse?.id === courseId
+      ? loadedCourse
+      : await prisma.course.findUnique({
+          where: { id: courseId },
+          select: {
+            id: true,
+            title: true,
+            categoryLabel: true,
+            price: true,
+            isPublished: true,
+            instructorId: true,
+          },
+        });
   if (!course) throw notFoundError("Formation introuvable.");
 
+  if (!course.isPublished && course.instructorId !== userId)
+    throw forbiddenError("Formation indisponible.");
   const isFree = Number(course.price) === 0 && course.isPublished;
-  if (!isFree) {
-    const [entitled, enrollment] = await Promise.all([
-      hasEntitlement(userId, "course", courseId),
+  if (!isFree && course.instructorId !== userId) {
+    const [grant, enrollment] = await Promise.all([
+      prisma.entitlement.findUnique({
+        where: {
+          userId_resourceType_resourceId: {
+            userId,
+            resourceType: "course",
+            resourceId: courseId,
+          },
+        },
+      }),
       prisma.courseEnrollment.findUnique({
         where: { userId_courseId: { userId, courseId } },
         select: { id: true },
       }),
     ]);
-    if (!entitled && !enrollment) {
+    const entitled = grant ? activeRight(grant) : false;
+    if (grant ? !entitled : !enrollment) {
       throw forbiddenError("Vous n'avez pas accès à cette formation.");
     }
     return { course, enrollmentId: enrollment?.id || null, entitled };
@@ -83,37 +107,66 @@ export async function assertCourseAccess(
 export async function computeCourseProgress(
   userId: string,
   courseId: string,
-  db: Db = prisma
+  db: Db = prisma,
 ): Promise<CourseProgressSummary> {
-  const [totalLessons, completedLessons, totalQuizzes, attempts] = await Promise.all([
-    db.courseLesson.count({ where: { chapter: { courseId } } }),
-    db.courseLessonProgress.count({ where: { userId, courseId } }),
-    db.courseQuiz.count({ where: { courseId } }),
-    db.courseQuizAttempt.findMany({
-      where: { userId, courseId },
-      orderBy: { createdAt: "desc" },
-      take: 20,
-      select: { score: true, total: true, passed: true },
-    }),
-  ]);
+  const [totalLessons, completedLessons, questions, attempts, policy] =
+    await Promise.all([
+      db.courseLesson.count({ where: { chapter: { courseId } } }),
+      db.courseLessonProgress.count({ where: { userId, courseId } }),
+      db.courseQuiz.findMany({
+        where: { courseId },
+        orderBy: { displayOrder: "asc" },
+        select: { id: true },
+      }),
+      db.courseQuizAttempt.findMany({
+        where: { userId, courseId },
+        orderBy: { createdAt: "desc" },
 
-  const progressPercent =
-    totalLessons > 0 ? Math.min(100, Math.round((completedLessons / totalLessons) * 100)) : 0;
+        select: { score: true, total: true, passed: true, answers: true },
+      }),
+      readPolicy(courseId, db),
+    ]);
 
-  let bestQuiz: CourseProgressSummary["bestQuiz"] = null;
-  for (const attempt of attempts) {
-    const percent = attempt.total > 0 ? Math.round((attempt.score / attempt.total) * 100) : 0;
-    if (!bestQuiz || percent > bestQuiz.percent) {
-      bestQuiz = {
-        score: attempt.score,
-        total: attempt.total,
-        percent,
-        passed: attempt.passed,
-      };
-    }
-  }
-
-  return { totalLessons, completedLessons, progressPercent, totalQuizzes, bestQuiz };
+  const required = groupRules(
+    questions.map((q) => q.id),
+    policy,
+  ).filter((g) => g.rule.required);
+  const totalQuizzes = required.reduce((sum, g) => sum + g.ids.length, 0);
+  const results = required.map(
+    (group) =>
+      attempts
+        .filter(
+          (a) =>
+            group.ids.every((id) => Object.hasOwn(a.answers as object, id)) &&
+            a.total === group.ids.length,
+        )
+        .sort((a, b) => b.score - a.score)[0],
+  );
+  const score = results.reduce((sum, a) => sum + (a?.score || 0), 0);
+  const bestQuiz =
+    totalQuizzes && results.some(Boolean)
+      ? {
+          score,
+          total: totalQuizzes,
+          percent: Math.round((100 * score) / totalQuizzes),
+          passed: results.every(
+            (a, i) =>
+              !!a?.passed &&
+              100 * a.score >= a.total * required[i].rule.threshold,
+          ),
+        }
+      : null;
+  const progressPercent = Math.min(
+    completion(completedLessons, totalLessons),
+    totalQuizzes && !bestQuiz?.passed ? 99 : 100,
+  );
+  return {
+    totalLessons,
+    completedLessons,
+    progressPercent,
+    totalQuizzes,
+    bestQuiz,
+  };
 }
 
 /** Met à jour l'inscription et le cache d'affichage (jamais une preuve). */
@@ -121,7 +174,7 @@ async function syncProgressCache(
   userId: string,
   courseId: string,
   summary: CourseProgressSummary,
-  db: Db = prisma
+  db: Db = prisma,
 ): Promise<void> {
   const completedAt = summary.progressPercent === 100 ? new Date() : null;
   await db.courseEnrollment.upsert({
@@ -144,7 +197,10 @@ async function syncProgressCache(
   });
   let map: Record<string, number> = {};
   try {
-    const parsed = JSON.parse(String(user?.courseProgress || "{}"));
+    const parsed =
+      typeof user?.courseProgress === "string"
+        ? JSON.parse(user.courseProgress)
+        : user?.courseProgress;
     if (parsed && typeof parsed === "object") map = { ...parsed };
   } catch {
     map = {};
@@ -161,18 +217,52 @@ export async function recordLessonProgress(
   userId: string,
   courseId: string,
   lessonId: string,
-  completed: boolean
+  completed: boolean,
+  evidence?: { position: number; total: number; elapsed: number },
 ): Promise<CourseProgressSummary> {
   await assertCourseAccess(userId, courseId);
 
   const lesson = await prisma.courseLesson.findFirst({
     where: { id: lessonId, chapter: { courseId } },
-    select: { id: true },
+    select: { id: true, type: true, content: true, videoUrl: true },
   });
   if (!lesson) {
-    throw new AppError(400, "LESSON_NOT_IN_COURSE", "Cette leçon n'appartient pas à la formation.");
+    throw new AppError(
+      400,
+      "LESSON_NOT_IN_COURSE",
+      "Cette leçon n'appartient pas à la formation.",
+    );
   }
 
+  if (completed) {
+    const media =
+      lesson.type === "video" ||
+      ["audio", "pdf"].includes(lesson.content) ||
+      /\.pdf$/i.test(lesson.videoUrl);
+    if (lesson.type === "quiz") {
+      const result = await computeCourseProgress(userId, courseId);
+      if (!result.bestQuiz?.passed)
+        throw new AppError(409, "QUIZ_REQUIRED", "Validez le quiz.");
+    } else if (
+      !evidence ||
+      evidence.elapsed <
+        (media
+          ? 1
+          : Math.min(60, Math.max(4, lesson.content.length * 0.025))) ||
+      evidence.total <= 0 ||
+      evidence.position > evidence.total ||
+      evidence.position / evidence.total <
+        (lesson.content === "pdf" ? 1 : 0.9) ||
+      (media && !lesson.videoUrl) ||
+      (!media && !lesson.content.trim() && !lesson.videoUrl.trim())
+    ) {
+      throw new AppError(
+        409,
+        "READ_REQUIRED",
+        "Terminez la lecture du support avant de valider.",
+      );
+    }
+  }
   return prisma.$transaction(async (tx) => {
     if (completed) {
       await tx.courseLessonProgress.upsert({
@@ -213,79 +303,123 @@ export interface QuizAttemptResult {
 export async function recordQuizAttempt(
   userId: string,
   courseId: string,
-  answers: Array<{ quizId: string; optionId: string }>
-): Promise<QuizAttemptResult> {
+  answers: Array<{ quizId: string; optionId: string }>,
+  scope = "Final",
+  start = false,
+) {
   await assertCourseAccess(userId, courseId);
-
-  const quizzes = await prisma.courseQuiz.findMany({
-    where: { courseId },
-    orderBy: { displayOrder: "asc" },
-    select: {
-      id: true,
-      explanation: true,
-      options: {
+  return prisma.$transaction(
+    async (tx) => {
+      const all = await tx.courseQuiz.findMany({
+        where: { courseId },
         orderBy: { displayOrder: "asc" },
-        select: { id: true, isCorrect: true },
-      },
+        include: { options: { orderBy: { displayOrder: "asc" } } },
+      });
+      const policy = await readPolicy(courseId, tx);
+      const group = groupRules(
+        all.map((q) => q.id),
+        policy,
+      ).find((g) => g.rule.scope === scope);
+      if (!group) throw new AppError(409, "NO_QUIZ", "Quiz indisponible.");
+      const quizzes = all.filter((q) => group.ids.includes(q.id));
+      const key = "academy:timer:" + userId + ":" + group.ids[0];
+      const now = Date.now();
+      await tx.platformConfig.createMany({
+        data: [{ key, value: { until: 0 } }],
+        skipDuplicates: true,
+      });
+      const [timer] = await tx.$queryRaw<
+        { value: { until: number } }[]
+      >`SELECT value FROM platform_config WHERE key = ${key} FOR UPDATE`;
+      const previous = await tx.courseQuizAttempt.findMany({
+        where: { userId, courseId },
+        select: { answers: true },
+      });
+      const count = previous.filter((a) =>
+        Object.hasOwn(a.answers as object, group.ids[0]),
+      ).length;
+      const { minutes, tries, threshold } = group.rule;
+      if (tries && count >= tries)
+        throw new AppError(409, "LIMIT", "Nombre de tentatives atteint.");
+      const until = timer.value.until;
+      if (minutes && until && until < now) {
+        await tx.courseQuizAttempt.create({
+          data: {
+            userId,
+            courseId,
+            score: 0,
+            total: quizzes.length,
+            passed: false,
+            answers: { [group.ids[0]]: "timeout" },
+          },
+        });
+        await tx.platformConfig.update({
+          where: { key },
+          data: { value: { until: 0 } },
+        });
+        return { expired: true };
+      }
+      if (start) {
+        const deadline = until || (minutes ? now + minutes * 60000 : 0);
+        await tx.platformConfig.update({
+          where: { key },
+          data: { value: { until: deadline } },
+        });
+        return { deadline, count };
+      }
+      if (minutes && !until)
+        throw new AppError(409, "START_REQUIRED", "Démarrez le quiz.");
+      const stored = Object.fromEntries(
+        answers.map((a) => [a.quizId, a.optionId]),
+      );
+      if (
+        answers.length !== quizzes.length ||
+        group.ids.some((id) => !stored[id]?.trim())
+      )
+        throw new AppError(
+          400,
+          "INCOMPLETE_QUIZ",
+          "Répondez à toutes les questions.",
+        );
+      const corrections = quizzes.map((q) => {
+        const format = (policy.rules[all.indexOf(q)] || defaultRule).format;
+        if (
+          format !== "Courte" &&
+          stored[q.id]
+            .split(",")
+            .some((id) => !q.options.some((o) => o.id === id))
+        )
+          throw new AppError(400, "INVALID_OPTION", "Option invalide.");
+        return {
+          quizId: q.id,
+          isCorrect: matchesAnswer(format, q.options, stored[q.id]),
+          explanation: q.explanation,
+          correctOptionIndex: q.options.findIndex((o) => o.isCorrect),
+          correctOptionId: q.options.find((o) => o.isCorrect)?.id || "",
+        };
+      });
+      const total = quizzes.length,
+        score = corrections.filter((c) => c.isCorrect).length,
+        passed = 100 * score >= threshold * total;
+      await tx.courseQuizAttempt.create({
+        data: { userId, courseId, score, total, passed, answers: stored },
+      });
+      await tx.platformConfig.update({
+        where: { key },
+        data: { value: { until: 0 } },
+      });
+      const summary = await computeCourseProgress(userId, courseId, tx);
+      await syncProgressCache(userId, courseId, summary, tx);
+      return {
+        total,
+        score,
+        passed,
+        percent: Math.round((100 * score) / total),
+        corrections,
+        count: count + 1,
+        allPassed: summary.bestQuiz?.passed ?? !summary.totalQuizzes,
+      };
     },
-  });
-
-  if (quizzes.length === 0) {
-    throw new AppError(409, "NO_QUIZ", "Cette formation ne comporte aucun quiz.");
-  }
-
-  const answerByQuiz = new Map<string, string>();
-  for (const answer of answers) {
-    if (answerByQuiz.has(answer.quizId)) {
-      throw new AppError(400, "DUPLICATE_ANSWER", "Chaque question ne peut être répondue qu'une fois.");
-    }
-    answerByQuiz.set(answer.quizId, answer.optionId);
-  }
-
-  let score = 0;
-  const corrections: QuizCorrection[] = [];
-  const storedAnswers: Record<string, string> = {};
-
-  for (const quiz of quizzes) {
-    const optionId = answerByQuiz.get(quiz.id);
-    if (!optionId) {
-      throw new AppError(400, "INCOMPLETE_QUIZ", "Toutes les questions doivent être répondues.");
-    }
-    const chosen = quiz.options.find((option) => option.id === optionId);
-    if (!chosen) {
-      throw new AppError(400, "INVALID_OPTION", "Réponse invalide pour une question.");
-    }
-
-    const correctIndex = quiz.options.findIndex((option) => option.isCorrect);
-    const correctOption = quiz.options[correctIndex];
-    const isCorrect = chosen.isCorrect;
-    if (isCorrect) score += 1;
-    storedAnswers[quiz.id] = optionId;
-
-    corrections.push({
-      quizId: quiz.id,
-      correctOptionId: correctOption?.id || "",
-      correctOptionIndex: correctIndex,
-      explanation: quiz.explanation,
-      isCorrect,
-    });
-  }
-
-  const total = quizzes.length;
-  const percent = total > 0 ? Math.round((score / total) * 100) : 0;
-  const passed = total > 0 && score / total >= QUIZ_PASS_THRESHOLD;
-
-  await prisma.courseQuizAttempt.create({
-    data: {
-      userId,
-      courseId,
-      score,
-      total,
-      passed,
-      answers: storedAnswers as never,
-    },
-  });
-
-  return { score, total, percent, passed, corrections };
+    { timeout: 15000 },
+  );
 }
-

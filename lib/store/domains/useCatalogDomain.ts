@@ -169,8 +169,9 @@ export function useCatalogDomain({
         instructorAvatar: updates.instructor?.avatar,
         learningOutcomes: updates.learningOutcomes,
         isPublished: (updates as any).isPublished,
-        chapters: (updates as any).chapters || [],
-        quiz: (updates as any).quiz || [],
+        chapters: updates.chapters,
+        pedagogy: updates.pedagogy,
+        quiz: updates.quiz,
       });
       if (!res.success) {
         return {
@@ -266,7 +267,8 @@ export function useCatalogDomain({
         learningOutcomes: course.learningOutcomes,
         chapters: course.chapters || [],
         quiz: course.quiz || [],
-        isPublished: true,
+        pedagogy:course.pedagogy,
+        isPublished: (course as Course & {isPublished?:boolean}).isPublished??true,
       });
 
       if (!res.success || !res.id) {
