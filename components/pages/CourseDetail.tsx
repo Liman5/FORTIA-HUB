@@ -4,10 +4,8 @@ import React from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
-  Award,
   BookOpen,
   CheckCircle2,
-  Clock,
   Lock,
   Play,
   ShoppingCart,
@@ -20,7 +18,12 @@ import { PublicCoursePreview } from "@/components/CoursePreview";
 import { useAppStore } from "@/lib/store/AppStore";
 import { formatPricePair, resolveMoneyConfig } from "@/lib/data/currency";
 
+import { ReviewsSection } from "@/components/reviews/ReviewsSection";
+import { ContactInstructorButton } from "@/components/messaging/ContactInstructorButton";
 export interface CourseDetailData {
+  contact: boolean;
+  quizCount: number;
+  certificate: boolean;
   id: string;
   slug: string;
   title: string;
@@ -40,7 +43,11 @@ export interface CourseDetailData {
   instructorRole: string;
   instructorAvatar: string;
   outcomes: string[];
-  chapters: { id: string; title: string; lessons: { id: string; title: string; duration: string; type: string }[] }[];
+  chapters: {
+    id: string;
+    title: string;
+    lessons: { id: string; title: string; duration: string; type: string }[];
+  }[];
 }
 
 /**
@@ -68,7 +75,11 @@ export function CourseDetail({
   const displayPrice = formatPricePair(price, resolveMoneyConfig(siteContent));
   const progress = Number(userProfile?.courseProgress?.[course.id]) || 0;
   const lessonsCount =
-    course.lessonsCount || course.chapters.reduce((total, chapter) => total + chapter.lessons.length, 0);
+    course.lessonsCount ||
+    course.chapters.reduce(
+      (total, chapter) => total + chapter.lessons.length,
+      0,
+    );
 
   const openPlayer = () => router.push(courseLearnHref(course));
 
@@ -88,176 +99,162 @@ export function CourseDetail({
     router.push("/cart?payer=1");
   };
 
+  const [tab, select] = React.useState("Aperçu");
+  const owned =
+    hasAccess || userProfile?.enrolledCourseIds?.includes(course.id);
   return (
-    <div className="min-h-screen bg-[#021231] text-white">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-7">
-        <button
-          onClick={() => router.back()}
-          className="inline-flex items-center gap-2 text-xs font-bold text-slate-300 hover:text-[#D69E25] transition"
-        >
-          <ArrowLeft className="w-4 h-4" /> Retour
-        </button>
-
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-7">
-          <div className="lg:col-span-2 space-y-6">
-            <div className="relative rounded-3xl overflow-hidden border border-[#D69E25]/30 bg-[#011D46] aspect-video product-visual">
+    <main className="max-w-5xl mx-auto px-2 sm:px-6 py-4 pb-28 text-[#071b39] dark:text-slate-100">
+      <article className="overflow-hidden rounded-2xl bg-white dark:bg-slate-900 shadow-lg">
+        <header className="bg-[#061e41] text-white flex gap-3 items-center py-3 px-4 text-sm">
+          <button onClick={() => router.back()} aria-label="Retour">
+            <ArrowLeft />
+          </button>
+          {course.categoryLabel}
+        </header>
+        <div className="grid lg:grid-cols-2 gap-4 p-3 sm:p-5">
+          <div>
+            <div className="aspect-video bg-[#061e41] rounded-xl overflow-hidden grid place-items-center">
               {course.image ? (
-                <img src={course.image} alt={course.title} className="w-full h-full object-contain p-2" />
+                <img
+                  className="h-full w-full object-contain min-h-0"
+                  src={course.image}
+                  alt=""
+                />
               ) : (
-                <div className="w-full h-full flex items-center justify-center text-slate-400 text-xs">
-                  Aperçu non disponible
-                </div>
-              )}
-              <span className="absolute top-3 left-3 rounded-full bg-[#D69E25] text-[#021231] text-[10px] font-black px-3 py-1 uppercase tracking-wide">
-                {course.categoryLabel}
-              </span>
-            </div>
-
-            <div className="space-y-3">
-              <h1 className="text-2xl sm:text-3xl font-black leading-tight">{course.title}</h1>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[11px] text-slate-300">
-                <span className="inline-flex items-center gap-1.5">
-                  <UserCheck className="w-3.5 h-3.5 text-[#D69E25]" />
-                  {course.instructorName}
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <Clock className="w-3.5 h-3.5 text-[#D69E25]" />
-                  {course.durationHours}h
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <BookOpen className="w-3.5 h-3.5 text-[#D69E25]" />
-                  {lessonsCount} leçons
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
-                  {course.reviewsCount > 0 ? `${course.rating.toFixed(1)} (${course.reviewsCount} avis)` : "Nouveau"}
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <Award className="w-3.5 h-3.5 text-[#D69E25]" />
-                  {course.level}
-                </span>
-              </div>
-              {course.description && (
-                <p className="text-sm text-slate-300 leading-relaxed">{course.description}</p>
-              )}
-              {course.fullDescription && (
-                <p className="text-sm text-slate-400 leading-relaxed whitespace-pre-line">
-                  {course.fullDescription}
-                </p>
+                <BookOpen className="text-amber-400" size={50} />
               )}
             </div>
-
             <PublicCoursePreview courseId={course.id} />
-
-            {course.outcomes.length > 0 && (
-              <div className="rounded-2xl border border-slate-700 bg-[#011D46] p-4 space-y-2">
-                <p className="text-[11px] font-black uppercase tracking-wide text-[#D69E25]">
-                  Ce que vous allez apprendre
-                </p>
-                <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {course.outcomes.map((item, index) => (
-                    <li key={index} className="flex items-start gap-2 text-xs text-slate-300">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
-                      <span>{item}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-
-            {/* Programme : visible, mais verrouillé sans achat */}
-            <div className="rounded-2xl border border-slate-700 bg-[#011D46] overflow-hidden">
-              <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-700">
-                <p className="text-xs font-black uppercase tracking-wide text-white">Programme de la formation</p>
-                <span className="text-[10px] font-bold text-slate-400">
-                  {course.chapters.length} chapitre(s) · {lessonsCount} leçon(s)
-                </span>
-              </div>
-              {course.chapters.length === 0 ? (
-                <p className="px-4 py-6 text-xs italic text-slate-400">
-                  Le programme détaillé sera publié très prochainement.
-                </p>
-              ) : (
-                <div className="divide-y divide-slate-700/60">
-                  {course.chapters.map((chapter) => (
-                    <div key={chapter.id} className="px-4 py-3 space-y-1.5">
-                      <p className="text-xs font-extrabold text-white">{chapter.title}</p>
-                      {chapter.lessons.map((lesson) => (
-                        <div
-                          key={lesson.id}
-                          className="flex items-center justify-between gap-2 rounded-lg border border-slate-700 bg-[#021231]/60 px-3 py-1.5 text-[11px] text-slate-300"
-                        >
-                          <span className="flex items-center gap-1.5 min-w-0">
-                            {hasAccess ? (
-                              <Play className="w-3 h-3 text-emerald-400 shrink-0" />
-                            ) : (
-                              <Lock className="w-3 h-3 text-[#D69E25] shrink-0" />
-                            )}
-                            <span className="truncate">{lesson.title}</span>
-                          </span>
-                          <span className="text-[10px] text-slate-500 shrink-0">{lesson.duration}</span>
-                        </div>
-                      ))}
-                    </div>
-                  ))}
-                </div>
+          </div>
+          <section className="min-w-0">
+            <p className="text-amber-700 dark:text-amber-400 font-bold uppercase text-xs">
+              {course.level}
+            </p>
+            <h1 className="font-extrabold text-2xl leading-tight my-2 wrap-anywhere">
+              {course.title}
+            </h1>
+            <p className="text-sm opacity-85">{course.description}</p>
+            <div className="flex flex-wrap items-center gap-2 text-sm my-4">
+              <Star size={17} fill="#ffbc19" stroke="#ffbc19" />
+              {course.reviewsCount
+                ? course.rating.toFixed(1) +
+                  " (" +
+                  course.reviewsCount +
+                  " avis)"
+                : "Aucun avis"}
+              <UserCheck className="ml-3 text-amber-600" size={18} />
+              {course.studentsCount} inscrits
+            </div>
+            <nav className="flex justify-between gap-2 text-xs sm:text-sm border-b border-slate-300">
+              {["Aperçu", "Programme", "Formateur", "Avis"].map((t) => (
+                <button
+                  key={t}
+                  aria-pressed={t === tab}
+                  onClick={() => select(t)}
+                  className={
+                    "py-3 font-bold border-b-2 " +
+                    (tab === t
+                      ? "border-amber-500"
+                      : "border-transparent opacity-70")
+                  }
+                >
+                  {t}
+                </button>
+              ))}
+            </nav>
+            <div className="py-4 space-y-3 text-sm">
+              {tab === "Aperçu" && (
+                <>
+                  {course.fullDescription !== course.description && (
+                    <p className="whitespace-pre-line">
+                      {course.fullDescription}
+                    </p>
+                  )}
+                  {[
+                    course.chapters.length +
+                      " modules · " +
+                      lessonsCount +
+                      " leçons" +
+                      (course.durationHours
+                        ? " · " + course.durationHours + " h"
+                        : ""),
+                    course.quizCount && "Quiz inclus",
+                    course.certificate && "Attestation de fin",
+                    ...course.outcomes,
+                  ]
+                    .filter(Boolean)
+                    .map((s, i) => (
+                      <div key={i} className="flex gap-2 items-center">
+                        <CheckCircle2
+                          size={17}
+                          className="text-amber-600 shrink-0"
+                        />
+                        {s}
+                      </div>
+                    ))}
+                </>
+              )}
+              {tab === "Programme" &&
+                course.chapters.map((c) => (
+                  <details key={c.id}>
+                    <summary className="font-bold cursor-pointer">
+                      {c.title}
+                    </summary>
+                    {c.lessons.map((l) => (
+                      <p key={l.id} className="flex items-center gap-2 py-2">
+                        {!owned && <Lock size={14} />}
+                        {l.title}
+                        <small className="ml-auto">{l.duration}</small>
+                      </p>
+                    ))}
+                  </details>
+                ))}
+              {tab === "Formateur" && (
+                <>
+                  <h2 className="font-bold">{course.instructorName}</h2>
+                  <p>{course.instructorRole}</p>
+                  {course.contact && (
+                    <ContactInstructorButton courseId={course.id} />
+                  )}
+                </>
+              )}
+              {tab === "Avis" && (
+                <ReviewsSection type="course" targetId={course.id} />
               )}
             </div>
-          </div>
-          <div className="lg:col-span-1">
-            <div className="lg:sticky lg:top-24 rounded-3xl border border-[#D69E25]/40 bg-[#011D46] p-5 space-y-4">
-              <div>
-                <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
-                  {hasAccess ? "Vous avez accès à cette formation" : "Tarif de la formation"}
-                </p>
-                <p className="text-3xl font-black text-[#D69E25] leading-none mt-1">
-                  {displayPrice.primary}
-                </p>
-                {displayPrice.secondary && <p className="text-xs text-slate-400 font-semibold mt-1">{displayPrice.secondary}</p>}
-              </div>
-
-              {hasAccess ? (
-                <button
-                  onClick={openPlayer}
-                  className="w-full rounded-xl bg-emerald-600 hover:bg-emerald-500 px-4 py-3 text-xs font-black uppercase tracking-wide text-white flex items-center justify-center gap-2 transition"
-                >
-                  <Play className="w-4 h-4 fill-current" />
-                  {progress >= 100 ? "Revoir la formation" : progress > 0 ? "Reprendre la formation" : "Commencer la formation"}
-                </button>
-              ) : (
-                <button
-                  onClick={buy}
-                  className="w-full rounded-xl bg-gradient-to-r from-[#D69E25] to-[#AB6F10] hover:brightness-110 px-4 py-3 text-xs font-black uppercase tracking-wide text-[#021231] flex items-center justify-center gap-2 transition"
-                >
-                  <ShoppingCart className="w-4 h-4" />
-                  {isFree ? "Commencer gratuitement" : "Acheter cette formation"}
-                </button>
-              )}
-
-              <ul className="space-y-1.5 text-[11px] text-slate-300">
-                <li className="flex items-center gap-1.5">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> {isFree ? "Formation en accès libre" : "Accès après confirmation du paiement"}
-                </li>
-                <li className="flex items-center gap-1.5">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Suivi de progression enregistré
-                </li>
-                <li className="flex items-center gap-1.5">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Attestation officielle avec QR code
-                </li>
-                <li className="flex items-center gap-1.5">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Moyens de paiement disponibles dans le panier
-                </li>
-              </ul>
-
-              <p className="text-[10px] text-slate-500 leading-relaxed">
-                {hasAccess
-                  ? "Vous pouvez ouvrir le lecteur pour retrouver les vidéos, leçons et quiz."
-                  : "Le paiement se finalise dans votre panier. Dès validation, la formation est débloquée automatiquement."}
-              </p>
-            </div>
-          </div>
+            <footer className="flex items-center justify-between flex-wrap gap-3 border-t border-slate-200 pt-4">
+              <strong>
+                {owned
+                  ? isFree
+                    ? "Gratuit"
+                    : progress + " %"
+                  : displayPrice.primary}
+                {!owned && (
+                  <small className="block opacity-70">
+                    {displayPrice.secondary}
+                  </small>
+                )}
+              </strong>
+              <button
+                className="inline-flex gap-2 items-center rounded-xl px-4 py-3 font-bold text-sm bg-linear-to-b from-amber-300 to-amber-500 text-[#051934]"
+                onClick={owned ? openPlayer : buy}
+              >
+                {owned ? (
+                  <>
+                    <Play size={17} />
+                    {progress ? "Continuer" : "Commencer"}
+                  </>
+                ) : (
+                  <>
+                    <ShoppingCart size={17} />
+                    Ajouter au panier
+                  </>
+                )}
+              </button>
+            </footer>
+          </section>
         </div>
-      </div>
-    </div>
+      </article>
+    </main>
   );
 }

@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import Link from "next/link";
-import { ArrowRight, Award, BookOpen, CheckCircle2, Download, Loader2, Lock, Play, Receipt, ShoppingBag, Star } from "lucide-react";
+import { Headphones,PanelsTopLeft,FileText,AppWindow,ArrowRight, Award, BookOpen, CheckCircle2, Download, Loader2, Lock, Play, Receipt, ShoppingBag, Star } from "lucide-react";
 import { useAppStore } from "@/lib/store/AppStore";
 import { courseLearnHref } from "@/lib/data/courseLearnLink";
 import { useAuth, useCatalog, useMarketplace } from "@/lib/store/domains/contexts";
@@ -41,10 +41,16 @@ function formatAmount(amount: number, currency: string) {
   }
 }
 
-function Cover({ source, kind }: { source?: string; kind: "courses" | "products" }) {
+function LastLesson({owner,id}:{owner:string;id:string}){
+ const [lesson,show]=useState("");
+ useEffect(()=>{try{show(localStorage.getItem("fortia_learn_last:"+owner+":"+id+":title")||"")}catch{}},[owner,id]);
+ return lesson?<p className={styles.muted}>Dernière leçon · {lesson}</p>:null
+}
+function Cover({ source, kind,label="" }: { source?: string; kind: "courses" | "products";label?:string }) {
+const Icon=/audio|son|music/i.test(label)?Headphones:/template|design/i.test(label)?PanelsTopLeft:/pdf|document/i.test(label)?FileText:/logiciel|application/i.test(label)?AppWindow:BookOpen;
   const [brokenSource, setBrokenSource] = useState<string>();
   return <div className={styles.cover}>
-    {source && brokenSource !== source ? <img src={source} alt="" loading="lazy" decoding="async" onError={() => setBrokenSource(source)} /> : <MemberArt motif={kind} />}
+    {source && brokenSource !== source ? <img src={source} alt="" loading="lazy" decoding="async" onError={() => setBrokenSource(source)} /> : kind==="courses"?<MemberArt motif={kind}/>:<Icon strokeWidth={1.2} className="text-amber-600 p-2"/>}
   </div>;
 }
 
@@ -61,6 +67,7 @@ export function LibraryPage() {
   const id = useId();
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   useEffect(() => {
+    window.dispatchEvent(new Event("fortia:rights"));
     const initial = new URLSearchParams(window.location.search).get("onglet");
     if (tabs.some(option => option.id === initial)) setTab(initial as Tab);
   }, []);
@@ -146,15 +153,13 @@ export function LibraryPage() {
     <Link href={active.href} className={styles.cta}>{active.action}<ArrowRight className={styles.icon} /></Link>
   </div>;
 
-  return <div className={styles.scope}>
+  return <div className={styles.scope+" "+styles.library}>
     <div className={styles.wrap}>
       <header className={styles.hero}>
         <div>
           <span className={styles.eyebrow}>Fortia Hub · Espace personnel</span>
           <h1>Ma bibliothèque</h1>
-          <p>Vos formations, vos fichiers et vos justificatifs, réunis au même endroit.</p>
-        </div>
-        <MemberArt className={styles.heroArt} />
+</div>
       </header>
       {!platformLoaded || sessionChecking || (isUserLoggedIn && !userProfile) ? (
         <p className={styles.surface + " " + styles.feedback} role="status"><Loader2 className={styles.icon + " motion-safe:animate-spin"} />Chargement de votre bibliothèque…</p>
@@ -196,12 +201,12 @@ export function LibraryPage() {
                   <h3 className={styles.itemTitle}>{title}</h3>
                   {instructor && !instructor.includes("@") && <p className={styles.muted}>{instructor}</p>}
                   <div className={styles.progress}>
-                    <span><span>Progression</span><strong>{progress} %</strong></span>
+                    <LastLesson key={owner} owner={owner} id={course.id}/>{certificates.some(c=>c.courseId===course.id)&&<small>✓ Attestation obtenue</small>}<span><span>Progression</span><strong>{progress} %</strong></span>
                     <progress value={progress} max={100} aria-label={"Progression : " + title} />
                   </div>
                   <div className={styles.actions}>
                     <Link href={courseLearnHref(course)} prefetch={false} className={styles.cta}><Play className={styles.icon} aria-hidden="true" />
-                      {progress >= 100 ? "Revoir" : progress > 0 ? "Reprendre" : "Commencer"}</Link>
+                      {progress >= 100 ? "Revoir" : progress > 0 ? "Continuer" : "Commencer"}</Link>
                   </div>
                   <div className={styles.actions}>
                     <div className={styles.contact}><ContactInstructorButton courseId={course.id} compact label="Formateur" /></div>
@@ -217,7 +222,7 @@ export function LibraryPage() {
               const paid = paidByProduct.get(product.id);
               const paidDate = formatDate(paid?.createdAt);
               return <article key={product.id} className={styles.surface + " " + styles.item}>
-                <Cover source={product.image} kind="products" />
+                <Cover source={product.image} kind="products" label={product.typeLabel} />
                 <div>
                   <span className={styles.eyebrow}>{product.typeLabel || "Produit numérique"}</span>
                   <h3 className={styles.itemTitle}>{product.title || "Produit numérique"}</h3>

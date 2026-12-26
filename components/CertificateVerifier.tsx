@@ -6,33 +6,23 @@ import { Certificate } from '../types';
 import { generatePDFCertificate, triggerCelebrationConfetti } from '../utils/pdfGenerator';
 import { Award, Search, CheckCircle, ShieldCheck, Download, AlertCircle, Share2 } from 'lucide-react';
 
-// Base de vérification réelle (provenant de Supabase) — aucune donnée fictive.
-// Tant qu'aucun certificat réel n'est fourni, la recherche ne retourne rien.
-const CERTIFICATES_DATABASE: Certificate[] = [];
-
 export const CertificateVerifier: React.FC = () => {
   const [searchCode, setSearchCode] = useState('');
   const [foundCert, setFoundCert] = useState<Certificate | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
 
-  const handleSearch = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!searchCode.trim()) return;
-
-    const term = searchCode.trim().toUpperCase();
-    const result = CERTIFICATES_DATABASE.find(
-      c => c.id.toUpperCase() === term || c.studentName.toUpperCase().includes(term)
-    );
-
-    if (result) {
-      setFoundCert(result);
-      setErrorMsg('');
-      triggerCelebrationConfetti();
-    } else {
-      setFoundCert(null);
-      setErrorMsg(`Aucune attestation officielle trouvée pour le numéro ou nom : "${searchCode}". Veuillez vérifier le code tapé.`);
-    }
-  };
+  const verify=async (code:string)=>{
+ if(!code.trim())return;
+ setFoundCert(null);setErrorMsg("");
+ try{
+ const response=await fetch("/api/academy/certificates/verify?code="+encodeURIComponent(code.trim()),{cache:"no-store"});
+ const data=await response.json();
+ if(!response.ok){setErrorMsg(data.error||"Attestation introuvable.");return}
+ setFoundCert(data.certificate);triggerCelebrationConfetti()
+ }catch{setErrorMsg("Vérification indisponible. Réessayez.")}
+ };
+ React.useEffect(()=>{const code=new URLSearchParams(location.search).get("code");if(code){setSearchCode(code);void verify(code)}},[]);
+ const handleSearch=(e:React.FormEvent)=>{e.preventDefault();void verify(searchCode)};
 
   return (
     <section className="py-12 bg-slate-50 min-h-[600px]">
@@ -60,7 +50,7 @@ export const CertificateVerifier: React.FC = () => {
               type="text"
               value={searchCode}
               onChange={(e) => setSearchCode(e.target.value)}
-              placeholder="Ex: FORTIA-2026-CRYP-9482 ou Nom de l'apprenant..."
+              placeholder="Numéro de l’attestation"
               className="w-full bg-slate-50 text-xs font-semibold text-[#021231] placeholder-slate-400 pl-10 pr-4 py-3 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#D69E25]"
             />
           </div>

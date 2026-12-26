@@ -242,3 +242,18 @@
 @media(max-width:58rem) { .overviewGrid,.settingsCards { grid-template-columns:minmax(0,1fr); } }
 @media(max-width:48rem) { .roleGrid { grid-template-columns: minmax(0,1fr); } .roleTop { min-height:3.75rem; }.roleArt {height:3.3rem;} }
 @media(max-width:25rem) { .discovery {grid-template-columns:minmax(0,1fr) 4.1rem;padding:.9rem;} .discoveryText h3 {font-size:1.1rem;} }
+
+.library .hero { min-height:auto;padding:1rem 1.2rem;border-radius:1rem;background:linear-gradient(115deg,#021631,#10365e);color:white }
+.library .hero h1 {font-size:1.4rem;color:white;margin:.15rem 0}
+.library .hero .eyebrow {color:#ffcc59}
+.library .item {padding:.7rem;gap:.7rem}
+.library .item .actions {gap:.35rem;margin-top:.45rem}
+.library .item .cta {background:#06234a;color:white;border-radius:.8rem;min-height:2.25rem}
+.library .item progress {accent-color:#12833d}
+@media(max-width:600px){
+.library .item {grid-template-columns:30% minmax(0,1fr)}
+.library .cover {aspect-ratio:1/1}
+.library .item .eyebrow {display:none}
+.library .item .actions :is(button,a) {font-size:.72rem;padding:.45rem .55rem;min-height:2rem}
+.library .itemTitle {font-size:.92rem}
+}

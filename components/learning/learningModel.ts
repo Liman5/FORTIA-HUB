@@ -1,6 +1,6 @@
 import type { Certificate } from "@/lib/types";
 
-export type LearnLessonKind = "video" | "article" | "pdf" | "quiz";
+export type LearnLessonKind = "video" | "article" | "audio" | "pdf" | "quiz";
 
 export interface LearnLesson {
   id: string;
@@ -28,6 +28,8 @@ export interface LearnQuizResult {
   passed: boolean;
 }
 export interface LearnCourse {
+  policy: import("@/lib/data/pedagogy").Pedagogy;
+  cover: string;
   id: string;
   slug: string;
   title: string;
@@ -42,19 +44,40 @@ export interface LearnProgress {
   certificate: Certificate | null;
 }
 
-export function getLearnLessonKind(type: string, content: string, reference: string): LearnLessonKind {
+export function getLearnLessonKind(
+  type: string,
+  content: string,
+  reference: string,
+): LearnLessonKind {
+  if (type === "audio" || (type === "article" && content === "audio"))
+    return "audio";
   if (type === "quiz") return "quiz";
-  if (type === "pdf" || (type === "article" && (content.trim().toLowerCase() === "pdf" || /\.pdf(?:[?#]|$)/i.test(reference)))) return "pdf";
+  if (
+    type === "pdf" ||
+    (type === "article" &&
+      (content.trim().toLowerCase() === "pdf" ||
+        /\.pdf(?:[?#]|$)/i.test(reference)))
+  )
+    return "pdf";
   return type === "video" ? "video" : "article";
 }
 
-export function resolveInitialLesson(lessons: LearnLesson[], selected: string, remembered: string, completed: string[]) {
-  return ([selected, remembered]
-    .filter(Boolean)
-    .map((id) => lessons.find((lesson) => lesson.id === id))
-    .find(Boolean)
-    || lessons.find((lesson) => !completed.includes(lesson.id))
-    || lessons[0])?.id || "";
+export function resolveInitialLesson(
+  lessons: LearnLesson[],
+  selected: string,
+  remembered: string,
+  completed: string[],
+) {
+  return (
+    (
+      [selected, remembered]
+        .filter(Boolean)
+        .map((id) => lessons.find((lesson) => lesson.id === id))
+        .find(Boolean) ||
+      lessons.find((lesson) => !completed.includes(lesson.id)) ||
+      lessons[0]
+    )?.id || ""
+  );
 }
 
 export function toSafeYoutubeEmbed(raw: string): string | null {
@@ -65,10 +88,21 @@ export function toSafeYoutubeEmbed(raw: string): string | null {
     const path = url.pathname.split("/").filter(Boolean);
     let id = "";
     if (host === "youtu.be" && path.length === 1) id = path[0];
-    else if (["youtube.com", "www.youtube.com", "m.youtube.com", "www.youtube-nocookie.com"].includes(host)) {
+    else if (
+      [
+        "youtube.com",
+        "www.youtube.com",
+        "m.youtube.com",
+        "www.youtube-nocookie.com",
+      ].includes(host)
+    ) {
       if (path[0] === "watch") id = url.searchParams.get("v") || "";
       if (path[0] === "embed" || path[0] === "shorts") id = path[1] || "";
     }
-    return /^[A-Za-z0-9_-]{11}$/.test(id) ? "https://www.youtube-nocookie.com/embed/" + id : null;
-  } catch { return null; }
+    return /^[A-Za-z0-9_-]{11}$/.test(id)
+      ? "https://www.youtube-nocookie.com/embed/" + id
+      : null;
+  } catch {
+    return null;
+  }
 }

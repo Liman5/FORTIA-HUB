@@ -7,7 +7,8 @@ import { getLearnLessonKind, type LearnCourse, type LearnProgress } from "@/comp
 import { prisma } from "@/lib/prisma";
 import { publicCatalogueName } from "@/lib/data/explorer";
 import { getCurrentUser } from "@/lib/services/authSession";
-import { assertCourseAccess } from "@/lib/modules/academy/progress";
+import {readPolicy} from "@/lib/modules/academy/pedagogy";
+import { assertCourseAccess,computeCourseProgress } from "@/lib/modules/academy/progress";
 import { isAppError } from "@/lib/server/errors";
 
 export const dynamic = "force-dynamic";
@@ -33,8 +34,8 @@ export default async function Page({
 
   const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(slug);
   const course = await prisma.course.findFirst({
-    where: { isPublished: true, ...(uuid ? { OR: [{ slug }, { id: slug }] } : { slug }) },
-    select: { id: true, title: true, slug: true, categoryLabel: true, instructorName: true, price: true, isPublished: true },
+    where: { isPublished: true, moderationStatus:"ok", ...(uuid ? { OR: [{ slug }, { id: slug }] } : { slug }) },
+    select: { id: true,image:true, title: true, slug: true, categoryLabel: true, instructorId:true,instructorName: true, price: true, isPublished: true },
   });
   if (!course) notFound();
   try {
@@ -44,7 +45,7 @@ export default async function Page({
     throw error;
   }
 
-  const [chapters, quiz, finished, attempts, certificate] = await Promise.all([
+  const [chapters, quiz, finished, certificate] = await Promise.all([
     prisma.courseChapter.findMany({
       where: { courseId: course.id },
       orderBy: { displayOrder: "asc" },
@@ -65,19 +66,15 @@ export default async function Page({
       where: { userId: viewer.id, courseId: course.id },
       select: { lessonId: true },
     }),
-    prisma.courseQuizAttempt.findMany({
-      where: { userId: viewer.id, courseId: course.id },
-      orderBy: { createdAt: "desc" },
-      take: 20,
-      select: { score: true, total: true, passed: true },
-    }),
+
     prisma.certificate.findFirst({
       where: { userId: viewer.id, courseId: course.id },
       select: { certificateNumber: true, studentName: true, courseTitle: true, category: true, issueDate: true, grade: true, qrCodeUrl: true, verified: true },
     }),
   ]);
 
-  const serialized: LearnCourse = {
+  const [policy,summary]=await Promise.all([readPolicy(course.id),computeCourseProgress(viewer.id,course.id)]);
+  const serialized: LearnCourse = {policy,cover:course.image,
     id: course.id, slug: course.slug, title: course.title, category: course.categoryLabel, instructor: publicCatalogueName([course.instructorName], "Équipe pédagogique"),
     chapters: chapters.map((chapter) => ({
       id: chapter.id, title: chapter.title,
@@ -85,24 +82,22 @@ export default async function Page({
         const kind = getLearnLessonKind(lesson.type, lesson.content, lesson.videoUrl);
         return {
           id: lesson.id, title: lesson.title, duration: lesson.duration, kind,
-          content: kind === "article" ? lesson.content : "",
-          hasMedia: (kind === "video" || kind === "pdf") && Boolean(lesson.videoUrl.trim()),
+          content: kind === "article" ? lesson.content || (!/^(?:https?:|course-media)/.test(lesson.videoUrl)?lesson.videoUrl:"") : "",
+          hasMedia: (kind === "audio" || kind === "video" || kind === "pdf") && Boolean(lesson.videoUrl.trim()),
           videoProtected: kind === "video" && lesson.videoProtected,
         };
       }),
     })),
     // Neither answers/corrections nor private media references go into the client payload.
-    quiz: quiz.map((question) => ({
+    quiz: quiz.map((question,i) => ({
       id: question.id, question: question.question,
-      options: question.options.map((option) => ({ id: option.id, label: option.optionText })),
+      options: policy.rules[i]?.format==="Courte"?[]:question.options.map((option) => ({ id: option.id, label: option.optionText })),
     })),
   };
-  const bestQuiz = attempts
-    .map((item) => ({ ...item, percent: item.total > 0 ? Math.round(100 * item.score / item.total) : 0 }))
-    .sort((a, b) => b.percent - a.percent)[0] || null;
+
   const progress: LearnProgress = {
     completedLessonIds: finished.map((item) => item.lessonId),
-    bestQuiz,
+    bestQuiz:summary.bestQuiz,
     certificate: certificate ? { ...certificate, id: certificate.certificateNumber, courseId: course.id } : null,
   };
   return (

@@ -105,3 +105,13 @@
 
 .editorGroup { display:grid;gap:.9rem;padding:clamp(.85rem,3vw,1.2rem);border:1px solid var(--studio-line);border-radius:.95rem; }
 .editorGroup h4 { font-size:1.02rem;font-weight:820;letter-spacing:-.018em; }
+
+.editor [hidden]{display:none!important}
+.editor .steps{grid-template-columns:repeat(4,minmax(0,1fr));gap:.35rem}
+.steps button{width:100%;font-size:clamp(.68rem,2vw,.88rem);padding:.65rem .25rem;min-width:0;white-space:normal;overflow-wrap:anywhere}
+.editorGroup label{display:grid;gap:.35rem;min-width:0;font-size:.83rem;font-weight:650}
+.editorGroup :is(input:not([type=checkbox],[type=radio]),select,textarea){min-width:0;width:100%;background:var(--studio-soft);color:var(--studio-ink);padding:.72rem;border:1px solid var(--studio-line);border-radius:.65rem}
+.editorGroup input{accent-color:#d59b1d}
+.editorGroup button{min-height:38px;padding:.5rem}
+.editorGroup [draggable=true]{border-bottom:1px solid var(--studio-line);padding-block:.55rem;cursor:grab}
+.editorGroup video,.editorGroup iframe{width:100%;max-height:52vh}
