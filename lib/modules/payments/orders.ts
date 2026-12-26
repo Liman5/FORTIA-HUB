@@ -265,6 +265,7 @@ export async function markOrderPaid(
       });
 
       if (updated.count === 1) {
+        justPaid=true;
         transitioned = true;
         for (const item of order.items) {
           if (item.itemType !== "product" || !item.resourceId) continue;
@@ -302,7 +303,7 @@ export async function markOrderPaid(
     // Droits accordés dans la MÊME transaction que la confirmation :
     // un paiement « Paye » ne peut plus exister sans ses entitlements.
     if (transitioned) {
-      await grantOrderEntitlements(order.id, order.buyerUserId!, options.paymentId, order.items, tx);
+      await grantOrderEntitlements(order.id, order.buyerUserId!, options.paymentId, order.items, tx,!justPaid);
 
       // Devis du chat réglé : il devient « payé » (le bandeau d'accès au
       // contenu s'affiche alors dans la conversation).
@@ -315,7 +316,7 @@ export async function markOrderPaid(
           data: { status: "paid", paidAt: new Date() },
         });
       }
-      justPaid = true;
+
     }
   });
 
@@ -362,7 +363,7 @@ async function grantOrderEntitlements(
     quantity: number;
     metadata: unknown;
   }>,
-  db: EntitlementDb
+  db: EntitlementDb, replay=false
 ) {
   for (const item of items) {
     const metadata = (item.metadata || {}) as Record<string, unknown>;
@@ -411,6 +412,13 @@ async function grantOrderEntitlements(
       item.itemType === "feature"
     ) {
       if (!item.resourceId) continue;
+      // Repair a missing grant on replay, but never reactivate a revoked or expired one.
+      if(replay && (item.itemType==="course"||item.itemType==="product") && await db.entitlement.findUnique({
+       where:{userId_resourceType_resourceId:{userId,resourceType:item.itemType,resourceId:item.resourceId}},select:{id:true}
+      }))continue;
+      if(item.itemType==="course"){
+       await db.courseEnrollment.upsert({where:{userId_courseId:{userId,courseId:item.resourceId}},create:{userId,courseId:item.resourceId},update:{}})
+      }
       await grantEntitlement(
         {
           userId,

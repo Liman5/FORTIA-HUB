@@ -33,13 +33,14 @@ const CART_STORAGE_KEY = "fortia_cart";
 
 export interface CommerceDomainDeps {
   isUserLoggedIn: boolean;
+  sessionChecking:boolean;
   userProfile: UserProfile;
   setUserProfile: React.Dispatch<React.SetStateAction<UserProfile>>;
   setMarketplaceOrders: React.Dispatch<React.SetStateAction<MarketplaceOrder[]>>;
 }
 
 export function useCommerceDomain({
-  isUserLoggedIn,
+  isUserLoggedIn,sessionChecking,
   userProfile,
   setUserProfile,
   setMarketplaceOrders,
@@ -85,9 +86,9 @@ export function useCommerceDomain({
   }, [cartItems, cartHydrated]);
 
   useEffect(()=>{
-    if(!cartHydrated||!isUserLoggedIn||!userProfile.id)return;
+    if(sessionChecking||!cartHydrated||!isUserLoggedIn||!userProfile.id)return;
     setCartItems(items=>reconcileCart(items,userProfile));
-  },[cartHydrated,isUserLoggedIn,userProfile,cartItems]);
+  },[sessionChecking,cartHydrated,isUserLoggedIn,userProfile,cartItems]);
   // --- Panier ---
   const addToCart = useCallback((item: CartItem) => {
     // Aucune fenêtre ne s'ouvre : le compteur de l'en-tête s'incrémente et le

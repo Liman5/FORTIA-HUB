@@ -143,6 +143,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
 
   // ===== DOMAINE « PANIER & PAIEMENT » (lib/store/domains/useCommerceDomain.ts) =====
   const commerce = useCommerceDomain({
+    sessionChecking:auth.sessionChecking,
     isUserLoggedIn,
     userProfile,
     setUserProfile,
