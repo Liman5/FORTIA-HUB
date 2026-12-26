@@ -1,4 +1,5 @@
 "use client";
+import {PurchaseSuccess} from "@/components/PurchaseSuccess";
 
 // ============================================================
 // FORTIA HUB — ÉTAPE « PAIEMENT » (composant de PAGE, réutilisable)
@@ -11,7 +12,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, CheckCircle2, Clock3, Download, Loader2, Lock, ShieldCheck, Smartphone } from "lucide-react";
+import { ArrowLeft, ArrowRight, Clock3, Download, Loader2, Lock, ShieldCheck, Smartphone } from "lucide-react";
 import type { CartItem, MarketplaceOrder } from "@/lib/types";
 import { apiWritePlatform } from "@/lib/services/platformWrite";
 import { createCheckout, fetchPaymentProviders } from "@/lib/services/paymentsClient";
@@ -230,15 +231,17 @@ export const CheckoutStep: React.FC<CheckoutStepProps> = ({
 
     return (
       <section className={styles.centerCard} aria-labelledby="checkout-done">
-        <span className={styles.successIcon}><CheckCircle2 aria-hidden="true" /></span>
-        <h2 id="checkout-done">{isQuote ? "Demande de devis enregistrée" : "Commande confirmée"}</h2>
+        <PurchaseSuccess/>
+        <h2 id="checkout-done">{isQuote ? "Demande de devis enregistrée" : "Achat réussi !"}</h2>
         <p>{isQuote ? "Votre demande a été transmise à Fortia Hub. Aucun paiement n’a été effectué." : "Votre paiement a été confirmé. Vos accès sont disponibles dans votre bibliothèque."}</p>
         <dl className={styles.resultDetails}>
           <div><dt>Référence</dt><dd>{currentOrder.orderNumber}</dd></div>
           {!isQuote && settledAmount && <div><dt>Montant réglé</dt><dd>{formatGatewayAmount(settledAmount.totalMinor, settledAmount.currency)}</dd></div>}
         </dl>
+        {!isQuote&&<>{cartItems.map(i=><div key={i.id} className="flex items-center gap-3 text-left">{i.image&&<img src={i.image} alt="" className="w-20 h-16 rounded-xl object-cover"/>}<strong>{i.title}</strong></div>)}<p>Les articles achetés sont retirés du panier à la synchronisation.</p></>}
         {!isQuote && (
           <div className={styles.actions}>
+            {cartItems.filter(i=>i.type==="course").map(i=><Link className={styles.primary} key={i.id} href={"/course/"+encodeURIComponent(i.id)+"/learn"}>Commencer la formation · {i.title}</Link>)}
             <Link className={styles.primary} href="/library">Ouvrir ma bibliothèque <ArrowRight aria-hidden="true" /></Link>
             {currentOrder.status === "Payé" && currentOrder.id && (
               <button type="button" className={styles.secondary} onClick={async () => {

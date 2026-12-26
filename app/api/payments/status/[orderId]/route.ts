@@ -81,7 +81,7 @@ export async function GET(
       const resourceId = String(item.resourceId || "");
       if (item.itemType === "course") {
         const slug = courseSlugs.get(resourceId);
-        return slug ? `/course/${encodeURIComponent(slug)}` : "/library";
+        return slug ? `/course/${encodeURIComponent(slug)}/learn` : "/library";
       }
       if (item.itemType === "product") {
         const slug = productSlugs.get(resourceId);

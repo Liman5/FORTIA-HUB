@@ -341,17 +341,17 @@ export async function getCurrentUser(request: NextRequest): Promise<{
   const safeArray = (v: any): any[] => (Array.isArray(v) ? v : []);
   let progress: Record<string, number> = {};
   try {
-    const parsed = JSON.parse(String(user.courseProgress || "{}"));
+    const parsed = typeof user.courseProgress==="string"?JSON.parse(user.courseProgress):user.courseProgress;
     if (parsed && typeof parsed === "object") progress = parsed;
   } catch {}
   let certificates: any[] = [];
   try {
-    const parsed = JSON.parse(String(user.earnedCertificates || "[]"));
+    const parsed = typeof user.earnedCertificates==="string"?JSON.parse(user.earnedCertificates):user.earnedCertificates;
     if (Array.isArray(parsed)) certificates = parsed;
   } catch {}
   let paymentHistory: any[] = [];
   try {
-    const parsed = JSON.parse(String(user.paymentHistory || "[]"));
+    const parsed = typeof user.paymentHistory==="string"?JSON.parse(user.paymentHistory):user.paymentHistory;
     if (Array.isArray(parsed)) paymentHistory = parsed;
   } catch {}
 

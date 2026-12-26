@@ -100,6 +100,7 @@ export function CartPage() {
             totalAmountUsd={checkoutTotal}
             displayRate={rate}
             onPaymentSuccess={(order) => {
+              setPaidItems(checkoutItems);
               handlePaymentSuccess(order);
               setCompleted(order.status === "En attente API" ? "quote" : "payment");
             }}

@@ -13,6 +13,7 @@ import {
   resolveCommissionRule,
   type SaleScope,
 } from "@/lib/server/commissions";
+import { activeRight } from "@/lib/data/ownedItems";
 import { grantEntitlement, type EntitlementDb } from "./entitlements";
 import { fromMinorUnits } from "./money";
 import { resolveOrderItems } from "./pricing";
@@ -60,6 +61,12 @@ export async function createOrder(input: CreateOrderInput): Promise<CreateOrderR
   }
 
   const pricing = await resolveOrderItems(input.items);
+  const resources=pricing.items.flatMap(i=>(i.type==="course"||i.type==="product")&&i.resourceId?[{resourceType:i.type,resourceId:i.resourceId}]:[]);
+  if(resources.length){
+   const grants=await prisma.entitlement.findMany({where:{userId:buyer.userId,OR:resources}});
+   const existing=await prisma.courseEnrollment.findFirst({where:{userId:buyer.userId,courseId:{in:resources.filter(i=>i.resourceType==="course"&&!grants.some(g=>g.resourceType==="course"&&g.resourceId===i.resourceId)).map(i=>i.resourceId)}}});
+   if(existing||grants.some(g=>activeRight(g))||new Set(resources.map(i=>i.resourceType+i.resourceId)).size!==resources.length)throw new PaymentError(409,"ALREADY_OWNED","Article en double ou déjà dans votre bibliothèque.");
+  }
 
   // Achat de stockage ou frais de centre : le centre doit appartenir à l'acheteur.
   for (const item of pricing.items) {

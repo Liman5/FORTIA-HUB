@@ -104,12 +104,15 @@ export function useAuthDomain({ setNotifications }: AuthDomainDeps) {
   useEffect(() => {
     let mounted = true;
 
+    let generation=0;
     async function syncSession() {
+      const request=++generation;
       try {
-        const res = await fetch("/api/auth/session");
+        const res = await fetch("/api/auth/session",{cache:"no-store"});
+        if(request!==generation||!mounted)return;
         if (res.ok) {
           const data = await res.json();
-          if (mounted && data?.user) {
+          if (mounted && request===generation && data?.user) {
             setInboxOwner(String(data.user.id || ""));
             setIsUserLoggedIn(true);
             setUserProfile((prev) => {
@@ -128,7 +131,7 @@ export function useAuthDomain({ setNotifications }: AuthDomainDeps) {
             fetch("/api/me", { cache: "no-store" })
               .then((r) => r.json())
               .then((me) => {
-                if (!mounted || !me?.success) return;
+                if (!mounted || request!==generation || !me?.success) return;
                 setMyOrders((me.orders || []) as MarketplaceOrder[]);
                 // Normalisation : la base renvoie `isRead`, l'interface attend `read`.
                 // Sans cela, une notification lue réapparaissait comme non lue.
@@ -156,7 +159,14 @@ export function useAuthDomain({ setNotifications }: AuthDomainDeps) {
     }
 
     syncSession();
+    const refresh=()=>{if(!document.hidden)void syncSession()};
+    window.addEventListener("fortia:rights",refresh);
+    document.addEventListener("visibilitychange",refresh);
+    window.addEventListener("pageshow",refresh);
     return () => {
+      window.removeEventListener("fortia:rights",refresh);
+      document.removeEventListener("visibilitychange",refresh);
+      window.removeEventListener("pageshow",refresh);
       mounted = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

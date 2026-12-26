@@ -1,3 +1,5 @@
+import { prisma } from "@/lib/prisma";
+import {ownership} from "@/lib/data/ownedItems";
 import { NextRequest, NextResponse } from "next/server";
 import {
   clearSessionCookie,
@@ -27,8 +29,16 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const twoFactorEnabled = await isTwoFactorEnabled(user.id);
-    const response = NextResponse.json({ success: true, user: { ...user, twoFactorEnabled } });
+    const [twoFactorEnabled,rights,enrollments,certificates]=await Promise.all([
+ isTwoFactorEnabled(user.id),
+ prisma.entitlement.findMany({where:{userId:user.id,resourceType:{in:["course","product"]}},select:{resourceType:true,resourceId:true,status:true,startsAt:true,expiresAt:true}}),
+ prisma.courseEnrollment.findMany({where:{userId:user.id},select:{courseId:true,progress:true}}),
+ prisma.certificate.findMany({where:{userId:user.id},select:{certificateNumber:true,courseId:true,studentName:true,courseTitle:true,category:true,issueDate:true,grade:true,qrCodeUrl:true,verified:true}})
+ ]);
+ const access=ownership([...user.enrolledCourseIds,...enrollments.map(e=>e.courseId)],user.purchasedProductIds,rights);
+ const courseProgress={...user.courseProgress,...Object.fromEntries(enrollments.map(e=>[e.courseId,e.progress]))};
+ const earnedCertificates=[...certificates.map(c=>({...c,id:c.certificateNumber})),...user.earnedCertificates.filter(c=>!certificates.some(row=>row.certificateNumber===c.id))];
+ const response = NextResponse.json({success:true,user:{...user,...access,courseProgress,earnedCertificates,twoFactorEnabled}},{headers:{"Cache-Control":"private, no-store"}});
 
     // Renouvellement glissant : l'app reste connectée tant qu'elle est utilisée.
     const extended = await extendSessionIfNeeded(request);

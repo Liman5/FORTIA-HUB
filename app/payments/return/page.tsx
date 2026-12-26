@@ -1,4 +1,5 @@
 "use client";
+import {PurchaseSuccess} from "@/components/PurchaseSuccess";
 
 // ============================================================
 // FORTIA HUB — RETOUR DU FOURNISSEUR DE PAIEMENT
@@ -11,7 +12,7 @@
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { CheckCircle2, Clock, XCircle, RotateCcw, Download } from "lucide-react";
+import { Clock, XCircle, RotateCcw, Download } from "lucide-react";
 import { downloadOrderReceipt } from "@/lib/services/receiptsClient";
 import styles from "@/components/checkout.module.css";
 
@@ -59,6 +60,7 @@ function ReturnContent() {
             return;
           }
           setNeedsLogin(false);
+          if(json.data.paymentStatus!=="pending")clearInterval(timer);
           setOrder(json.data);
           setState("ready");
         })
@@ -77,6 +79,7 @@ function ReturnContent() {
   }, [orderId, token]);
 
   const paid = order?.paymentStatus === "paid";
+  useEffect(()=>{if(paid||order?.paymentStatus==="refunded")window.dispatchEvent(new Event("fortia:rights"))},[paid,orderId,order?.paymentStatus]);
   const pending = order?.paymentStatus === "pending";
   const failed = order?.paymentStatus === "failed" || order?.paymentStatus === "cancelled";
   const refunded = order?.paymentStatus === "refunded";
@@ -156,7 +159,7 @@ function ReturnContent() {
           className={styles.resultIcon} data-tone={paid ? "success" : failed ? "error" : refunded ? "info" : "warn"}
         >
           {paid ? (
-            <CheckCircle2 aria-hidden="true" />
+            <PurchaseSuccess/>
           ) : failed ? (
             <XCircle aria-hidden="true" />
           ) : refunded ? (
@@ -169,7 +172,7 @@ function ReturnContent() {
         <div className="space-y-1.5">
           <h1 id="payment-return-title">
             {paid
-              ? "Paiement confirmé"
+              ? "Achat réussi !"
               : failed
                 ? "Paiement non abouti"
                 : refunded
@@ -248,6 +251,7 @@ function ReturnContent() {
         )}
 
         <div className={styles.actions}>
+          {paid && <Link className={styles.secondary} href="/library">Voir ma bibliothèque</Link>}
           {paid && orderId && (
             <button
               type="button"
@@ -281,7 +285,7 @@ function ReturnContent() {
             href={paid ? (authed === false ? "/" : purchaseHref) : "/cart"}
             className={styles.primary}
           >
-            {paid ? (authed === false ? "Ouvrir FORTIA HUB" : "Accéder à mon achat") : "Retour au panier"}
+            {paid ? (authed === false ? "Ouvrir FORTIA HUB" : purchaseHref.endsWith("/learn")?"Commencer la formation":"Accéder à mon achat") : "Retour au panier"}
           </Link>
           {/* Lien « Accueil » masqué quand la session n'est pas présente ici :
               on ne renvoie pas l'utilisateur vers une page qui lui dirait

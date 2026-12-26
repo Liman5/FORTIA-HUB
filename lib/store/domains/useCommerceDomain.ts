@@ -25,6 +25,7 @@ import type {
   MarketplaceOrder,
   UserProfile,
 } from "@/lib/types";
+import { reconcileCart } from "@/lib/data/ownedItems";
 import { trackProductEvent } from "@/lib/services/track";
 
 /** Clé de stockage local du panier : le panier survit au rechargement de /cart. */
@@ -83,6 +84,10 @@ export function useCommerceDomain({
     } catch (e) {}
   }, [cartItems, cartHydrated]);
 
+  useEffect(()=>{
+    if(!cartHydrated||!isUserLoggedIn||!userProfile.id)return;
+    setCartItems(items=>reconcileCart(items,userProfile));
+  },[cartHydrated,isUserLoggedIn,userProfile,cartItems]);
   // --- Panier ---
   const addToCart = useCallback((item: CartItem) => {
     // Aucune fenêtre ne s'ouvre : le compteur de l'en-tête s'incrémente et le
@@ -108,8 +113,9 @@ export function useCommerceDomain({
       // Phase 2 : le SERVEUR est la seule source de vérité des droits.
       // Aucune écriture locale de `enrolledCourseIds` / `purchasedProductIds` :
       // les entitlements sont accordés par le webhook de paiement vérifié.
-      setMarketplaceOrders((prev) => [order, ...prev]);
-      setCartItems([]);
+      setMarketplaceOrders((prev) => [order, ...prev.filter(o=>o.id!==order.id)]);
+      if(order.status==="Payé")window.dispatchEvent(new Event("fortia:rights"));
+      if(order.status==="En attente API")setCartItems(items=>items.filter(i=>i.type!=="service"));
     },
     [setMarketplaceOrders, setCartItems]
   );
