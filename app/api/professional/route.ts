@@ -1,3 +1,4 @@
+import {hasWallet} from "@/lib/data/professionalWorkspace";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/services/authSession";
 import {
@@ -98,6 +99,10 @@ export const GET = withApiRoute(async (req) => {
     }),
     prisma.siteContent.findFirst({ select: { fcfaRate: true } }),
   ]);
+  if(!target&&!hasWallet(stores,centers,courses.length)){
+    if(params.get("view")==="wallet")throw forbiddenError();
+    return reply({name:u.name,kyc:false,rate:config?.fcfaRate,stores:[],centers:[],storage:{capacity:0,used:0,products:0,retained:0,files:0},counts:{product:0,course:0,students:0},rows:[],publications:[]});
+  }
   const storeIds = stores.map((s) => s.id);
   const products = await prisma.product.findMany({
     where: {
@@ -288,7 +293,7 @@ export const GET = withApiRoute(async (req) => {
         id: i.id,
         ref,
         at,
-        title: i.title,
+        title: i.title,resourceId:i.resourceId,
         gross: i.totalMinor,
         fee,
         net: i.totalMinor - fee,

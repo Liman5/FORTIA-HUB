@@ -348,3 +348,11 @@
   .operationAmount { font-size:.86rem; }
   .operationStatus { padding-left:33px; }
 }
+
+.scope .balance{background:var(--pro-bg);border:1px solid var(--pro-border);border-radius:18px;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:16px}
+.balance strong{display:block;font-size:clamp(21px,5vw,36px);letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.balance button{padding:12px;border-radius:22px;background:var(--pro-soft);color:var(--pro-ink);font-weight:700;flex:none}
+.scope .chart button{padding:0;background:transparent;border:0;color:inherit;cursor:pointer}
+.scope .chart button[aria-pressed=true]{background:var(--pro-soft);border-radius:9px}
+.scope>header:global(.fh-banner){margin:10px 0 14px}
+.scope>header:global(.fh-banner) h1{color:white;font-size:clamp(24px,6vw,36px)}

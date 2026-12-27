@@ -16,3 +16,8 @@ export function professionalCanWithdraw(data: ProData, storeId: string | undefin
   const store = data.stores.find(s => s.id === storeId);
   return !!store && store.status === "active" && !store.reconciliationRequired && Number.isSafeInteger(store.available) && store.available >= 2000;
 }
+
+export function hasWallet(stores:readonly {status:string}[],centers:readonly {status:string}[],courses:number){
+ return courses>0||[...stores,...centers].some(item=>["active","suspended","banned"].includes(item.status));
+}
+export function walletLabel(language:string){return language.startsWith("en")?"Wallet":"Portefeuille"}

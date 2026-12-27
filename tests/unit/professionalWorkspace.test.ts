@@ -27,3 +27,13 @@ test("withdrawal UI cannot target an unknown, inactive or unproven store", () =>
   assert.equal(professionalCanWithdraw({...base,kyc:false},"own"),false);
   for (const s of [{status:"pending"},{available:1999},{reconciliationRequired:true},{available:2000.1}]) assert.equal(professionalCanWithdraw({...base, stores:[{...base.stores[0],...s}]},"own"),false);
 });
+
+import {hasWallet,walletLabel} from "../../lib/data/professionalWorkspace";
+test("Portefeuille limité aux activités professionnelles, consultable après suspension",()=>{
+  assert.equal(hasWallet([],[],0),false);
+  assert.equal(hasWallet([{status:"pending"}],[],0),false);
+  assert.equal(hasWallet([],[{status:"suspended"}],0),true);
+  assert.equal(hasWallet([{status:"active"}],[],0),true);
+  assert.equal(walletLabel("fr"),"Portefeuille");
+  assert.equal(walletLabel("en"),"Wallet");
+});

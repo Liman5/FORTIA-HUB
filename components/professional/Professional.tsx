@@ -1,4 +1,6 @@
 "use client";
+import {Atelier} from "../Atelier";
+import {hasWallet,walletLabel} from "@/lib/data/professionalWorkspace";
 import { useEffect, useState, useRef } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
@@ -67,6 +69,7 @@ export function Professional({ tab: requestedTab, storeId }: { tab: string; stor
   const router = useRouter();
   const { isUserLoggedIn, userProfile, sessionChecking } = useAuth();
   const [snapshot, set] = useState<{ owner: string; payload: ProData }>();
+  const [denied,deny]=useState(false);
   const [error, report] = useState(false);
   const [settingsArea, setSettingsArea] = useState<"shop" | "center" | null>(requestedTab === "shop" ? "shop" : null);
   const [reviewType, setReviewType] = useState<"product" | "course">("product");
@@ -87,9 +90,9 @@ export function Professional({ tab: requestedTab, storeId }: { tab: string; stor
       if (c.signal.aborted || (!force && Date.now() - lastLoad < 20000)) return;
       if (inFlight) { if (force) pending = true; return; }
       inFlight = true;
-      fetch("/api/professional", { cache: "no-store", signal: c.signal })
-        .then(r => { if (!r.ok) throw Error(); return r.json(); })
-        .then(v => { if (!c.signal.aborted) { set({owner: owner!, payload: v}); report(false); lastLoad = Date.now(); } })
+      fetch(walletMode?"/api/professional?view=wallet":"/api/professional", { cache: "no-store", signal: c.signal })
+        .then(r => { if(!c.signal.aborted&&r.status===403){set(undefined);deny(true)} if (!r.ok) throw Error(); return r.json(); })
+        .then(v => { if (!c.signal.aborted) { deny(false);set({owner: owner!, payload: v}); report(false); lastLoad = Date.now(); } })
         .catch(() => { if (!c.signal.aborted) report(true); })
         .finally(() => { inFlight = false; if (pending && !c.signal.aborted) { pending = false; load(); } });
     }
@@ -100,18 +103,21 @@ export function Professional({ tab: requestedTab, storeId }: { tab: string; stor
     window.addEventListener("fortia:wallet", changed);
     window.addEventListener("focus", focused);
     return () => { c.abort(); refresh.current = () => {}; window.removeEventListener("fortia:wallet", changed); window.removeEventListener("focus", focused); };
-  }, [owner]);
+  }, [owner,walletMode]);
+  const walletTitle=walletLabel("fr");
+  if(owner&&denied&&walletMode)return <section className={s.scope}><h2>Accès réservé aux professionnels</h2><Link className={s.pill} href="/member">Mon compte</Link></section>;
   if (!owner || !data || sessionChecking) return <div className={s.scope}><section className={s.panel}>
-    <h2>{walletMode ? "FORTIA WALLET" : "Mon espace professionnel"}</h2>
+    <h2>{walletMode ? walletTitle : "Mon espace professionnel"}</h2>
     {sessionChecking ? <p role="status">Chargement de votre compte…</p> : !owner ? <Link href="/login" className={s.pill}>Se connecter</Link> : error ? <button className={s.pill} onClick={() => refresh.current()}>Réessayer</button> : <p role="status">Chargement de vos activités…</p>}
   </section></div>;
+  const allowed=hasWallet(data.stores,data.centers,data.counts.course);
   const activeStore = data.stores.find(x => x.status === "active" && (!storeId || x.id === storeId));
   const canTeach = data.centers.some(x => x.status === "active");
   const vendorProps = {embedded:true, storeId:activeStore?.id || storeId || (requestedTab === "withdraw" ? "unavailable" : undefined), available:activeStore?.available || 0};
   const warning = error && <div className={s.panel} role="status">Actualisation indisponible. <button className={s.pill} onClick={() => refresh.current()}>Réessayer</button></div>;
   if (walletMode) return <div className={`${s.scope} ${s.walletScope}`}>
     <Link className={s.pill} href="/professional"><ArrowLeft size={16}/> Espace professionnel</Link>
-    <header className={s.hero}><div><small>FORTIA HUB · {data.name}</small><h1>FORTIA WALLET</h1><p className={s.heroText}>Solde, commissions, retraits et historique.</p></div><Wallet size={30}/></header>
+    <header className="fh-banner"><div><small>FORTIA WALLET</small><h1>{walletTitle}</h1></div><Atelier motif="wallet" width={124}/></header>
     <div className={s.stack}>{warning}<Financial data={data} tab="wallet"/>
       {requestedTab === "withdraw" && (professionalCanWithdraw(data, storeId)
         ? <Vendor key={"withdraw:"+storeId} section="withdraw" {...vendorProps}/>
@@ -133,9 +139,9 @@ export function Professional({ tab: requestedTab, storeId }: { tab: string; stor
     <div className={s.frame}>
       <nav className={`${s.nav} ${tab === "home" ? s.homeNav : s.subNav}`} aria-label="Gestion professionnelle">
         {tabs.map(([id,name,Icon]) => <Link key={id} href={href(id)} aria-current={tab === id ? "page" : undefined}><Icon size={17}/><span>{name}</span></Link>)}
-        <Link className={s.walletLink} href={href("wallet")}><Wallet size={17}/><span>FORTIA WALLET</span><ArrowUpRight size={14}/></Link>
+        {allowed&&<Link className={s.walletLink} href={href("wallet")}><Wallet size={17}/><span>{walletTitle}</span><ArrowUpRight size={14}/></Link>}
       </nav>
-      {tab !== "home" && <label className={s.mobileNav}><span>Aller à une rubrique</span><select value={tab} onChange={e => router.push(href(e.target.value))}>{tabs.map(([id,name]) => <option key={id} value={id}>{name}</option>)}<option value="wallet">FORTIA WALLET</option></select></label>}
+      {tab !== "home" && <label className={s.mobileNav}><span>Aller à une rubrique</span><select value={tab} onChange={e => router.push(href(e.target.value))}>{tabs.map(([id,name]) => <option key={id} value={id}>{name}</option>)}{allowed&&<option value="wallet">{walletTitle}</option>}</select></label>}
       <div className={s.stack}>
         {warning}
         {["home","sales"].includes(tab) && <Financial key={tab} data={data} tab={tab}/>}
@@ -209,6 +215,8 @@ export function Financial({
     [state, status] = useState(""),
     [nature, op] = useState(""),
     [limit, more] = useState(20);
+  const [hidden,hide]=useState(false);
+  const [month,pickMonth]=useState<number|null>(null);
   const kind = kindScope ?? kindFilter;
   const rows = professionalRows(data.rows, kind, tab === "wallet" || !!admin);
   const tx = rows.filter(
@@ -221,7 +229,7 @@ export function Financial({
   const unresolved = rows.filter(r => r.state === "reconciliation").length;
   const sum = (rs: LedgerRow[], field: "gross" | "net" | "fee" = "net") =>
     rs.reduce((n, r) => n + r[field], 0);
-  const cash = (n: number) => formatDisplayUsd(n/100,{rate:data.rate,showSecondaryUsd:false,displayCurrency});
+  const cash = (n: number) => hidden?"••••":formatDisplayUsd(n/100,{rate:data.rate,showSecondaryUsd:false,displayCurrency});
   const available =
     kind === "course" ? 0 : data.stores.reduce((n, r) => n + r.available, 0);
   const standardCards = [
@@ -231,7 +239,7 @@ export function Financial({
       ? [
           ["Disponible au retrait", kind === "course" ? "Non ouvert" : cash(available), ShieldCheck],
           ["En attente", cash(sum(sales.filter(r => r.state === "pending"))), Hourglass],
-          ["Commissions", cash(sum(sales, "fee")), ReceiptText],
+          
           [
             "Bloqué",
             cash(sum(sales.filter((r) => r.state === "blocked"))),
@@ -310,7 +318,7 @@ export function Financial({
     ["Revenus nets enregistrés", cash(sum(sales)), ChartNoAxesCombined],
     ["Stockage utilisé", `${sizeLabel(data.storage.used)} / ${sizeLabel(data.storage.capacity)}`, HardDrive],
   ];
-  const cards = summaryOnly && kindScope ? scopedCards : standardCards;
+  const cards = summaryOnly && kindScope ? scopedCards : tab==="wallet"?standardCards.filter(([title])=>!["Chiffre d’affaires brut","Disponible au retrait","Remboursements bruts"].includes(title)):standardCards;
   const metrics = <div className={s.metrics}>
     {cards.map(([title, value, Icon]) => <div key={title} className={s.metric}>
       <i aria-hidden="true"><Icon size={19}/></i><span>{title}</span><strong>{value}</strong>
@@ -335,7 +343,8 @@ export function Financial({
   const max = Math.max(1, ...months.flatMap((m) => m.parts));
   return (
     <div className={s.stack}>
-      {tab !== "home" && <div className={s.filter}>
+      {tab==="wallet"&&<div className={s.balance}><div><small>Disponible au retrait</small><strong>{kind==="course"?"Non ouvert":cash(available)}</strong></div><button type="button" onClick={()=>hide(!hidden)} aria-pressed={hidden}>{hidden?"Afficher":"Masquer"}</button></div>}
+      {<div className={s.filter}>
         {[
           ["", "Tout"],
           ["product", "Produits numériques"],
@@ -346,13 +355,13 @@ export function Financial({
           </button>
         ))}
       </div>}
-      <p>Les ventes enregistrées peuvent inclure des paiements sandbox. Ces paiements de test ne génèrent pas de solde réellement retirable.</p>
+      {rows.some(r=>r.paymentMode==="sandbox")&&<p>Les paiements de test inclus dans les ventes ne sont pas retirables.</p>}
       {metrics}
       {tab === "wallet" && (
         <section className={s.panel}>
-          <p>
-            Les deux activités partagent ce portefeuille consultatif. Les retraits sont ouverts pour les boutiques actives uniquement, après déduction des retenues et demandes en cours. Les commissions de formation libérées ne sont pas encore retirables, dans l’attente d’un rapprochement comptable et d’un circuit de retrait validé. Les écritures hors USD sans preuve de conversion, remboursements partiels et frais externes non communiqués ne sont pas ventilés.
-          </p>
+          <details><summary>Conditions et moyens de retrait</summary><p>
+            Moyens proposés dans la demande de retrait : Wave, Orange Money, PayPal et USDT TRC20. Les retraits sont ouverts pour les boutiques actives uniquement, après déduction des retenues et demandes en cours. Les commissions de formation libérées ne sont pas encore retirables, dans l’attente d’un rapprochement comptable et d’un circuit de retrait validé. Les écritures hors USD sans preuve de conversion, remboursements partiels et frais externes non communiqués ne sont pas ventilés.
+          </p></details>
           {kind !== "course" && data.stores.map(store => (
             <div key={store.id} className={s.row}>
               <p>{store.name} · {store.reconciliationRequired ? "Retrait suspendu : retenues à rapprocher" : cash(store.available)}</p>
@@ -374,8 +383,8 @@ export function Financial({
             <span className={s.legend}>Formations</span>
           </div>
           <div className={s.chart}>
-            {months.map((m) => (
-              <div key={m.label}>
+            {months.map((m,index) => (
+              <button type="button" key={m.label} aria-pressed={index===month} onClick={()=>pickMonth(index===month?null:index)}>
                 <section>
                   {m.parts.map((n, i) => (
                     <i
@@ -386,9 +395,10 @@ export function Financial({
                   ))}
                 </section>
                 <small>{m.label}</small>
-              </div>
+              </button>
             ))}
           </div>
+          {month!==null&&<p role="status">{months[month].label} · Produits {cash(months[month].parts[0])} · Formations {cash(months[month].parts[1])}</p>}
           <details>
             <summary>Montants mensuels</summary>
             {months.map((m) => (
@@ -454,7 +464,7 @@ export function Financial({
             </p>
             <p>
               {new Date(r.at).toLocaleString("fr-FR")} · Net{" "}
-              {(r.net / 100).toFixed(2)} USD
+              {hidden?"••••":(r.net / 100).toFixed(2)+" USD"}
             </p>
             {r.nature !== "payout" && (
               <p>
@@ -489,11 +499,7 @@ export function Financial({
               )}
           </details>
         ))}
-        {tab === "home" ? (
-          <Link className={s.pill} href={href("wallet")}>
-            Voir FORTIA WALLET
-          </Link>
-        ) : (
+        {tab !== "home" && (
           tx.length > limit && (
             <button className={s.pill} onClick={() => more(limit + 20)}>
               Afficher la suite

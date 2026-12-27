@@ -15,6 +15,7 @@ export const saleLabels = {
   historical: "Historique",
 };
 export type LedgerRow = {
+  resourceId?:string;
   id: string;
   ref: string;
   kind: "course" | "product";
