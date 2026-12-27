@@ -73,7 +73,7 @@ export function LibraryPage() {
     const params = new URLSearchParams(window.location.search);const initial=params.get("onglet");if(params.get("mode")==="offline")changeMode("Hors connexion");
     if (tabs.some(option => option.id === initial)) setTab(initial as Tab);
   }, []);
-  const owner = isUserLoggedIn ? userProfile?.id || userProfile?.email || "" : "";
+  const owner = isUserLoggedIn ? userProfile?.id || "" : "";
   const ids = useMemo(() => Array.from(new Set((userProfile?.enrolledCourseIds ?? []).filter(Boolean))), [userProfile?.enrolledCourseIds]);
   const ensureRef = useRef(ensureCoursesByIds);
   useEffect(() => { ensureRef.current = ensureCoursesByIds; }, [ensureCoursesByIds]);
@@ -163,6 +163,7 @@ export function LibraryPage() {
         <div>
           <span className={styles.eyebrow}>Fortia Hub · Espace personnel</span>
           <h1>Ma bibliothèque</h1>
+<a href="/offline-library.html" className={styles.secondary}>Supports téléchargés hors connexion</a>
 </div><Atelier motif="library" width={88}/>
       </header>
       {!platformLoaded || sessionChecking || (isUserLoggedIn && !userProfile) ? (

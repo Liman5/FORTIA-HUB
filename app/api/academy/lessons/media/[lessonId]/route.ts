@@ -25,7 +25,7 @@ async function resolveLessonMedia(req: NextRequest, offline: boolean) {
   const lesson = await prisma.courseLesson.findFirst({
     where: { id: lessonId, chapter: { course: { moderationStatus:"ok" } } },
     select: {
-      type: true, content: true, videoUrl: true, videoProtected: true, videoCodeHash: true,
+      type: true, title: true, content: true, videoUrl: true, videoProtected: true, videoCodeHash: true,
       chapter: { select: { course: { select: { id: true, title: true, categoryLabel: true, price: true, isPublished: true, instructorId: true, centerId: true, center: { select: { ownerId: true } } } } } },
     },
   });
@@ -86,11 +86,11 @@ async function resolveLessonMedia(req: NextRequest, offline: boolean) {
       if (error instanceof AppError) throw error;
       throw new AppError(503, "LESSON_MEDIA_UNREACHABLE", "Le stockage de la leçon ne répond pas pour le moment.");
     }
-    return NextResponse.json({ success: true, url, kind, offline: (await readPolicy(courseId)).offline!==false, expiresIn: 3600 }, { headers: noStore });
+    return NextResponse.json({ success: true, url, kind, courseId, title:lesson.title, courseTitle:course.title, protected:lesson.videoProtected, offline: (await readPolicy(courseId)).offline!==false, expiresIn: 3600 }, { headers: noStore });
   }
   // Older public media links remain readable; no untrusted URL is fetched on the server.
   if (external && Number(course.price)===0 && isDirectExternalSupport(external, kind, parsed?.folder)) {
-    return NextResponse.json({ success: true, url: external.href, kind, offline: kind === "video" }, { headers: noStore });
+    return NextResponse.json({ success: true, url: external.href, kind, courseId, title:lesson.title, courseTitle:course.title, protected:lesson.videoProtected, offline: kind === "video" }, { headers: noStore });
   }
   throw notFoundError("Lien du support indisponible.");
 }

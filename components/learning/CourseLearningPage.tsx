@@ -31,6 +31,7 @@ import {
   saveLessonOffline,
   type LoadedOfflineVideo,
 } from "@/lib/services/offlineVideo";
+import { activeOfflineOwner, OFFLINE_LEASE_EVENT } from "@/lib/services/offlineSession";
 import type { Certificate } from "@/lib/types";
 import {
   resolveInitialLesson,
@@ -332,6 +333,15 @@ export function CourseLearningPage({
     },
     [offlineVideo],
   );
+  useEffect(()=>{
+    if(!offlineVideo)return;
+    const guard=()=>{if(activeOfflineOwner()!==accountId||Date.now()>offlineVideo.expiresAt){offlineVideo.revoke();setOfflineVideo(null);}};
+    guard();
+    const timer=window.setInterval(guard,1000);
+    window.addEventListener("storage",guard);
+    window.addEventListener(OFFLINE_LEASE_EVENT,guard);
+    return ()=>{window.clearInterval(timer);window.removeEventListener("storage",guard);window.removeEventListener(OFFLINE_LEASE_EVENT,guard);};
+  },[offlineVideo,accountId]);
 
   useEffect(() => {
     if (tab !== "certificate" || certificate) return;
@@ -474,19 +484,11 @@ export function CourseLearningPage({
     setOfflineError("");
     setOfflinePercent(0);controller.current=new AbortController();
     try {
-      const result = await api<MediaResult>(
-        mediaPath(selectedLesson.id),
-        json({
-          code: selectedLesson.videoProtected ? offlineCode.trim() : undefined,
-        }),
-      );
-      if (!result.offline || result.kind === "youtube")
-        throw new Error("Ce support ne peut pas être téléchargée.");
       await saveLessonOffline({
         userId: accountId,
         courseId: course.id,
         lessonId: selectedLesson.id,
-        videoUrl: result.url,title:selectedLesson.title,courseTitle:course.title,
+        videoUrl: "",title:selectedLesson.title,courseTitle:course.title,
         videoProtected: selectedLesson.videoProtected,
         code: selectedLesson.videoProtected ? offlineCode.trim() : undefined,
         signal:controller.current.signal,onProgress: setOfflinePercent,
@@ -505,11 +507,6 @@ export function CourseLearningPage({
     setOfflineBusy(true);
     setOfflineError("");
     try {
-      // When online, a cached copy never bypasses a newly revoked right or disabled offline policy.
-      if (navigator.onLine) {
-        const current = await api<MediaResult>("/api/academy/lessons/media/" + selectedLesson.id);
-        if (!current.offline) throw new Error("Autorisation hors connexion retirée pour cette leçon.");
-      }
       const copy = await loadOfflineVideoUrl(
         accountId,
         course.id,

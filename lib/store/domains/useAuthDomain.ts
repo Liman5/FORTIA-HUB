@@ -24,6 +24,7 @@ import type {
 } from "@/lib/types";
 import { apiWritePlatform } from "@/lib/services/platformWrite";
 import { detachNativePushForLogout } from "@/lib/services/nativePush";
+import { activeOfflineOwner, clearOfflineSession, recordVerifiedOfflineSession } from "@/lib/services/offlineSession";
 
 export interface AuthDomainDeps {
   setNotifications: React.Dispatch<React.SetStateAction<AppNotification[]>>;
@@ -47,6 +48,8 @@ export function useAuthDomain({ setNotifications }: AuthDomainDeps) {
   // rendu provoquait une divergence serveur/client (erreur d'hydratation React).
   const [isUserLoggedIn, setIsUserLoggedIn] = useState<boolean>(false);
   const [userProfile, setUserProfile] = useState<UserProfile>({} as UserProfile);
+  const sessionEpoch=useRef(0);
+  const logoutIntent=useRef(false);
 
   useEffect(() => {
     try {
@@ -107,32 +110,36 @@ export function useAuthDomain({ setNotifications }: AuthDomainDeps) {
 
     let generation=0;
     async function syncSession() {
+      if(logoutIntent.current)return;
       const request=++generation;
+      const epoch=sessionEpoch.current;
       try {
         const res = await fetch("/api/auth/session",{cache:"no-store"});
-        if(request!==generation||!mounted)return;
+        if(request!==generation||!mounted||epoch!==sessionEpoch.current||logoutIntent.current)return;
         if (res.ok) {
           const data = await res.json();
-          if (mounted && request===generation && data?.user) {
+          if (mounted && request===generation && epoch===sessionEpoch.current && !logoutIntent.current && data?.user?.id) {
             setInboxOwner(String(data.user.id || ""));
             setIsUserLoggedIn(true);
             setUserProfile((prev) => {
-              const merged = { ...prev, ...data.user };
+              if(epoch!==sessionEpoch.current||logoutIntent.current)return prev;
+              const merged = { ...(prev?.id===data.user.id?prev:{}), ...data.user } as UserProfile;
               try {
                 localStorage.setItem("fortia_user_logged_in", "true");
                 localStorage.setItem("fortia_user_profile", JSON.stringify(merged));
+                recordVerifiedOfflineSession(String(data.user.id));
               } catch {}
               return merged;
             });
           }
           // Charge les données personnelles FILTRÉES par le serveur (jamais celles d'un autre)
-          if (mounted) {
+          if (mounted && epoch===sessionEpoch.current && !logoutIntent.current && request===generation) {
             const owner = String(data?.user?.id || "");
             const inboxVersion = readInboxVersion(owner);
             fetch("/api/me", { cache: "no-store" })
               .then((r) => r.json())
               .then((me) => {
-                if (!mounted || request!==generation || !me?.success) return;
+                if (!mounted || request!==generation || epoch!==sessionEpoch.current || logoutIntent.current || !me?.success) return;
                 setMyOrders((me.orders || []) as MarketplaceOrder[]);
                 // Normalisation : la base renvoie `isRead`, l'interface attend `read`.
                 // Sans cela, une notification lue réapparaissait comme non lue.
@@ -143,7 +150,8 @@ export function useAuthDomain({ setNotifications }: AuthDomainDeps) {
               })
               .catch(() => {});
           }
-        } else if (res.status === 401 && mounted) {
+        } else if (res.status === 401 && mounted && epoch===sessionEpoch.current && !logoutIntent.current) {
+          clearOfflineSession();
           // Session révoquée : nettoyage local (aucune donnée personnelle conservée)
           setIsUserLoggedIn(false);
           setInboxOwner("");
@@ -156,15 +164,23 @@ export function useAuthDomain({ setNotifications }: AuthDomainDeps) {
       } catch {
         // Erreur réseau : on conserve l'état actuel (aucune décision bloquante).
       }
-      if (mounted) setSessionChecking(false);
+      if (mounted && request===generation && epoch===sessionEpoch.current && !logoutIntent.current) setSessionChecking(false);
     }
 
     syncSession();
     const refresh=()=>{if(!document.hidden)void syncSession()};
+    const onStorage=(event:StorageEvent)=>{
+      if((event.key==="fortia_user_logged_in"&&event.newValue!=="true")||(event.key==="fortia_user_profile"&&!event.newValue)){
+        sessionEpoch.current++; logoutIntent.current=true; setSessionChecking(false);
+        setIsUserLoggedIn(false); setInboxOwner("");setUserProfile({} as UserProfile);setMyOrders([]);setMyKycSubmissions([]);
+      }
+    };
+    window.addEventListener("storage",onStorage);
     window.addEventListener("fortia:rights",refresh);
     document.addEventListener("visibilitychange",refresh);
     window.addEventListener("pageshow",refresh);
     return () => {
+      window.removeEventListener("storage",onStorage);
       window.removeEventListener("fortia:rights",refresh);
       document.removeEventListener("visibilitychange",refresh);
       window.removeEventListener("pageshow",refresh);
@@ -334,6 +350,9 @@ export function useAuthDomain({ setNotifications }: AuthDomainDeps) {
           ? userProfile.paymentHistory || []
           : userData.paymentHistory || [],
       };
+      if(logoutIntent.current||updatedProfile.id!==userProfile?.id){sessionEpoch.current++;clearOfflineSession();}
+      else if(activeOfflineOwner()&&activeOfflineOwner()!==updatedProfile.id)clearOfflineSession();
+      logoutIntent.current=false;
       setInboxOwner(updatedProfile.id || "");
       setUserProfile(updatedProfile);
       setIsUserLoggedIn(true);
@@ -341,6 +360,7 @@ export function useAuthDomain({ setNotifications }: AuthDomainDeps) {
         localStorage.setItem("fortia_user_logged_in", "true");
         localStorage.setItem("fortia_user_profile", JSON.stringify(updatedProfile));
       } catch (e) {}
+      window.dispatchEvent(new Event("fortia:rights"));
       setNotifications((prev) => [
         {
           id: `notif-login-${Date.now()}`,
@@ -359,6 +379,11 @@ export function useAuthDomain({ setNotifications }: AuthDomainDeps) {
 
   // --- Déconnexion : purge complète du compte précédent ---
   const logoutUser = useCallback(() => {
+    sessionEpoch.current++;
+    logoutIntent.current=true;
+    clearOfflineSession();
+    setSessionChecking(false);
+    setMyOrders([]);setMyKycSubmissions([]);
     setInboxOwner("");
     setIsUserLoggedIn(false);
     setUserProfile({} as UserProfile);

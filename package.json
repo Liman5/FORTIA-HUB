@@ -6,6 +6,9 @@
   "scripts": {
     "dev": "next dev --turbopack",
     "build": "prisma generate && next build --turbopack",
+    "build:offline-library": "node scripts/build-offline-library.mjs",
+    "check:offline-library": "node scripts/build-offline-library.mjs --check",
+    "prebuild": "npm run check:offline-library",
     "start": "next start",
     "postinstall": "prisma generate",
     "typecheck": "tsc --noEmit",

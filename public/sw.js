@@ -1,4 +1,7 @@
-const CACHE_NAME = 'fortia-hub-cache-v11';
+const CACHE_NAME = 'fortia-hub-cache-v12';
+const OFFLINE_LIBRARY = '/offline-library.html';
+const OFFLINE_LIBRARY_ASSETS = [OFFLINE_LIBRARY, '/offline-library.js'];
+const OFFLINE_PDF_ASSETS = ['/offline-reader/pdf.min.mjs', '/offline-reader/pdf.worker.min.mjs'];
 const PUBLIC_PAGE_CACHE = CACHE_NAME + '-public-pages';
 const PUBLIC_PAGE_TTL = 12 * 60 * 60 * 1000;
 const PUBLIC_PAGE_PATHS = new Set([
@@ -92,6 +95,7 @@ const OFFLINE_URL_RESPONSE = `
     <div class="logo">F</div>
     <h1>Mode Hors-Ligne (FORTIA HUB)</h1>
     <p>Vous êtes actuellement hors ligne. Certaines pages publiques consultées récemment restent accessibles. Reconnectez-vous à Internet pour charger les données récentes.</p>
+    <p><a style="color:#FADF72;font-weight:bold" href="/offline-library.html">Ouvrir mes supports téléchargés</a></p>
     <button onclick="window.location.reload()">Réessayer la connexion</button>
   </div>
 </body>
@@ -106,7 +110,14 @@ self.addEventListener('install', (event) => {
       return cache.addAll(PRECACHE_ASSETS).catch((err) => {
         console.warn('[SW] Pre-cache partial warning:', err);
       });
-    }).then(() => self.skipWaiting())
+    }).then(async () => {
+      const cache=await caches.open(CACHE_NAME);
+      // These are static reader code/assets, never a user document, profile or API result.
+      await cache.addAll(OFFLINE_LIBRARY_ASSETS.map(path=>new Request(path,{credentials:'omit',cache:'reload'})));
+      // PDF playback is independent of the tiny shell. A failed PDF prefetch must not block audio/video.
+      await cache.addAll(OFFLINE_PDF_ASSETS.map(path=>new Request(path,{credentials:'omit',cache:'reload'}))).catch(()=>{});
+      await self.skipWaiting();
+    })
   );
 });
 
@@ -133,6 +144,20 @@ function fallbackPage() {
   });
 }
 
+async function offlineLibraryPage() {
+  try {
+    const cache = await caches.open(CACHE_NAME);
+    const shell = await cache.match(new URL(OFFLINE_LIBRARY, self.location.origin).href);
+    if (shell) return shell;
+  } catch {}
+  return fallbackPage();
+}
+
+function publicAsset(url, request) {
+  if (request.headers.has('Authorization') || request.headers.has('RSC') || url.search) return false;
+  return PRECACHE_ASSETS.includes(url.pathname) || OFFLINE_LIBRARY_ASSETS.includes(url.pathname) ||
+    OFFLINE_PDF_ASSETS.includes(url.pathname) || url.pathname.startsWith('/_next/static/');
+}
 function publicPageRequest(url, request) {
   return PUBLIC_PAGE_PATHS.has(url.pathname) && !url.search &&
     !request.headers.has('Authorization') && !request.headers.has('RSC');
@@ -187,6 +212,18 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
   if (request.mode === 'navigate') {
+    if (url.pathname === OFFLINE_LIBRARY) {
+      event.respondWith((async () => {
+        const cache=await caches.open(CACHE_NAME);
+        return await cache.match(new URL(OFFLINE_LIBRARY,self.location.origin).href) || fetch(request);
+      })().catch(fallbackPage));
+      return;
+    }
+    if (url.pathname === '/library' || url.pathname === '/library/') {
+      // Never cache the private library itself, even when a session is valid.
+      event.respondWith(fetch(request).catch(offlineLibraryPage));
+      return;
+    }
     if (!publicPageRequest(url, request)) {
       event.respondWith(fetch(request).catch(fallbackPage));
       return;
@@ -202,14 +239,18 @@ self.addEventListener('fetch', (event) => {
     )).catch(() => publicOfflinePage(url)));
     return;
   }
-  if (!['script', 'style', 'image', 'font', 'manifest'].includes(request.destination) || url.search) return;
+  if (!['script', 'style', 'image', 'font', 'manifest','worker'].includes(request.destination) || !publicAsset(url,request)) return;
   event.respondWith((async () => {
     const cache = await caches.open(CACHE_NAME);
-    const cached = await cache.match(request);
+    const key=url.href;
+    const cached = await cache.match(key);
     if (cached) return cached;
-    const response = await fetch(request);
-    if (response.ok && !/(?:private|no-store)/i.test(response.headers.get('Cache-Control') || '')) {
-      await cache.put(request, response.clone()).catch(() => {});
+    const response = await fetch(key,{credentials:'omit'});
+    const policy=response.headers.get('Cache-Control')||'';
+    const vary=response.headers.get('Vary')||'';
+    if (response.ok && !response.redirected && !response.headers.has('Set-Cookie') &&
+        !/(?:cookie|authorization|\*)/i.test(vary) && !/(?:private|no-store)/i.test(policy)) {
+      await cache.put(key, response.clone()).catch(() => {});
     }
     return response;
   })());

@@ -12,7 +12,6 @@ return <details className={s.studio} onToggle={e=>{if(e.currentTarget.open&&!v)v
 {v&&<><label>Délai des nouvelles commissions en heures<input type="number" value={v.settings.hours} onChange={e=>set({...v,settings:{...v.settings,hours:+e.target.value}})}/></label>
 <label>Quota initial en Go<input type="number" value={v.settings.gb} onChange={e=>set({...v,settings:{...v.settings,gb:+e.target.value}})}/></label>
 <div className={s.grid}>{Object.entries(v.settings.limits).map(([k,n])=><label key={k}>{k} · Mo<input type="number" value={n} onChange={e=>set({...v,settings:{...v.settings,limits:{...v.settings.limits,[k]:+e.target.value}}})}/></label>)}</div>
-<label className={s.row}><input type="checkbox" checked={v.settings.promote} onChange={e=>set({...v,settings:{...v.settings,promote:e.target.checked}})}/>Application com.fortiahub.app publiée sur Google Play · afficher la promotion</label>
 <button onClick={()=>change({action:"settings",...v.settings})}>Appliquer les réglages</button>
 <h3>Extensions permanentes</h3>{v.plans.map(p=><div key={p.code}>{p.code} · {p.amountMinor/100} USD <button onClick={()=>change({action:"plan",gb:parseInt(p.code.slice(8)),price:p.amountMinor,enabled:!p.isActive})}>{p.isActive?"Désactiver":"Activer"}</button></div>)}
 <button onClick={()=>change({action:"plan",gb:Number(prompt("Capacité en Go, identique pour modifier le prix")),price:Math.round(Number(prompt("Prix USD"))*100),enabled:true})}>Créer ou modifier une offre</button>

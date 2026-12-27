@@ -112,3 +112,16 @@ test("an online response becoming private evicts the prior public snapshot", asy
   w.offline();
   assert.equal((await w.navigate("/blog"))?.status, 503);
 });
+
+test("private Library navigation is never cached; offline serves the common static reader shell", async () => {
+  const w=rig();
+  w.use((href)=>html(href,{"Cache-Control":"private, no-store"}));
+  assert.equal((await w.navigate("/library?mode=offline"))?.status,200);
+  assert.equal(w.saved.size,0);
+  w.saved.set(origin+"/offline-library.html",new Response("Static reader only",{headers:{"Content-Type":"text/html"}}));
+  w.offline();
+  assert.equal(await(await w.navigate("/library?mode=offline"))?.text(),"Static reader only");
+  assert.equal(await(await w.navigate("/offline-library.html"))?.text(),"Static reader only");
+  assert.equal((await w.navigate("/member"))?.status,503);
+  assert.equal(w.saved.size,1);
+});
