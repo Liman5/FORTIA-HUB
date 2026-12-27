@@ -170,11 +170,7 @@ export function Professional({ tab, storeId }: { tab: string; storeId?:string })
           {["home", "stats", "sales", "wallet"].includes(tab) && (
             <Financial data={data} tab={tab} />
           )}
-          {tab==="wallet"&&data.simulation&&<section className={s.panel}>
-            <h2>Bac à sable du compte — Simulation uniquement</h2>
-            <p>Solde et mouvements fictifs, activés par l’administration. Aucun montant n’est retirable ni ajouté au portefeuille réel ci-dessus.</p>
-            <div className={s.metrics}>{([["Disponible de test",data.simulation.available],["Retenue de test",data.simulation.held],["Bloqué de test",data.simulation.blocked],["Retraits fictifs en attente",data.simulation.payoutPending]] as [string,number][]).map(([label,v])=><div key={label} className={s.metric}><span>{label}</span><strong>{v.toLocaleString("fr-FR")} FCFA fictifs</strong></div>)}</div>
-          </section>}
+
           {tab === "students" && (
             <section className={s.panel}>
               <h2>Clients et apprenants</h2>
@@ -297,7 +293,7 @@ export function Financial({
     kind === "course" ? 0 : data.stores.reduce((n, r) => n + r.available, 0);
   const cards = [
     ["Chiffre d’affaires brut", cash(sum(sales, "gross")), ChartNoAxesCombined],
-    ["Revenus nets", cash(sum(sales)), Wallet],
+    ["Revenus nets enregistrés", cash(sum(sales)), Wallet],
     ["Disponible au retrait", kind === "course" ? "Non ouvert" : cash(available), ShieldCheck],
     [
       "En attente",
@@ -402,6 +398,7 @@ export function Financial({
           </button>
         ))}
       </div>
+      <p>Les ventes enregistrées peuvent inclure des paiements sandbox. Ces paiements de test ne génèrent pas de solde réellement retirable.</p>
       <div className={s.metrics}>
         {cards.map(([title, v, Icon]) => (
           <div key={title} className={s.metric}>
@@ -516,7 +513,7 @@ export function Financial({
               </span>
               <span>
                 {cash(r.net)}
-                <small>{saleLabels[r.state]}</small>
+                <small>{saleLabels[r.state]}{r.paymentMode==="sandbox"?" · Paiement de test (sandbox)":r.paymentMode==="unclassified"?" · Provenance à rapprocher":""}</small>
               </span>
             </summary>
             <p>

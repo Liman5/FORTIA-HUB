@@ -31,7 +31,7 @@ import { AdminCoursesTab } from './admin/courses/AdminCoursesTab';
 import { AdminProductsTab } from './admin/products/AdminProductsTab';
 import { AdminFeesTab } from './admin/fees/AdminFeesTab';
 import { ProfessionalAdmin } from "./professional/ProfessionalAdmin";
-import { SandboxFinanceAdmin } from "./professional/SandboxFinanceAdmin";
+import { FinanceReviewAdmin } from "./professional/FinanceReviewAdmin";
 import { AdminInstructorsTab } from './admin/instructors/AdminInstructorsTab';
 import { AdminMarketplaceTab } from './admin/marketplace/AdminMarketplaceTab';
 import { AdminSiteContentTab } from './admin/content/AdminSiteContentTab';
@@ -683,7 +683,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               onSubmit={handleSaveSiteContent}
             />
           )}
-          {activeTab === 'marketplace' && <SandboxFinanceAdmin/>}
+          {activeTab === 'marketplace' && <FinanceReviewAdmin/>}
           {activeTab === 'marketplace' && (
             <AdminMarketplaceTab
               stores={stores}

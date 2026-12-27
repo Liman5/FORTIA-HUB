@@ -1,4 +1,3 @@
-import type { SandboxState } from "./sandboxFinance";
 /** A canonical owner always wins; only a missing owner can use nonblank legacy email. */
 export function professionalOwnsStore(store:{vendorId?:string|null;ownerEmail?:string|null},user:{id:string;email?:string|null}){
   if(store.vendorId!=null)return !!user.id&&store.vendorId===user.id;
@@ -20,6 +19,7 @@ export type LedgerRow = {
   ref: string;
   kind: "course" | "product";
   nature: "sale" | "payout" | "refund";
+  paymentMode?: "sandbox" | "live" | "unclassified";
   state: keyof typeof saleLabels;
   title: string;
   at: string;
@@ -33,7 +33,6 @@ export type LedgerRow = {
 export type ProData = {
   publications: { id: string; title: string; kind: string }[];
   name: string;
-  simulation?: SandboxState | null;
   kyc: boolean;
   rate: number;
   stores: { id: string; name: string; status: string; available: number; reconciliationRequired: boolean; historicalExcluded: number }[];

@@ -8,7 +8,7 @@ import {
 import { resolveMoneyConfig } from "@/lib/data/currency";
 import { normalizeRole, requireAdmin } from "@/lib/server/requireAdmin";
 import { payoutGuard } from "@/lib/modules/professional/payout";
-import { readProfessionalSimulation } from "@/lib/modules/professional/sandbox";
+import { recordedOrderPaymentMode } from "@/lib/modules/professional/financeReview";
 import { professionalOwnsStore } from "@/lib/data/professional";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
@@ -148,6 +148,7 @@ export const GET = withApiRoute(async (req) => {
           },
         },
         refunds: { select: { status: true } },
+        payments: { select: { provider: true, status: true, gatewayResponse: true } },
       },
     }),
     prisma.instructorCommission.findMany({
@@ -168,6 +169,7 @@ export const GET = withApiRoute(async (req) => {
             orderNumber: true,
             status: true,
             refunds: { select: { status: true } },
+            payments: { select: { provider: true, status: true, gatewayResponse: true } },
           },
         },
       },
@@ -226,6 +228,7 @@ export const GET = withApiRoute(async (req) => {
       money(o.platformCommissionUsd),
     );
     if(o.currency!=="USD")continue; // Never present native XOF/other amounts as dollars.
+    const paymentMode=recordedOrderPaymentMode(o.payments);
     const isRefund = o.status === "Rembourse";
     const refundPending=o.refunds.some(r=>r.status!=="failed");
     if (!o.items.length && o.storeId && storeIds.includes(o.storeId)) {
@@ -242,6 +245,7 @@ export const GET = withApiRoute(async (req) => {
         net: gross - fee,
         customer: customer(o.buyerUserId),
         nature: isRefund ? "refund" : "sale",
+        paymentMode,
         state: isRefund ? "refunded" : refundPending ? "blocked" : "historical",
         store: o.storeId,
       });
@@ -293,6 +297,7 @@ export const GET = withApiRoute(async (req) => {
         state,
         until: hold?.until,
         nature: isRefund ? "refund" : "sale",
+        paymentMode,
         store: hold?.storeId || m.storeId,
       });
     });
@@ -310,6 +315,7 @@ export const GET = withApiRoute(async (req) => {
       title: c.courseTitle,
       state,
       nature: state === "refunded" ? "refund" : "sale",
+      paymentMode: recordedOrderPaymentMode(c.order?.payments||[]),
       gross, fee, net,
       at: c.createdAt.toISOString(),
       customer: customer(c.order?.buyerUserId || null),
@@ -351,7 +357,6 @@ export const GET = withApiRoute(async (req) => {
         .map(({ id, title }) => ({ id, title, kind: "Formation" })),
     ],
     name: u.name,
-    simulation: await readProfessionalSimulation(u.id).catch(()=>null),
     kyc: u.kycStatus === "approuve",
     rate: resolveMoneyConfig(config).rate,
     stores: stores.map((s, i) => ({ ...s, available: balances[i].available, reconciliationRequired: balances[i].reconciliationRequired, historicalExcluded: balances[i].historicalExcluded })),

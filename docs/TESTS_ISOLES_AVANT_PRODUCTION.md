@@ -8,6 +8,6 @@ Les scripts exigent maintenant une base PostgreSQL locale au nom fortia_test ou 
 - npm run check:boundaries : contrôle d'architecture.
 - node --conditions=react-server --require tsx/cjs scripts/academy-lab/run.cjs : laboratoire pédagogique PGlite. Installer les dépendances du laboratoire local décrit dans son package.json avant l'exécution.
 - node --conditions=react-server --require tsx/cjs scripts/academy-lab/professional.cjs : laboratoire comptable isolé.
-- node --conditions=react-server --require tsx/cjs scripts/academy-lab/sandbox-finance.cjs : simulations financières isolées.
+- node --conditions=react-server --require tsx/cjs scripts/academy-lab/finance-review.cjs : contrôle administratif en lecture seule et isolation des transactions.
 
 Pour les tests HTTP authentifiés à plusieurs connexions, provisionner une base PostgreSQL dédiée locale, y rejouer les migrations et démarrer un serveur local avec les variables de test uniquement. Utiliser des secrets et fournisseurs fictifs, jamais des clés de paiement live. Les résultats PGlite mono-connexion ne prouvent pas à eux seuls toutes les courses concurrentes PostgreSQL en production.

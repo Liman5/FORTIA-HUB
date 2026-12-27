@@ -3,7 +3,7 @@
 ## Corrections de cette branche
 
 - Le studio conserve les contenus déjà acquis et isole les brouillons par compte. Lecteur vidéo centré avec largeur responsive.
-- L'espace professionnel centralise les produits, les formations et leur consultation financière. Les vues de simulation sont distinctes des soldes enregistrés. L'administrateur peut initialiser le laboratoire fictif global ou le compte de test sélectionné, après confirmation textuelle et motif, avec journal immuable. Aucun historique financier n'est supprimé.
+- L’espace professionnel centralise les produits, formations et la consultation financière. Les essais s’effectuent avec les produits de test et le fournisseur de paiement sandbox ; aucun mécanisme ne crédite de solde fictif. L'administration consulte les transactions enregistrées en lecture seule, et aucun historique financier n’est réinitialisé.
 - La préférence d'affichage FCFA/USD utilise une source monétaire explicite ; l'administration calcule les volumes enregistrés à partir des commandes payées cohérentes, sans additionner les prix du catalogue ni les estimations. Les montants payés restent dans la devise de règlement.
 - Les propriétaires identifiés par UUID priment sur les correspondances historiques par courriel. Les sessions requièrent une preuve de session active en base, les rôles administratifs limitent les projections sensibles. Les brouillons et ressources privées ne sont pas visibles par le compte voisin ; une création vendeur ne peut pas s'auto-approuver.
 - Les liens signés sont liés à la ressource exacte ; les nouvelles pièces sont liées à leur namespace d'upload. Les attestations utilisent l'identifiant du titulaire, non le nom. Les fichiers protégés ne basculent pas vers un bucket public.
