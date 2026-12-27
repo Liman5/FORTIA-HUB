@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { nativeNotificationUrl, normalizeNativePermission, setNativePushOwner, registerNativePush, detachNativePushForLogout, disconnectNativePush } from "../../lib/services/nativePush";
+import { nativeNotificationUrl, normalizeNativePermission, setNativePushOwner, registerNativePush, detachNativePushForLogout, disconnectNativePush, subscribeNativeListener, removeNativeListener } from "../../lib/services/nativePush";
 
 test("Android push only navigates to an HTTPS Fortia Hub route", () => {
   assert.equal(nativeNotificationUrl("/course/demo/learn?lesson=1#video"), "/course/demo/learn?lesson=1#video");
@@ -13,6 +13,20 @@ test("Android push only navigates to an HTTPS Fortia Hub route", () => {
   assert.equal(normalizeNativePermission("denied"), "denied");
 });
 
+test("Native bridge accepts synchronous and promised listener handles, with safe cleanup", async () => {
+  let removed = 0;
+  const direct = { remove: () => { removed++; } };
+  const promised = { remove: async () => { removed++; } };
+  assert.equal(await subscribeNativeListener(() => direct), direct);
+  assert.equal(await subscribeNativeListener(() => Promise.resolve(promised)), promised);
+  await removeNativeListener(direct);
+  await removeNativeListener(promised);
+  await removeNativeListener(undefined);
+  await removeNativeListener({ remove: () => { throw Error("disposed"); } });
+  assert.equal(removed, 2);
+  await assert.rejects(subscribeNativeListener(() => { throw Error("bridge unavailable"); }));
+});
+
 test("Native registration is deduplicated, associated through the server, then detached at logout", async () => {
   const descriptors = Object.fromEntries(["window","navigator","localStorage","fetch"].map(k => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
   const values = new Map<string,string>();
@@ -21,7 +35,7 @@ test("Native registration is deduplicated, associated through the server, then d
   const recorded: Array<{ url: string; method?: string; body?: string }> = [];
   const token = "a".repeat(64);
   const fakePush = {
-    addListener: async (event: string, listener: (value: { value?: string }) => void) => {
+    addListener: (event: string, listener: (value: { value?: string }) => void) => {
       listeners.set(event, listener);
       return { remove: async () => { listeners.delete(event); } };
     },

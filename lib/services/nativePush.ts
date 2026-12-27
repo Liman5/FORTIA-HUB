@@ -1,7 +1,19 @@
 "use client";
 
 type Permission = NotificationPermission | "unsupported";
-type Listener = { remove(): Promise<void> };
+export type NativeListener = { remove(): Promise<void> | void };
+type Listener = NativeListener;
+type ListenerResult = Listener | PromiseLike<Listener>;
+// The JS exported by Capacitor Android returns a synchronous listener handle;
+// the @capacitor/core proxy can return a Promise. Support both contracts.
+export async function subscribeNativeListener(register: () => ListenerResult): Promise<Listener> {
+  const handle = await register();
+  if (!handle || typeof handle.remove !== "function") throw new Error("Invalid native listener");
+  return handle;
+}
+export async function removeNativeListener(handle: Listener | undefined): Promise<void> {
+  try { await handle?.remove(); } catch { /* Native bridge may already be disposed. */ }
+}
 type NativeEvent = {
   value?: string;
   error?: string;
@@ -10,7 +22,7 @@ type NativeEvent = {
   notification?: { data?: { url?: string } };
 };
 type NativePush = {
-  addListener(event: string, callback: (value: NativeEvent) => void): Promise<Listener> & Listener;
+  addListener(event: string, callback: (value: NativeEvent) => void): ListenerResult;
   checkPermissions(): Promise<{ receive: string }>;
   requestPermissions(): Promise<{ receive: string }>;
   register(): Promise<void>;
@@ -119,7 +131,7 @@ export function registerNativePush(): Promise<boolean> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let finished = false;
     function retain(handle: Listener, event: "token" | "error") {
-      if (finished) { void handle.remove().catch(() => {}); return; }
+      if (finished) { void removeNativeListener(handle); return; }
       if (event === "token") tokenListener = handle;
       else errorListener = handle;
     }
@@ -133,8 +145,8 @@ export function registerNativePush(): Promise<boolean> {
         cancel = () => resolve("");
         timer = setTimeout(() => resolve(""), 12000);
         const subscriptions = Promise.allSettled([
-          push.addListener("registration", event => resolve(event.value || "")).then(handle => retain(handle, "token")),
-          push.addListener("registrationError", () => resolve("")).then(handle => retain(handle, "error")),
+          subscribeNativeListener(() => push.addListener("registration", event => resolve(event.value || ""))).then(handle => retain(handle, "token")),
+          subscribeNativeListener(() => push.addListener("registrationError", () => resolve(""))).then(handle => retain(handle, "error")),
         ]);
         void subscriptions.then(async results => {
           if (results.some(result => result.status === "rejected") || !current()) { resolve(""); return; }
@@ -155,8 +167,8 @@ export function registerNativePush(): Promise<boolean> {
     finally {
       finished = true;
       if (timer) clearTimeout(timer);
-      void tokenListener?.remove().catch(() => {});
-      void errorListener?.remove().catch(() => {});
+      void removeNativeListener(tokenListener);
+      void removeNativeListener(errorListener);
       if (generation === epoch) {
         abort = null;
         cancel = null;

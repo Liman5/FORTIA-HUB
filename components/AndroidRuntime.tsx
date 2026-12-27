@@ -5,9 +5,10 @@ import { getNotifSettings } from "@/lib/services/appNotifications";
 import {
   isNativeAndroid, nativePlugins, nativePushAvailable, nativeNotificationUrl,
   readNativePermission, registerNativePush, setNativePushOwner,
+  subscribeNativeListener, removeNativeListener, type NativeListener,
 } from "@/lib/services/nativePush";
 
-type Listener = { remove(): Promise<void> };
+type Listener = NativeListener;
 
 export function AndroidRuntime() {
   const { isUserLoggedIn, userProfile, sessionChecking } = useAuth();
@@ -47,19 +48,19 @@ export function AndroidRuntime() {
     const push = nativePushAvailable() ? nativePlugins()?.PushNotifications : undefined;
     const handles: Listener[] = [];
     let disposed = false;
-    function track(handle: Promise<Listener> | undefined) {
-      void handle?.then(listener => {
-        if (disposed) void listener.remove().catch(() => {});
+    function track(register: Parameters<typeof subscribeNativeListener>[0]) {
+      void subscribeNativeListener(register).then(listener => {
+        if (disposed) void removeNativeListener(listener);
         else handles.push(listener);
       }).catch(() => {});
     }
     if (app) {
-      track(app.addListener("backButton", event => {
+      track(() => app.addListener("backButton", event => {
         if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
         else if (event.canGoBack) history.back();
         else void app.exitApp().catch(() => {});
       }));
-      track(app.addListener("appStateChange", event => {
+      track(() => app.addListener("appStateChange", event => {
         if (!event.isActive) return;
         update();
         void readNativePermission().then(permission => {
@@ -68,7 +69,7 @@ export function AndroidRuntime() {
         });
       }));
     }
-    if (push) track(push.addListener("pushNotificationActionPerformed", event => {
+    if (push) track(() => push.addListener("pushNotificationActionPerformed", event => {
       const target = nativeNotificationUrl(event.notification?.data?.url);
       if (!target) return;
       // Cold-start taps can arrive before server session verification completes.
@@ -77,7 +78,7 @@ export function AndroidRuntime() {
     }));
     return () => {
       disposed = true;
-      for (const handle of handles) void handle.remove().catch(() => {});
+      for (const handle of handles) void removeNativeListener(handle);
       window.removeEventListener("online", update);
       window.removeEventListener("offline", update);
       delete document.documentElement.dataset.android;
