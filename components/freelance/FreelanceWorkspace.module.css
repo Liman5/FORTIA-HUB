@@ -58,3 +58,15 @@
 @media(min-width:35rem){.summary{display:flex;flex-wrap:wrap;align-items:center}.identity{border:0;padding:0;flex:1}.metric{border-inline-start:1px solid var(--line);padding:0 .8rem}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.full{grid-column:1/-1}}
 
 .grid :is(input,textarea)::placeholder{color:var(--muted);opacity:1}
+
+.hero .illustration img{max-width:100%}
+.blank{display:flex;align-items:center;gap:14px;padding:12px 0;color:var(--muted)}
+.jump{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:0;background:var(--soft)}
+.jump a{display:grid;place-items:center;text-align:center;font-size:clamp(11px,3vw,14px);padding:8px 2px;min-height:44px}
+.jump a:hover,.jump a:focus-visible{background:var(--surface)}
+.panel:target{border-color:#d79c2b;scroll-margin-top:88px}
+.serviceHead small{font-variant-numeric:tabular-nums;color:var(--muted)}
+.form .service{background:var(--soft);border:0;border-inline-start:3px solid #da9f33;padding:14px}
+.form :is(input,textarea,select){min-height:46px;font-size:16px}
+.form .saveBar{box-shadow:0 -6px 22px #00143812}
+@media(min-width:950px){.form{display:grid;grid-template-columns:1fr 1fr;align-items:start;gap:16px}.form>section:first-child{grid-row:span 2}.form>:not(section){grid-column:1/-1}}

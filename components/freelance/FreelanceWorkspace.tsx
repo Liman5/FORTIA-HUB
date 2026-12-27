@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import {Atelier} from "../Atelier";
 import Link from "next/link";
 import { ArrowRight, BriefcaseBusiness, CheckCircle2, Eye, FolderOpen, Plus, Save, ShieldCheck, Trash2, UserRound } from "lucide-react";
 import { apiWritePlatform } from "@/lib/services/platformWrite";
@@ -82,7 +83,7 @@ export function FreelanceWorkspace({ initial }: { initial: FreelanceWorkspaceDat
         <span className={styles.status}><ShieldCheck aria-hidden="true" />{initial.id ? "Fiche non visible publiquement" : "Fiche pas encore créée"}</span>}
     </section>
     <nav className={styles.jump} aria-label="Sections de l’espace freelance">
-      <a href="#profil">Profil</a><a href="#prestations">Prestations</a><a href="#realisations">Réalisations</a>
+      <a href="#profil">Profil</a><a href="#prestations">Prestations</a><a href="#realisations">Portfolio</a><Link href="/messages">Messages</Link>
     </nav>
     <form className={styles.form} onSubmit={save}>
       <fieldset disabled={saving} className={styles.fields}>
@@ -106,7 +107,7 @@ export function FreelanceWorkspace({ initial }: { initial: FreelanceWorkspaceDat
           </div>
           {!services.length && <p className={styles.empty}>Aucune prestation pour le moment.</p>}
           {services.map((service, index) => <div className={styles.service} key={service.key}>
-            <div className={styles.serviceHead}><h3>{service.title || "Prestation " + (index + 1)}</h3>
+            <div className={styles.serviceHead}><h3><small>{String(index+1).padStart(2,"0")} · </small>{service.title || "Prestation " + (index + 1)}</h3>
               {service.isActive === false && <span className={styles.status}>Non active</span>}
               <button type="button" className={styles.delete} aria-label={"Retirer la prestation " + (service.title || (index + 1))} onClick={() => {
                 setServices(rows => rows.filter(row => row.key !== service.key)); setServicesChanged(true);
@@ -132,7 +133,7 @@ export function FreelanceWorkspace({ initial }: { initial: FreelanceWorkspaceDat
         <div className={styles.panelHead}><span className={styles.marker}><FolderOpen aria-hidden="true" /></span>
           <div><h2>Réalisations</h2><p>Les éléments de votre portfolio enregistrés sur la plateforme.</p></div></div>
         {initial.portfolio.length ? <ul className={styles.portfolio}>{initial.portfolio.map(item => <li key={item.id}>{item.title}</li>)}</ul> :
-          <p className={styles.empty}>Aucune réalisation enregistrée.</p>}
+          <div className={styles.blank}><Atelier motif="portfolio" width={86}/><p>Aucune réalisation enregistrée.</p></div>}
       </section>
       <div className={styles.saveBar}>
         <p>{initial.id ? "Vérifiez vos modifications avant de les enregistrer." : "La fiche deviendra visible dans l’annuaire après publication."}</p>
