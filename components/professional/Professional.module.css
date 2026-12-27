@@ -356,3 +356,20 @@
 .scope .chart button[aria-pressed=true]{background:var(--pro-soft);border-radius:9px}
 .scope>header:global(.fh-banner){margin:10px 0 14px}
 .scope>header:global(.fh-banner) h1{color:white;font-size:clamp(24px,6vw,36px)}
+
+.scope .professionalHero{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px 16px}
+.professionalHero :global(.fortia-art){max-width:24vw}
+.professionalHero .actions{grid-column:1/-1}
+.expand{display:none}
+@media(max-width:960px){
+.scope .homeNav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:4px;gap:3px}
+.scope .homeNav .expand{display:flex;align-items:center;justify-content:center;gap:5px;border-radius:10px;background:var(--pro-soft);color:var(--pro-ink);font-weight:700;order:1}
+.scope .homeNav a:first-of-type,.scope .homeNav[data-expanded=false] a:nth-of-type(n+4){display:none}
+.scope .homeNav a.walletLink{grid-column:auto;min-height:54px;flex-direction:column}
+.scope .homeNav a.walletLink svg:last-child{display:none}
+.scope .homeNav[data-expanded=true] .expand{grid-column:1/-1;min-height:44px}
+.scope .professionalHero .actions a{justify-content:center;min-height:44px}
+}
+
+.scope .activity{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:16px;font-weight:750}
+.scope .activity select{width:auto;max-width:65%;font-weight:600;font-size:13px;min-height:44px}

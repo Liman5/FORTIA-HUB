@@ -44,7 +44,7 @@ function VendorGate({
   );
 }
 
-export function VendorPage({section="products",available=0,storeId,embedded=false}:{section?:string;available?:number;storeId?:string;embedded?:boolean}={}) {
+export function VendorPage({productNet,section="products",available=0,storeId,embedded=false}:{productNet?:Record<string,number>;section?:string;available?:number;storeId?:string;embedded?:boolean}={}) {
   const { isUserLoggedIn, userProfile } = useAuth();
   const { platformLoaded } = useAppStore();
   const { stores, marketplaceProducts, marketplaceOrders, payoutRequests, addProduct, updateProduct, deleteProduct, updateStore, requestPayout } = useMarketplace();
@@ -138,7 +138,7 @@ export function VendorPage({section="products",available=0,storeId,embedded=fals
       </div>}
 
       {embedded || spaceTab === "dashboard" ? (
-        <VendorDashboard key={section + myStore.id} embedded={embedded} section={section} available={available}
+        <VendorDashboard productNet={productNet} key={section + myStore.id} embedded={embedded} section={section} available={available}
           store={myStore}
           products={marketplaceProducts.filter(
             (p) => p.storeId === myStore.id

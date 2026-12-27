@@ -1,6 +1,7 @@
 "use client";
+import {Atelier} from "../Atelier";
 import {useState,useEffect,useRef,type ReactNode} from "react";
-import {ArrowLeft,ArrowRight,Save,CheckCircle2,CloudUpload,ChevronUp,ChevronDown,Trash2,Plus,Video,Headphones,FileText,AlignLeft,PenLine,ClipboardCheck,Image as Picture} from "lucide-react";
+import {ArrowLeft,ArrowRight,Save,CloudUpload,ChevronUp,ChevronDown,Trash2,Plus,Video,Headphones,FileText,AlignLeft,PenLine,ClipboardCheck,Image as Picture} from "lucide-react";
 import {useAuth,useCatalog} from "@/lib/store/domains/contexts";
 import {asset,kinds,formats,limits,type Media,cleanXof,weight,totals,duration,durationSeconds,normalize} from "@/lib/data/studio";
 import {pedagogy,defaultRule} from "@/lib/data/pedagogy";
@@ -64,7 +65,7 @@ function StudioBody(){
  },[owner,center])
  async function save(v:Draft){try{await saveDraft(v);notify("✓ Brouillon enregistré sur cet appareil.");history.replaceState(history.state,"","/instructor/studio?draft="+v.id);return true}catch{notify("Sauvegarde impossible. Vérifiez l’espace disponible.");return false}}
  useEffect(()=>{if(!d||busy||completed||d.owner!==owner)return;const timer=setTimeout(()=>{if(!lock.current)void save(d)},700);return()=>clearTimeout(timer)},[d,busy,completed,owner]);
- if(completed)return <main className={s.studio}><CheckCircle2 color="green"/><h1>Formation enregistrée sur le serveur</h1><a href="/professional?tab=courses">Mes formations</a></main>
+ if(completed)return <main className={s.studio}><Atelier motif="success"/><h1>Formation enregistrée sur le serveur</h1><a href="/professional?tab=courses">Mes formations</a></main>
  if(!d||d.owner!==owner)return <main className={s.studio}><a href="/professional?tab=courses">← Espace formateur</a><p>{msg||(!sessionChecking&&!owner?"Connectez-vous au compte formateur.":!center?"Chargement du centre actif…":"Chargement…")}</p></main>;
  const patch=(v:Partial<Draft>)=>{set(prev=>prev&&({...prev,...v}));notify("Modifications locales…")};
  const policy=(v:Partial<Draft["policy"]>)=>patch({policy:{...d.policy,...v}});

@@ -1,4 +1,5 @@
 "use client";
+import {Atelier} from "../Atelier";
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -66,7 +67,7 @@ export function CartPage() {
         <Link className={styles.back} href="/marketplace"><ArrowLeft aria-hidden="true" /> Revenir à la boutique</Link>
         <header className={styles.header}>
           <div className={styles.headerCopy}>
-            <span className={styles.eyebrow}>FORTIA HUB · COMMANDE</span>
+            {completed&&<Atelier motif="success" width={92}/>}
             <h1>{completed ? (completed === "quote" ? "Votre demande" : "Votre commande") : step === "payment" ? (isQuote ? "Demande de devis" : "Finaliser ma commande") : "Mon panier"}</h1>
             <p>{completed ? "Retrouvez les détails ci-dessous." : step === "payment" ? "Vérifiez vos coordonnées avant de continuer." : "Vérifiez vos articles avant de continuer."}</p>
           </div>

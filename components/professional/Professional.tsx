@@ -73,6 +73,7 @@ export function Professional({ tab: requestedTab, storeId }: { tab: string; stor
   const [error, report] = useState(false);
   const [settingsArea, setSettingsArea] = useState<"shop" | "center" | null>(requestedTab === "shop" ? "shop" : null);
   const [reviewType, setReviewType] = useState<"product" | "course">("product");
+  const [expanded,expand]=useState(false);
   const [showOrders, setShowOrders] = useState(false);
   const refresh = useRef<() => void>(() => {});
   const owner = isUserLoggedIn && !sessionChecking ? userProfile?.id : "";
@@ -104,7 +105,7 @@ export function Professional({ tab: requestedTab, storeId }: { tab: string; stor
     window.addEventListener("focus", focused);
     return () => { c.abort(); refresh.current = () => {}; window.removeEventListener("fortia:wallet", changed); window.removeEventListener("focus", focused); };
   }, [owner,walletMode]);
-  const walletTitle=walletLabel("fr");
+  const walletTitle=walletLabel(typeof document==="undefined"?"fr":document.documentElement.lang);
   if(owner&&denied&&walletMode)return <section className={s.scope}><h2>Accès réservé aux professionnels</h2><Link className={s.pill} href="/member">Mon compte</Link></section>;
   if (!owner || !data || sessionChecking) return <div className={s.scope}><section className={s.panel}>
     <h2>{walletMode ? walletTitle : "Mon espace professionnel"}</h2>
@@ -113,7 +114,8 @@ export function Professional({ tab: requestedTab, storeId }: { tab: string; stor
   const allowed=hasWallet(data.stores,data.centers,data.counts.course);
   const activeStore = data.stores.find(x => x.status === "active" && (!storeId || x.id === storeId));
   const canTeach = data.centers.some(x => x.status === "active");
-  const vendorProps = {embedded:true, storeId:activeStore?.id || storeId || (requestedTab === "withdraw" ? "unavailable" : undefined), available:activeStore?.available || 0};
+  const productNet:Record<string,number>={};for(const row of data.rows){if(row.kind==="product"&&row.resourceId&&row.nature==="sale"&&row.state!=="reconciliation"&&row.paymentMode==="live")productNet[row.resourceId]=(productNet[row.resourceId]??0)+row.net;}
+  const vendorProps = {productNet,embedded:true, storeId:activeStore?.id || storeId || (requestedTab === "withdraw" ? "unavailable" : undefined), available:activeStore?.available || 0};
   const warning = error && <div className={s.panel} role="status">Actualisation indisponible. <button className={s.pill} onClick={() => refresh.current()}>Réessayer</button></div>;
   if (walletMode) return <div className={`${s.scope} ${s.walletScope}`}>
     <Link className={s.pill} href="/professional"><ArrowLeft size={16}/> Espace professionnel</Link>
@@ -129,15 +131,16 @@ export function Professional({ tab: requestedTab, storeId }: { tab: string; stor
   const clients = new Set(data.rows.filter(r => r.nature === "sale" && r.kind === "product" && r.customer).map(r => r.customer)).size;
   return <div className={s.scope}>
     <Link className={s.pill} href={tab === "home" ? "/member" : "/professional"}><ArrowLeft size={16}/> {tab === "home" ? "Mon compte" : "Tableau de bord"}</Link>
-    <header className={s.hero}>
-      <div><small>FORTIA HUB · {data.name}</small><h1>{tab === "home" ? "Mon espace professionnel" : current[1]}</h1></div>
-      {tab === "home" ? <div className={s.actions}>
+    <header className={s.hero+" "+s.professionalHero}>
+      <div><small>FORTIA HUB · {data.name}</small><h1>{tab === "home" ? "Mon activité" : current[1]}</h1></div>
+      {tab==="home"&&<Atelier motif="dashboard" width={100}/>}{tab === "home" ? <div className={s.actions}>
         <Link href={href(activeStore ? "new" : "products")}><Plus size={16}/> Ajouter un produit</Link>
         <Link href={canTeach ? "/instructor/studio" : href("courses")}><Plus size={16}/> Créer une formation</Link>
-      </div> : <CurrentIcon size={26}/>}
+      </div> : tab==="courses"||tab==="products"?<Atelier motif={tab==="courses"?"academy":"shop"} width={92}/>:<CurrentIcon size={26}/>}
     </header>
     <div className={s.frame}>
-      <nav className={`${s.nav} ${tab === "home" ? s.homeNav : s.subNav}`} aria-label="Gestion professionnelle">
+      <nav className={`${s.nav} ${tab === "home" ? s.homeNav : s.subNav}`} data-expanded={expanded} aria-label="Gestion professionnelle">
+        {tab==="home"&&<button type="button" className={s.expand} onClick={()=>expand(!expanded)} aria-expanded={expanded}>{expanded?"Réduire":"Menu"}<ChevronDown size={16}/></button>}
         {tabs.map(([id,name,Icon]) => <Link key={id} href={href(id)} aria-current={tab === id ? "page" : undefined}><Icon size={17}/><span>{name}</span></Link>)}
         {allowed&&<Link className={s.walletLink} href={href("wallet")}><Wallet size={17}/><span>{walletTitle}</span><ArrowUpRight size={14}/></Link>}
       </nav>
@@ -162,8 +165,8 @@ export function Professional({ tab: requestedTab, storeId }: { tab: string; stor
         {tab === "reviews" && <section className={s.panel}><h2>Avis reçus</h2><div className={s.filter}><button aria-pressed={reviewType === "product"} onClick={() => setReviewType("product")}>Produits numériques</button><button aria-pressed={reviewType === "course"} onClick={() => setReviewType("course")}>Formations</button></div><Reviews key={owner+":"+reviewType} type={reviewType}/></section>}
         {tab === "storage" && <Storage data={data}/>}
         {tab === "promotions" && <section className={s.panel}><h2>Promotions</h2><p>Modifiez le prix de vente et le prix de référence dans la fiche du produit.</p></section>}
-        {tab === "products" && <section className={s.stack} aria-label="Statistiques produits"><h2 className={s.sectionHeading}>Statistiques des produits</h2><Financial key="product-stats" data={data} tab="stats" kindScope="product" summaryOnly/></section>}
-        {tab === "courses" && <section className={s.stack} aria-label="Statistiques formations"><h2 className={s.sectionHeading}>Statistiques des formations</h2><Financial key="course-stats" data={data} tab="stats" kindScope="course" summaryOnly/></section>}
+        {tab === "products" && <section className={s.stack} aria-label="Statistiques produits"><Financial key="product-stats" data={data} tab="stats" kindScope="product" summaryOnly/></section>}
+        {tab === "courses" && <section className={s.stack} aria-label="Statistiques formations"><Financial key="course-stats" data={data} tab="stats" kindScope="course" summaryOnly/></section>}
         {["courses","drafts","students","storage"].includes(tab) && <Instructor key={tab} section={tab === "courses" ? "lectures" : tab as "drafts"|"students"|"storage"} embedded/>}
         {["products","promotions"].includes(tab) && <Vendor key={requestedTab} section={requestedTab === "new" ? "new" : tab} {...vendorProps}/>}
       </div>
@@ -288,7 +291,7 @@ export function Financial({
           ],
         ]
       : [
-          ["Ventes", sales.length, ShoppingBag],
+          ["Ventes", sales.length, ShoppingBag],["Commandes",new Set(sales.map(r=>r.ref)).size,ReceiptText],
           [
             "Clients identifiés",
             new Set(sales.filter((r) => r.customer).map((r) => r.customer))
@@ -297,11 +300,11 @@ export function Financial({
           ],
           ...(kind === "course"
             ? []
-            : [["Produits numériques", data.counts.product, Store]]),
+            : [["Produits publiés", data.publications.filter(p=>p.kind==="Produit").length, Store]]),
           ...(kind === "product"
             ? []
             : [
-                ["Formations", data.counts.course, BookOpen],
+                ["Formations publiées",data.publications.filter(p=>p.kind==="Formation").length,BookOpen],
                 ["Apprenants", data.counts.students, GraduationCap],
               ]),
         ]),
@@ -344,13 +347,13 @@ export function Financial({
   return (
     <div className={s.stack}>
       {tab==="wallet"&&<div className={s.balance}><div><small>Disponible au retrait</small><strong>{kind==="course"?"Non ouvert":cash(available)}</strong></div><button type="button" onClick={()=>hide(!hidden)} aria-pressed={hidden}>{hidden?"Afficher":"Masquer"}</button></div>}
-      {<div className={s.filter}>
+      {tab==="home"?<label className={s.activity}>Statistiques<select value={kind} onChange={e=>filter(e.target.value)}><option value="">Toutes les activités</option><option value="product">Produits numériques</option><option value="course">Formations</option></select></label>:<div className={s.filter}>
         {[
           ["", "Tout"],
           ["product", "Produits numériques"],
           ["course", "Formations"],
         ].map(([v, title]) => (
-          <button key={v} aria-pressed={kind === v} onClick={() => filter(v)}>
+          <button key={v} aria-pressed={kind === v} onClick={() => {filter(v);if(v==="course"&&nature==="payout")op("")}}>
             {title}
           </button>
         ))}

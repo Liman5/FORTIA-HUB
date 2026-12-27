@@ -90,7 +90,7 @@ function productTypeForCategory(code: string, label: string): DigitalProductType
 }
 
 interface VendorDashboardProps {
- section?:string;available?:number;embedded?:boolean;
+ productNet?:Record<string,number>;section?:string;available?:number;embedded?:boolean;
   store: VendorStore;
   products: MarketplaceProduct[];
   orders: MarketplaceOrder[];
@@ -107,7 +107,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
   store,
   products = [],
   orders = [],
-  payoutRequests = [],section="products",available=0,embedded=false,
+  payoutRequests = [],productNet,section="products",available=0,embedded=false,
   onUpdateStore,
   onAddProduct,
   onUpdateProduct,
@@ -721,6 +721,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
                         <h3>{product.title}</h3>
                       </div>
                       <p className={styles.productMeta}>{product.typeLabel && <span>{product.typeLabel} ·</span>} <strong>{product.price != null && Number.isFinite(Number(product.price)) && Number(product.price) >= 0 ? formatDisplayPrice(Number(product.price), money) : "Prix non renseigné"}</strong></p>
+                      {productNet&&Number.isSafeInteger(productNet[product.id])&&<p className={styles.productMeta}>Net des ventes réelles identifiées · <strong>{formatDisplayUsd(productNet[product.id]/100,money)}</strong></p>}
                       {typeof product.salesCount === "number" && (
                         <p className={styles.productMeta}>{product.salesCount} vente{product.salesCount !== 1 ? "s" : ""}</p>
                       )}
@@ -935,6 +936,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
             <form onSubmit={handleSaveProduct} className="space-y-4">
               
               {/* STEP 1: INFOS, PRIX, VISUELS & RESTRUCTURATION */}
+              <progress aria-label="Progression du produit" className="w-full h-1 accent-amber-400" max={2} value={modalStep}/>
               {modalStep === 1 && (
                 <div className="space-y-4">
                   
