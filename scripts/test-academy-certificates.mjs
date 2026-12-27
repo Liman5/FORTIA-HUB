@@ -178,10 +178,12 @@ async function run() {
     check(initial.json?.data?.progress === 0, "Progression initiale 0");
 
     console.log("\n=== 2. Progression serveur (leçons) ===");
+    const bypass = await api("/api/academy/lessons/progress",{method:"POST",token:state.token,body:{courseId:state.courseId,lessonId:state.lessonIds[0],completed:true}});
+    check(bypass.status===409 && bypass.json?.code==="READ_REQUIRED","validation sans lecture refusée");
     const lesson1 = await api("/api/academy/lessons/progress", {
       method: "POST",
       token: state.token,
-      body: { courseId: state.courseId, lessonId: state.lessonIds[0], completed: true },
+      body: { courseId: state.courseId, lessonId: state.lessonIds[0], completed: true, evidence:{position:100,total:100,elapsed:5} },
     });
     check(lesson1.status === 200, "Leçon 1 enregistrée", `body=${lesson1.text.slice(0, 120)}`);
     check(lesson1.json?.data?.progress === 50, "Progression 50 %", `progress=${lesson1.json?.data?.progress}`);
@@ -209,9 +211,9 @@ async function run() {
     const lesson2 = await api("/api/academy/lessons/progress", {
       method: "POST",
       token: state.token,
-      body: { courseId: state.courseId, lessonId: state.lessonIds[1], completed: true },
+      body: { courseId: state.courseId, lessonId: state.lessonIds[1], completed: true, evidence:{position:100,total:100,elapsed:5} },
     });
-    check(lesson2.json?.data?.progress === 100, "Progression 100 % après 2 leçons");
+    check(lesson2.json?.data?.progress === 99, "Progression 99 % avant le quiz obligatoire");
 
     console.log("\n=== 3. Quiz et attestation ===");
     const noQuiz = await api(
@@ -311,20 +313,21 @@ async function run() {
     const archived = await prisma.dataArchive.findFirst({
       where: { tableName: "courses", recordId: state.courseId, reason: "course_deleted" },
     });
-    check(!!archived, "Snapshot de la formation conservé dans data_archive");
+    const suspended=await prisma.course.findUnique({where:{id:state.courseId}});
+    check(!!suspended&&!suspended.isPublished&&!archived,"formation existante dépubliée sans perte des contenus");
 
     const certificateAfter = await prisma.certificate.findFirst({
       where: { userId: state.userId },
     });
-    check(certificateAfter?.courseId === null, "Attestation conservée après suppression du cours");
+    check(certificateAfter?.courseId === state.courseId && certificateAfter.verified, "Attestation et référence du cours conservées");
 
     const entitlementAfter = await prisma.entitlement.findFirst({
       where: { userId: state.userId, resourceType: "course", resourceId: state.courseId },
     });
-    check(entitlementAfter?.status === "revoked", "Droit d'accès révoqué après suppression");
+    check(entitlementAfter?.status === "active", "Droit acquis conservé après dépublication");
 
     const lessonsAfter = await prisma.courseLesson.count({ where: { chapter: { courseId: state.courseId } } });
-    check(lessonsAfter === 0, "Aucune leçon orpheline après suppression");
+    check(lessonsAfter === 2, "Deux leçons conservées et toujours rattachées");
 
 
     console.log(`\n=== RÉSULTAT : ${passed} réussis / ${failed} échoués ===`);

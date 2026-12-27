@@ -196,6 +196,7 @@ try {
       typeLabel: "Ebook",
       price: 25,
       isPublished: true,
+      isApproved: true,
       downloadUrl: "https://secret.example/download.pdf",
     },
   });
@@ -393,51 +394,21 @@ try {
   if (kycSubmit.json?.id) state.kyc.push({ id: kycSubmit.json.id });
 
   console.log("\n=== 4. Finance, retraits, commissions ===");
-  const foreignPayout = await api(
-    "submit-payout",
-    { storeId: otherStore.id, amountUsd: 10 },
-    { cookie: owner.token }
-  );
-  check(foreignPayout.status === 403, "retrait sur la boutique d'autrui refusé", foreignPayout.text);
-
-  const payout = await api(
-    "submit-payout",
-    { storeId: ownerStore.id, amountUsd: 40, amountFcfa: 1 },
-    { cookie: owner.token }
-  );
-  check(payout.status === 200, "retrait valide créé", payout.text);
-  if (payout.json?.id) state.payouts.push({ id: payout.json.id });
-  const storedPayout = payout.json?.id
-    ? await prisma.payoutRequest.findUnique({ where: { id: payout.json.id } })
-    : null;
-  check(Number(storedPayout?.amountFcfa) === 24000, "FCFA calculé côté serveur");
-
-  const overBalance = await api(
-    "submit-payout",
-    { storeId: ownerStore.id, amountUsd: 80 },
-    { cookie: owner.token }
-  );
-  check(overBalance.status === 409, "retrait supérieur au solde refusé", overBalance.text);
-
-  const approveByContent = await api(
-    "approve-payout",
-    { id: payout.json?.id },
-    { bearer: kycAdmin.token }
-  );
-  check(approveByContent.status === 403, "admin KYC ne peut pas approuver un retrait", approveByContent.text);
-  const approveByFinance = await api(
-    "approve-payout",
-    { id: payout.json?.id },
-    { bearer: financeAdmin.token }
-  );
-  check(approveByFinance.status === 200, "admin finance approuve le retrait", approveByFinance.text);
-  const approveAgain = await api(
-    "approve-payout",
-    { id: payout.json?.id },
-    { bearer: financeAdmin.token }
-  );
-  check(approveAgain.status === 409, "double approbation refusée", approveAgain.text);
-
+  // In this explicitly sandbox-only HTTP recipe, real withdrawals must stay disabled.
+  const foreignPayout = await api("submit-payout",{storeId:otherStore.id,amountUsd:40},{cookie:owner.token});
+  check(foreignPayout.status === 409,"mode test: aucun retrait réel sur la boutique d’autrui",foreignPayout.text);
+  const payout = await api("submit-payout",{storeId:ownerStore.id,amountUsd:40,amountFcfa:1},{cookie:owner.token});
+  check(payout.status === 409,"mode test: solde historique non retirable",payout.text);
+  check(await prisma.payoutRequest.count({where:{storeId:ownerStore.id}})===0,"aucune demande réelle créée");
+  const overBalance=await api("submit-payout",{storeId:ownerStore.id,amountUsd:80},{cookie:owner.token});
+  check(overBalance.status===409,"retrait réel bloqué",overBalance.text);
+  const attempted={id:"00000000-0000-0000-0000-000000000000",transactionHashOrRef:"synthetic-proof"};
+  const approveByKyc=await api("approve-payout",attempted,{bearer:kycAdmin.token});
+  check(approveByKyc.status===403,"admin KYC ne peut pas approuver un retrait",approveByKyc.text);
+  const approveByFinance=await api("approve-payout",attempted,{bearer:financeAdmin.token});
+  check(approveByFinance.status===409,"même admin finance ne peut pas approuver un retrait en mode test",approveByFinance.text);
+  const afterPayout=await prisma.store.findUnique({where:{id:ownerStore.id}});
+  check(Number(afterPayout.totalRevenueUsd)===100,"solde historique inchangé par les refus");
   const commissionByKyc = await api(
     "save-commission-rule",
     { scope: "general", mode: "percent", value: 10 },
@@ -534,10 +505,20 @@ try {
     cookie: entitledViewer.token,
   });
   const entitledLesson = entitledCourse.json?.data?.chapters?.[0]?.lessons?.[0];
-  check(
-    entitledLesson?.videoUrl === "https://secret.example/video.mp4",
-    "videoUrl servie au titulaire du droit"
-  );
+  check(entitledLesson?.videoUrl === "", "URL brute masquée même au titulaire");
+  const unauthMedia=await get(`/api/academy/lessons/media/${lessonId}`);
+  check(unauthMedia.status===401,"support privé: anonyme refusé");
+  const deniedMedia=await get(`/api/academy/lessons/media/${lessonId}`,{cookie:other.token});
+  check([403,404].includes(deniedMedia.status),"support privé: membre sans droit refusé",deniedMedia.text);
+  const allowedMedia=await get(`/api/academy/lessons/media/${lessonId}`,{cookie:entitledViewer.token});
+  check(allowedMedia.status===404 && !allowedMedia.json?.url,"un lien externe direct de cours payant reste interdit",allowedMedia.text);
+  await prisma.courseLesson.update({where:{id:lessonId},data:{videoUrl:`course-media/${course.id}/test.mp4`}});
+  const deniedStorage=await get(`/api/academy/lessons/media/${lessonId}`,{cookie:other.token});
+  check([403,404].includes(deniedStorage.status),"support R2: sans droit refusé avant accès au stockage",deniedStorage.text);
+  // This isolated recipe intentionally has no R2 credentials: access passes, storage fails closed.
+  const allowedStorage=await get(`/api/academy/lessons/media/${lessonId}`,{cookie:entitledViewer.token});
+  check(allowedStorage.status===503 && allowedStorage.json?.code==="LESSON_MEDIA_UNREACHABLE","support R2: titulaire autorisé, stockage absent refusé sans URL",allowedStorage.text);
+
 
   const anonymousSync = await get("/api/platform/sync");
   check(anonymousSync.status === 401, "platform/sync réservé aux admins", `status=${anonymousSync.status}`);

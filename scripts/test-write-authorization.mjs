@@ -107,8 +107,8 @@ const activeRouteActions = new Set(
   [...routeActions].filter((action) => !DEPRECATED_ACTIONS.includes(action))
 );
 
-check(activeRouteActions.size === 55, "55 actions actives dans les handlers", `trouvées: ${activeRouteActions.size}`);
-check(policyActions.size === 55, "55 politiques déclarées", `trouvées: ${policyActions.size}`);
+check(activeRouteActions.size === 56, "56 actions actives dans les handlers", `trouvées: ${activeRouteActions.size}`);
+check(policyActions.size === 56, "56 politiques déclarées", `trouvées: ${policyActions.size}`);
 check(
   DEPRECATED_ACTIONS.every((action) => !routeActions.has(action)),
   "Aucun handler pour les 4 actions de paiement historiques",
@@ -240,13 +240,16 @@ if (!health || !health.ok) {
 console.log("\n=== 3. Tests authentifiés (optionnels) ===");
 const memberCookie = process.env.TEST_MEMBER_COOKIE || "";
 const supervisorCookie = process.env.TEST_SUPERVISOR_COOKIE || "";
+const supervisorToken=process.env.TEST_SUPERVISOR_TOKEN||"";
 const kycAdminCookie = process.env.TEST_KYC_ADMIN_COOKIE || "";
+const kycAdminToken=process.env.TEST_KYC_ADMIN_TOKEN||"";
 const adminCookie = process.env.TEST_ADMIN_COOKIE || "";
+const adminToken=process.env.TEST_ADMIN_TOKEN||"";
 const memberId = process.env.TEST_MEMBER_ID || "";
 const otherMemberId = process.env.TEST_OTHER_MEMBER_ID || "";
 const otherCourseId = process.env.TEST_OTHER_COURSE_ID || "";
 
-if (!memberCookie && !supervisorCookie && !kycAdminCookie && !adminCookie) {
+if (!memberCookie && !supervisorCookie && !kycAdminCookie && !adminCookie && !supervisorToken && !kycAdminToken && !adminToken) {
   console.log(
     "  ⏭  Ignorés : aucun cookie fourni. Variables : TEST_MEMBER_COOKIE, TEST_MEMBER_ID,\n" +
       "     TEST_OTHER_MEMBER_ID, TEST_OTHER_COURSE_ID, TEST_SUPERVISOR_COOKIE,\n" +
@@ -284,27 +287,27 @@ if (!memberCookie && !supervisorCookie && !kycAdminCookie && !adminCookie) {
     check(self.status === 200, "Membre → sa propre fiche acceptée (200)", `status=${self.status}`);
   }
 
-  if (supervisorCookie) {
-    const res = await post("create-banner", { title: "Test" }, { Cookie: supervisorCookie });
+  if (supervisorCookie || supervisorToken) {
+    const res = await post("create-banner", { title: "Test" }, supervisorToken?{Authorization:"Bearer "+supervisorToken}:{Cookie:supervisorCookie});
     check(res.status === 403, "Superviseur → écriture refusée (403)", `status=${res.status}`);
   }
 
-  if (kycAdminCookie) {
+  if (kycAdminCookie || kycAdminToken) {
     const res = await post(
       "approve-payout",
       { id: "00000000-0000-0000-0000-000000000000" },
-      { Cookie: kycAdminCookie }
+      kycAdminToken?{Authorization:"Bearer "+kycAdminToken}:{Cookie:kycAdminCookie}
     );
     check(res.status === 403, "Admin KYC → approbation de retrait refusée (403)", `status=${res.status}`);
   }
 
-  if (adminCookie) {
+  if (adminCookie || adminToken) {
     // Action finance autorisée : la validation métier (101 %) répond 400,
     // ce qui prouve que l'autorisation est passée.
     const res = await post(
       "save-commission-rule",
       { scope: "general", mode: "percent", value: 101 },
-      { Cookie: adminCookie }
+      adminToken?{Authorization:"Bearer "+adminToken}:{Cookie:adminCookie}
     );
     check(res.status === 400, "Admin général → action finance autorisée (400 métier)", `status=${res.status}`);
   }

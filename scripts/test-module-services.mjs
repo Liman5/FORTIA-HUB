@@ -58,6 +58,7 @@ await prisma.session.create({
   data: { userId: user.id, token, expiresAt: new Date(Date.now() + 3_600_000) },
 });
 
+let centerId = "";
 let courseId = "";
 let storeId = "";
 let productId = "";
@@ -75,10 +76,12 @@ try {
   });
   storeId = store.id;
 
+  const center=await prisma.trainingCenter.create({data:{ownerId:user.id,centerName:`Centre ${tag}`,slug:`centre-${tag}`,status:"active",feePaid:true}});
+  centerId=center.id;
   const created = await api(
     "submit-course-by-instructor",
     {
-      title: `TEST P6 ${tag}`,
+      title: `TEST P6 ${tag}`, centerId,
       price: 12,
       chapters: [{ title: "Chapitre A", lessons: [{ title: "Leçon A", type: "video" }] }],
       quiz: [{ question: "Q1 ?", options: ["A", "B"], correctAnswer: 1 }],
@@ -123,11 +126,11 @@ try {
   const deleted = await api("delete-course", { id: courseId }, token);
   check(deleted.status === 200 && deleted.json?.archived === true, "archivage + suppression", deleted.text);
   const gone = await prisma.course.findUnique({ where: { id: courseId } });
-  check(gone === null, "formation supprimée");
+  check(!!gone && !gone.isPublished, "formation dépubliée");
   const archive = await prisma.dataArchive.findFirst({
     where: { tableName: "courses", recordId: courseId },
   });
-  check(!!archive, "snapshot d'archive présent");
+  check(!archive, "cours conservé, pas de suppression destructive");
 
   // ---- Marketplace : création et mise à jour d'un produit via service ----
   const product = await api(
@@ -168,6 +171,7 @@ try {
     await prisma.courseChapter.deleteMany({ where: { courseId } }).catch(() => {});
     await prisma.course.deleteMany({ where: { id: courseId } }).catch(() => {});
   }
+  if(centerId)await prisma.trainingCenter.deleteMany({where:{id:centerId}});
   await prisma.courseCategory.findMany({ where: { code: `test-${tag}` } }).then(async (rows) => {
     for (const row of rows) await prisma.courseCategory.delete({ where: { id: row.id } });
   });
