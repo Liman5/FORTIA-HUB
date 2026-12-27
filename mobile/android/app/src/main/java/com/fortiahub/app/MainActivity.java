@@ -19,6 +19,11 @@ public class MainActivity extends BridgeActivity {
     WebView view = getBridge().getWebView();
     view.getSettings().setAllowFileAccess(false);
     view.getSettings().setMediaPlaybackRequiresUserGesture(true);
+    // Same origin as the remote site, so IndexedDB and the local lease remain
+    // accessible even if WebView has never installed the service worker.
+    OfflineLibraryClient offline = new OfflineLibraryClient(getBridge(), this);
+    getBridge().setWebViewClient(offline);
+    offline.openOnColdStart(view);
     applySafeViewport(view);
   }
 

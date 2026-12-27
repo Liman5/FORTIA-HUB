@@ -6,8 +6,7 @@
   "backgroundColor": "#061e41",
   "server": {
     "url": "https://www.fortiahub.com",
-    "cleartext": false,
-    "errorPath": "offline.html"
+    "cleartext": false
   },
   "android": {
     "allowMixedContent": false,

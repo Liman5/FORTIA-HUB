@@ -180,9 +180,12 @@
   .utility { min-width: 42px; }
 }
 @media (max-width: 345px) {
-  .headerRow { padding-inline: .5rem; }
+  .headerRow { padding-inline: .5rem; gap: .25rem; }
   .headerActions .utility { min-width: 31px; }
   .brand { gap: .26rem; }
+  .brand img { width: 1.8rem; height: 1.8rem; }
+  .brand strong { font-size: .82rem; }
+  .brand small { font-size: .44rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   .utility { transition: none; }

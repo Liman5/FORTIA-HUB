@@ -1,9 +1,9 @@
 # FORTIA HUB — Android / Capacitor
 
 ## Architecture
-Application Android expérimentale, package `com.fortiahub.app`, version 1.0.1 (2), Android minimum API 24, cible API 36, Capacitor 8. Le moteur WebView charge exclusivement l'interface Next.js HTTPS de `www.fortiahub.com`. Les pages serveur, cookies d'authentification, API, base de données et commandes restent partagés avec le site, sans export statique ni deuxième base.
+Application Android expérimentale, package `com.fortiahub.app`, version 1.0.2 (3), Android minimum API 24, cible API 36, Capacitor 8. Le moteur WebView charge exclusivement l'interface Next.js HTTPS de `www.fortiahub.com`. Les pages serveur, cookies d'authentification, API, base de données et commandes restent partagés avec le site, sans export statique ni deuxième base.
 
-Le mode distant permet de recevoir les corrections web via Vercel sans reconstruire l'APK, mais **ce n'est pas un système OTA de bundles signés**, ni une application intégralement hors connexion. L'écran hors ligne embarqué ne contient que l'avis et le bouton de reconnexion. Cette approche est prévue pour les tests internes ; une architecture distribuable sur Google Play (interface embarquée/contrôle de conformité, achats numériques, stockage natif) doit être validée avant publication. Les changements natifs, plugins et permissions requièrent une nouvelle compilation. Aucun déploiement Play Store n'est effectué par ces commandes.
+Le mode distant permet de recevoir les corrections web via Vercel sans reconstruire l'APK, mais **ce n'est pas un système OTA de bundles signés**, ni une application intégralement hors connexion. Le lecteur hors connexion embarqué permet de consulter les supports téléchargés et autorisés, comme décrit ci-dessous. Cette approche est prévue pour les tests internes ; une architecture distribuable sur Google Play (interface embarquée/contrôle de conformité, achats numériques, stockage natif) doit être validée avant publication. Les changements natifs, plugins et permissions requièrent une nouvelle compilation. Aucun déploiement Play Store n'est effectué par ces commandes.
 
 ## Compiler sur Windows
 Depuis la racine du dépôt, avec Node compatible, npm, JDK 21 et Android SDK 36 configurés (`JAVA_HOME`, `ANDROID_HOME`, ou l'installation locale documentée dans build.ps1) :
@@ -30,3 +30,26 @@ Pour activer FCM natif, enregistrer **l'application Android** `com.fortiahub.app
 Un test APK doit confirmer le logo et le splash, la connexion, le clavier, les zones de sécurité, les liens, le bouton retour, la lecture vidéo/PDF/audio et la reprise de réseau. Les téléchargements pédagogiques hors connexion avec stockage natif privatif/chiffrement, l'OTA de bundles et une version AAB réellement distribuable sont des étapes distinctes, pas des fonctionnalités validées par le build debug.
 
 La version 1.0.1 réserve les insets système et clavier dans le conteneur natif (un seul gestionnaire), afin que les éléments web fixes ne recouvrent pas les barres Android.
+
+
+### Bibliothèque hors connexion Android (1.0.2)
+
+L'APK privé continue d'ouvrir https://www.fortiahub.com en ligne. En cas
+d'absence de réseau ou d'erreur de transport de la page principale, le lecteur
+local est servi à **la même origine HTTPS**, sans service worker requis. Les
+seuls fichiers natifs accessibles sont le HTML/JS public du lecteur, PDF.js
+et l'icône embarqués lors du build. L'API, les réponses privées, les erreurs
+d'authentification et les erreurs de certificat ne sont jamais remplacées.
+Le client en ligne reprend les ressources du site distant.
+
+Les copies chiffrées restent dans IndexedDB sur l'appareil et exigent le
+compte vérifié, une autorisation de téléchargement enregistrée et le délai
+local existant (48 h). Un ancien téléchargement sans autorisation vérifiable
+doit être renouvelé en ligne. Ne pas désinstaller l'APK lors d'une mise à jour
+signée avec la même clé, faute de quoi Android efface le stockage local.
+
+Recette : télécharger une vidéo autorisée, attendre 100 %, fermer l'application,
+couper réellement Internet, relancer, ouvrir la vidéo depuis la bibliothèque.
+Vérifier le retour en ligne et l'isolation après changement de compte. La
+simulation Chromium sans service worker et les tests JVM de l'origine ne
+remplacent pas cette recette sur WebView Android réel.

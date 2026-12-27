@@ -6,7 +6,7 @@ import { listOffline, deleteLessonOffline, loadOfflineVideoUrl, type LoadedOffli
 import { activeOfflineOwner, OFFLINE_LEASE_EVENT } from "@/lib/services/offlineSession";
 import { weight } from "@/lib/data/studio";
 import { Playback, PdfReader } from "./Readers";
-import s from "./Studio.module.css";
+import library from "./LibraryTools.module.css";
 
 export function LibraryTools({owner,mode,change}:{owner:string;mode:string;change:(mode:string)=>void}){
   const [items,set]=useState<OfflineListRecord[]>([]);
@@ -46,21 +46,21 @@ export function LibraryTools({owner,mode,change}:{owner:string;mode:string;chang
     catch(e){report((e as Error).message);}
   };
   const labels={ready:"Enregistrée",partial:"Interrompue",expired:"Expirée",broken:"Indisponible",unverified:"À renouveler en ligne"};
-  return <div className={s.studio}><div className={s.row}>{["En cours","Archives","Hors connexion"].map(t=><button key={t} aria-pressed={mode===t} onClick={()=>{play(undefined);change(t)}}>{t}</button>)}</div>
-    {mode==="Hors connexion"&&<>
-      <a href="/offline-library.html">Ouvrir le lecteur de bibliothèque hors connexion</a>
-      <small>{weight(items.reduce((n,r)=>n+(r.received??r.size),0))} sur cet appareil · Autorisation de 48 h</small>
+  return <div className={library.scope}><div className={library.modes} role="group" aria-label="Filtrer les formations">{["En cours","Archives","Hors connexion"].map(t=><button type="button" key={t} aria-pressed={mode===t} onClick={()=>{play(undefined);change(t)}}>{t}</button>)}</div>
+    {mode==="Hors connexion"&&<div className={library.offline}>
+      <a className={library.entry} href="/offline-library.html"><Download size={17} aria-hidden="true" /> Ouvrir le lecteur hors connexion</a>
+      <small className={library.muted}>{weight(items.reduce((n,r)=>n+(r.received??r.size),0))} sur cet appareil · Autorisation de 48 h</small>
       {msg&&<p role="status">{msg}</p>}
       {!items.length&&<p>Aucun support local autorisé. Les formations achetées ne sont pas automatiquement téléchargées.</p>}
       {items.filter(r=>r.userId===owner).map(r=>{
         const reader={src:current?.url||"",name:r.title||"Support",storage:"fortia_learn_last:"+owner+":"+r.courseId+":"+r.lessonId,error:()=>report("Support illisible."),finish:(position:number,total:number)=>{if(activeOfflineOwner()!==owner)return;try{localStorage.setItem("fortia_learn_last:"+owner+":"+r.courseId+":pending:"+r.lessonId,JSON.stringify({position,total,elapsed:(Date.now()-(current?.started||Date.now()))/1000}))}catch{report("Synchronisation impossible.")}}};
-        return <article key={r.key}><strong>{r.courseTitle||"Formation"} · {r.title||"Leçon"}</strong><small>{weight(r.received??r.size)} / {weight(r.size)} · {labels[r.status]}</small>
+        return <article className={library.copy} key={r.key}><strong>{r.courseTitle||"Formation"} · {r.title||"Leçon"}</strong><small className={library.muted}>{weight(r.received??r.size)} / {weight(r.size)} · {labels[r.status]}</small>
           {current?.key===r.key&&current.owner===owner&&activeOfflineOwner()===owner&&(r.contentType.includes("pdf")?<PdfReader {...reader}/>:<Playback {...reader} audio={r.contentType.startsWith("audio")} cover=""/>)}
-          {r.status==="partial"?<a href={"/course/"+encodeURIComponent(r.courseId)+"/learn?lesson="+encodeURIComponent(r.lessonId)+"#offline"}>Reprendre en ligne</a>:r.status==="ready"?<button disabled={!!busy} onClick={()=>void open(r)}>{busy===r.key?"Ouverture…":"Lire"}</button>:<small>Renouvelez cette copie depuis la leçon en ligne.</small>}
-          <button disabled={!!busy} onClick={()=>void remove(r)}>Supprimer la copie locale</button>
+          <div className={library.actions}>{r.status==="partial"?<a href={"/course/"+encodeURIComponent(r.courseId)+"/learn?lesson="+encodeURIComponent(r.lessonId)+"#offline"}>Reprendre en ligne</a>:r.status==="ready"?<button type="button" className={library.primary} disabled={!!busy} onClick={()=>void open(r)}><Play size={16} aria-hidden="true" /> {busy===r.key?"Ouverture…":"Lire"}</button>:<small>Renouvelez cette copie depuis la leçon en ligne.</small>}
+          <button type="button" disabled={!!busy} onClick={()=>void remove(r)}>Supprimer la copie locale</button></div>
         </article>;
       })}
-    </>}
+    </div>}
   </div>;
 }
 export function CourseActions({id,owner,title,href,archived,changed}:{id:string;owner:string;title:string;href:string;archived:boolean;changed:(state:string)=>void}){

@@ -7,8 +7,8 @@ android {
         applicationId "com.fortiahub.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 2
-        versionName "1.0.1"
+        versionCode 3
+        versionName "1.0.2"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -64,3 +64,27 @@ try {
 } catch(Exception e) {
     logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
 }
+
+// Package only the public local-reader assets. Private course bytes and account
+// data remain in WebView's original HTTPS IndexedDB; nothing is embedded here.
+def offlineAssets = layout.buildDirectory.dir("generated/fortiaOfflineAssets")
+tasks.register("prepareOfflineLibraryAssets", Sync) {
+    from(rootProject.file("../../public")) {
+        include "offline-library.html", "offline-library.js", "pwa-192x192.png",
+                "offline-reader/pdf.min.mjs", "offline-reader/pdf.worker.min.mjs",
+                "offline-reader/LICENSE"
+        into "fortia-offline"
+    }
+    into offlineAssets
+    doLast {
+        ["offline-library.html", "offline-library.js", "pwa-192x192.png",
+         "offline-reader/pdf.min.mjs", "offline-reader/pdf.worker.min.mjs",
+         "offline-reader/LICENSE"].each { name ->
+            if (!new File(destinationDir, "fortia-offline/" + name).isFile()) {
+                throw new GradleException("Missing offline reader asset: " + name)
+            }
+        }
+    }
+}
+android.sourceSets.main.assets.srcDir(offlineAssets)
+tasks.named("preBuild").configure { dependsOn("prepareOfflineLibraryAssets") }
