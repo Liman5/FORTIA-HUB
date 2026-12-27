@@ -6,3 +6,11 @@ html.dark{--fh-ink:#edf4ff;--fh-surface:#0d2345;--fh-fog:#142f53;--fh-line:#2949
 .fh-banner small{display:block;color:var(--fh-gold);font-weight:700;letter-spacing:.08em;margin-bottom:6px}
 @media(prefers-reduced-motion:no-preference){.fortia-art,.fh-banner{animation:fh-rise .36s ease-out both} :is(button,a):active:not(:disabled){opacity:.82} @keyframes fh-rise{from{opacity:0;translate:0 5px}to{opacity:1;translate:0 0}}}
 :where(button,a,input,select,textarea):focus-visible{outline:3px solid #dc981d;outline-offset:3px}
+
+.fh-scene{position:relative;isolation:isolate;background:linear-gradient(140deg,#021331,#08154b);border-radius:22px;overflow:hidden;text-align:center;padding-top:17px;color:white;margin:8px 0 12px}
+.fh-scene h1{font-size:clamp(22px,4vw,31px);line-height:1.2;color:white;font-weight:800;letter-spacing:-.035em}
+.fh-scene p{font-size:14px;color:#e0eaff;margin:5px 0}
+.fh-shop,.fh-freelance,.fh-money{width:100%;aspect-ratio:3.05;background-image:url('/atelier/scenes.webp');background-size:100% auto;background-position:center 50%;background-repeat:no-repeat;max-width:680px;margin:auto}
+.fh-freelance{background-position:center bottom}
+.fh-money{background-position:center top;background-size:120% auto;aspect-ratio:2.45;max-width:520px}
+@media(min-width:750px){.fh-scene{display:flex;align-items:center;justify-content:space-around;padding:0 0 0 20px;flex-wrap:wrap}.fh-scene p{display:none}.fh-shop,.fh-freelance{width:55%;margin:0}}

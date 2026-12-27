@@ -32,6 +32,7 @@ export type FreelanceWorkspaceData = {
   skills: string[];
   location: string;
   publicProfile: boolean;
+  rating?:number;
   completedJobs: number | null;
   services: FreelanceServiceDraft[];
   portfolio: { id: string; title: string }[];

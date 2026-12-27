@@ -2,9 +2,10 @@
 
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
-import { ArrowRight, BriefcaseBusiness, Bell, LifeBuoy, Receipt, Settings, ShieldCheck, Wallet, LayoutDashboard } from "lucide-react";
+import { ArrowRight, BriefcaseBusiness, Bell, LifeBuoy, Receipt, Settings, ShieldCheck, Wallet } from "lucide-react";
 import { useFavorites } from "@/lib/store/favoritesStore";
 import type { MarketplaceOrder, MarketplaceProduct, TrainingCenter, UserProfile, VendorStore } from "@/lib/types";
+import { Atelier } from "../Atelier";
 import { ProfileHeader } from "./ProfileHeader";
 import styles from "./MemberExperience.module.css";
 
@@ -35,7 +36,7 @@ const links = [
  {icon:LifeBuoy,label:"Assistance",href:"mailto:support@fortiahub.com"}
 ] as const;
 
-export function MemberOverview({ user, kycStatus, badgeType, orders, ownedStore, instructorStatus, providerTypeLabel, providerEligible, providerHasProfile, isAdmin, providerProfileManager, openKyc, openVendor, openInstructor }: Props) {
+export function MemberOverview({ user, kycStatus, badgeType, orders, ownedStore, instructorStatus, providerTypeLabel, providerEligible, providerHasProfile, isAdmin, providerProfileManager, openKyc }: Props) {
   const [providerOpen, setProviderOpen] = useState(false);
   const { count: favorites } = useFavorites();
   const bought = new Set((user.purchasedProductIds ?? []).filter(Boolean));
@@ -51,13 +52,20 @@ export function MemberOverview({ user, kycStatus, badgeType, orders, ownedStore,
   const instructorActive = instructorStatus === "active";
   const instructorWaiting = instructorStatus === "pending";
   const canEditProvider = providerTypeLabel === "entreprise" && providerEligible && !!providerProfileManager;
+  const professional=sellerActive||sellerSuspended||instructorActive||instructorSuspended;
+  const showPro=professional||sellerWaiting||instructorWaiting;
+  const showFreelance=providerHasProfile&&providerTypeLabel!=="entreprise";
   const freelanceHref = "/freelances/espace";
 
   return <section className={styles.scope}>
     <div className={styles.wrap+" "+styles.compact}>
-      <ProfileHeader user={user} kycStatus={kycStatus} badgeType={badgeType} onOpenKyc={openKyc}
+      <ProfileHeader professional={professional||showFreelance} user={user} kycStatus={kycStatus} badgeType={badgeType} onOpenKyc={openKyc}
         stats={{ courses: new Set((user.enrolledCourseIds ?? []).filter(Boolean)).size, favorites, purchases: bought.size, certificates: user.earnedCertificates?.length ?? 0 }} />
 
+      {(showPro||showFreelance)&&<nav className={styles.destinations} aria-label="Activités">
+        {showPro&&<Link href="/professional"><Atelier motif="shop" width={84}/><strong>Espace professionnel</strong><small>Produits et formations</small></Link>}
+        {showFreelance&&<Link href={freelanceHref}><Atelier motif="freelance" width={84}/><strong>Espace freelance</strong><small>Prestations et portfolio</small></Link>}
+      </nav>}
       {canEditProvider && <section className={styles.providerPanel} id="provider-profile-section" hidden={!providerOpen} aria-label="Mon profil professionnel">
         {providerOpen ? providerProfileManager : null}
       </section>}
@@ -67,9 +75,7 @@ export function MemberOverview({ user, kycStatus, badgeType, orders, ownedStore,
           
           <div className={styles.surface}>
           {[
-            ...(sellerActive||sellerSuspended||sellerWaiting||instructorActive||instructorWaiting||instructorSuspended ? [{icon:LayoutDashboard,label:"Espace professionnel",href:"/professional"}]:[]),
-            ...(sellerActive||sellerSuspended||instructorActive||instructorSuspended ? [{icon:Wallet,label:"Portefeuille",href:"/professional/wallet"}]:[]),
-            ...(providerHasProfile && providerTypeLabel!=="entreprise" ? [{icon:BriefcaseBusiness,label:"Espace freelance",href:freelanceHref}]:[]),
+            ...(professional ? [{icon:Wallet,label:"Portefeuille",href:"/professional/wallet"}]:[]),
             ...links
           ].map(({ icon: Icon, label, href }) => (
             <Link key={href} href={href} className={styles.settingsLink}>

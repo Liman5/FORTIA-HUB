@@ -1,14 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { BadgeCheck, Pencil, ShieldCheck } from "lucide-react";
+import { BadgeCheck, Camera, ShieldCheck, GraduationCap, ShoppingBag, Award, Heart } from "lucide-react";
 import type { UserProfile } from "@/lib/types";
 import styles from "./MemberExperience.module.css";
 
 export function ProfileHeader({
-  user, badgeType, kycStatus, stats, onOpenKyc,
+  user, badgeType, kycStatus, stats, onOpenKyc,professional,
 }: {
-  user: UserProfile;
+  user: UserProfile; professional?:boolean;
   badgeType?: "green" | "gold" | "none";
   kycStatus: UserProfile["kycStatus"];
   stats: { courses: number; certificates: number; purchases: number; favorites: number };
@@ -29,23 +29,20 @@ export function ProfileHeader({
   ] as const;
   const verification = <><ShieldCheck />{kycLabel}</>;
 
-  return <header className={styles.profileCard + " " + styles.profileNavy}>
-    <div className={styles.profileTop}>
-      <div className={styles.avatar}>{user.avatar ? <img src={user.avatar} alt="" /> : initials}</div>
-      <div>
-        <span className={styles.eyebrow}>Fortia Hub · Mon compte</span>
-        <h1>{name}</h1>
-        <div className={styles.credentials}>
-          {verified || !onOpenKyc
-            ? <span className={styles.credential} data-good={verified}>{verification}</span>
-            : <button type="button" onClick={onOpenKyc} className={styles.credential}>{verification}</button>}
-          {qualified && <span className={styles.credential} data-good="true"><BadgeCheck />{badgeType === "gold" ? "Entreprise vérifiée" : "Profil qualifié"}</span>}
-        </div>
-      </div>
-      <Link href="/settings?modifier=1#coordonnees" className={styles.secondary}><Pencil className={styles.icon} />Modifier le profil</Link>
+  return <header className={styles.portrait}>
+    <div className={styles.wave}><h1>Mon compte</h1><p>Gérez votre profil et vos activités</p>
+      <svg aria-hidden="true" viewBox="0 0 380 90" preserveAspectRatio="none"><path d="M0 89 Q270 62 380 0V90H0" fill="#ffc954"/><path d="M0 89 C115 12 250 78 380 19V90H0" fill="var(--fh-surface)"/></svg>
     </div>
-    <nav className={styles.personalStats} aria-label="Activité personnelle">
-      {activity.map(([label, value, href]) => <Link href={href} key={label}><strong>{value}</strong><span>{label}</span></Link>)}
+    <div className={styles.bio}>
+      <Link className={styles.photo} href="/settings?modifier=1#coordonnees" aria-label="Modifier mon profil">{user.avatar ? <img src={user.avatar} alt="" /> : initials}<i><Camera size={17}/></i></Link>
+      <div><h2>{name} {verified&&<BadgeCheck size={20} fill="#1766e6" color="white" aria-label="Identité vérifiée"/>}</h2>
+        {professional&&<strong>Compte professionnel</strong>}
+        {(!verified||!professional)&&<button type="button" disabled={verified||!onOpenKyc} onClick={onOpenKyc}>{verification}</button>}
+        {qualified&&!professional&&<small>{badgeType==="gold"?"Entreprise vérifiée":"Profil qualifié"}</small>}
+      </div>
+    </div>
+    <nav className={styles.activityStrip} aria-label="Activité personnelle">
+      {activity.map(([label,value,href],index)=>{const Icon=[GraduationCap,ShoppingBag,Award,Heart][index];return <Link href={href} key={label}><Icon size={21}/><b>{value}</b><span>{label}</span></Link>})}
     </nav>
   </header>;
 }

@@ -373,3 +373,41 @@
 
 .scope .activity{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:16px;font-weight:750}
 .scope .activity select{width:auto;max-width:65%;font-weight:600;font-size:13px;min-height:44px}
+
+.scope .bank{background:linear-gradient(145deg,#071739,#030d29 50%,#0b2956);border-radius:24px;border:1px solid #c69b53;box-shadow:0 9px 20px #02204b26;overflow:hidden;padding:18px 0;color:#fff}
+.bank h1,.bank>p,.funds,.bankActions{margin-inline:18px}
+.scope .bank h1{color:white;font-size:22px;line-height:1.1}
+.scope .bank h1 span{color:#ffca48}
+.scope .bank>p{margin:4px 18px 9px;color:#e2eaff}
+.bank .funds button{display:flex;align-items:center;gap:8px;min-height:38px;color:white;font-size:15px}
+.scope .funds strong{display:block;font-size:clamp(26px,8vw,39px);letter-spacing:-.04em;color:#fff;line-height:1.2}
+.bankActions,.quick>div{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px;margin-top:14px}
+.bankActions a,.quick a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border-radius:14px;font-size:12px;text-align:center;font-weight:700;padding:10px 3px;line-height:1.2;min-height:70px}
+.bankActions a{border:1px solid #6090ce;color:white;background:#041632}
+.bankActions a:first-child{background:linear-gradient(145deg,#fff1a8,#ffbf28);color:#311a02;border-color:#fff1b0}
+.quick a{border:1px solid var(--pro-border);background:var(--pro-bg);box-shadow:0 3px 6px #03173510;color:var(--pro-ink)}
+.quick svg{color:#2266c3}.quick a:nth-child(3) svg{color:#ce7c00}
+.scope .report{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.scope .report h2{width:100%;margin:0}
+.scope .report select{flex:1;width:45%;font-size:13px;padding:8px;min-height:40px}
+.overviewMetrics .metric:first-child{grid-column:1/-1;background:linear-gradient(110deg,transparent,#25c59113),var(--pro-bg)}
+.scope .overviewMetrics .metric:first-child strong{font-size:22px}
+.scope .moneyMetrics .metric,.scope .overviewMetrics .metric{box-shadow:0 3px 8px #0016360c;padding:12px;border-radius:15px}
+.scope :is(.moneyMetrics,.overviewMetrics) .metric:nth-child(even) i{color:#2362c9;background:#e8f1ff}
+.scope .moneyMetrics .metric:nth-child(4) i{color:#0f8755;background:#e8fff3}
+.breakdown{display:flex;gap:20px;align-items:center}
+.breakdown>div:first-child{width:42%;max-width:160px;aspect-ratio:1;display:grid;place-items:center;border-radius:50%}
+.breakdown b{display:grid;place-items:center;width:77%;height:77%;text-align:center;padding:4px;border-radius:50%;background:var(--pro-bg);font-size:13px}
+.breakdown p:nth-of-type(2){margin-top:12px}
+.scope [id]{scroll-margin-top:110px}
+@media(max-width:600px){.scope :global(.fh-scene){margin:-4px -10px -5px;border-radius:0 0 15px 15px;padding-bottom:6px}.scope .homeNav{position:static;top:auto;margin-top:0}.scope .moneyMetrics .metric{display:flex;align-items:start;flex-direction:column;gap:5px}.scope .moneyMetrics .metric strong{font-size:17px}.scope .moneyMetrics .metric span{font-size:13px}}
+
+.scope :global(.fh-scene) p{color:#e5efff}
+.scope .bank p{color:#e5efff}
+.scope .bankActions a{font-size:clamp(11px,3.2vw,14px)}
+.scope .report select{font-size:13px}
+.scope .panel>summary{cursor:pointer;font-weight:700}
+.scope .panel[open]>summary{margin-bottom:12px}
+.scope .chart button{font-size:13px}
+.scope .moneyMetrics .metric:nth-child(1) i{color:#bf7805}
+@media(max-width:450px){.scope .moneyMetrics .metric{display:grid;grid-template-columns:28px 1fr;align-items:center;gap:6px}.scope .moneyMetrics .metric strong{grid-column:1/-1}.scope .report select{padding-inline:6px}}

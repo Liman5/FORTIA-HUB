@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import {Atelier} from "../Atelier";
 import Link from "next/link";
-import { ArrowRight, BriefcaseBusiness, CheckCircle2, Eye, FolderOpen, Plus, Save, ShieldCheck, Trash2, UserRound } from "lucide-react";
+import { ArrowRight, BriefcaseBusiness, CheckCircle2, Eye, FolderOpen, Plus, Save, Star, ShieldCheck, Trash2, UserRound } from "lucide-react";
 import { apiWritePlatform } from "@/lib/services/platformWrite";
 import type { FreelanceServiceDraft, FreelanceWorkspaceData } from "@/lib/data/freelanceWorkspace";
 import styles from "./FreelanceWorkspace.module.css";
@@ -71,17 +71,22 @@ export function FreelanceWorkspace({ initial }: { initial: FreelanceWorkspaceDat
   }
 
   return <>
+    <header className="fh-scene"><h1>Espace freelance</h1><p>Vos services et réalisations</p><div aria-hidden="true" className="fh-freelance"/></header>
     <section className={styles.summary} aria-label="Résumé de la fiche">
       <div className={styles.identity}>
         {initial.avatar ? <img src={initial.avatar} alt="" /> : <span className={styles.avatar}><UserRound aria-hidden="true" /></span>}
         <div><strong>{initial.name}</strong><small>{initial.title || "Titre à compléter"}</small></div>
       </div>
-      <div className={styles.metric}><BriefcaseBusiness aria-hidden="true" /><div><strong>{initial.services.length}</strong><small>Prestations enregistrées</small></div></div>
-      {initial.completedJobs !== null && <div className={styles.metric}><CheckCircle2 aria-hidden="true" /><div><strong>{initial.completedJobs}</strong><small>Missions terminées</small></div></div>}
+      <div className={styles.metric}><BriefcaseBusiness aria-hidden="true" /><div><strong>{initial.services.length}</strong><small>{initial.services.length===1?"Service":"Services"}</small></div></div>
+      {initial.completedJobs !== null && <div className={styles.metric}><CheckCircle2 aria-hidden="true" /><div><strong>{initial.completedJobs}</strong><small>Missions</small></div></div>}
+      {!!initial.rating&&<div className={styles.metric}><Star aria-hidden="true"/><div><strong>{initial.rating.toLocaleString("fr-FR")}/5</strong><small>Note</small></div></div>}
       {initial.publicProfile && initial.id ?
         <Link href={"/freelances/" + encodeURIComponent(initial.id)} className={styles.secondary}><Eye aria-hidden="true" /> Voir ma fiche publique</Link> :
         <span className={styles.status}><ShieldCheck aria-hidden="true" />{initial.id ? "Fiche non visible publiquement" : "Fiche pas encore créée"}</span>}
     </section>
+    {initial.services.length>0&&<section className={styles.serviceList}><h2>Mes services</h2>
+      {initial.services.slice(0,3).map((item,index)=><a href={"#service-"+index} key={item.key}><Atelier motif={index%2===0?"freelance":"portfolio"} width={70}/><div><strong>{item.title}</strong><small>{item.isActive===false?"Inactif":item.isActive?"Actif":"Enregistré"} · Dès {item.startingPrice.toLocaleString("fr-FR")} USD</small></div><ArrowRight size={16}/></a>)}
+    </section>}
     <nav className={styles.jump} aria-label="Sections de l’espace freelance">
       <a href="#profil">Profil</a><a href="#prestations">Prestations</a><a href="#realisations">Portfolio</a><Link href="/messages">Messages</Link>
     </nav>
@@ -106,7 +111,7 @@ export function FreelanceWorkspace({ initial }: { initial: FreelanceWorkspaceDat
             <div><h2 id="freelance-services">Prestations</h2><p>Décrivez les services proposés, leur tarif de départ et leur délai.</p></div>
           </div>
           {!services.length && <p className={styles.empty}>Aucune prestation pour le moment.</p>}
-          {services.map((service, index) => <div className={styles.service} key={service.key}>
+          {services.map((service, index) => <div id={"service-"+index} className={styles.service} key={service.key}>
             <div className={styles.serviceHead}><h3><small>{String(index+1).padStart(2,"0")} · </small>{service.title || "Prestation " + (index + 1)}</h3>
               {service.isActive === false && <span className={styles.status}>Non active</span>}
               <button type="button" className={styles.delete} aria-label={"Retirer la prestation " + (service.title || (index + 1))} onClick={() => {

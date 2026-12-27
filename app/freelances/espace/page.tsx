@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import type { NextRequest } from "next/server";
 import { ArrowLeft, ShieldCheck } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
-import { Atelier } from "@/components/Atelier";
+
 import { FreelanceWorkspace } from "@/components/freelance/FreelanceWorkspace";
 import styles from "@/components/freelance/FreelanceWorkspace.module.css";
 import { canManageFreelance, isPublicFreelance, type FreelanceWorkspaceData } from "@/lib/data/freelanceWorkspace";
@@ -28,7 +28,7 @@ export default async function Page() {
       name: true, avatar: true, isActive: true, badge: true, kycStatus: true, accountType: true,
       freelanceProfile: { select: {
         id: true, isDemo: true, name: true, title: true, bio: true, avatar: true, category: true, hourlyRate: true,
-        skills: true, location: true, isVisible: true, kycVerified: true, canSellServices: true, completedJobs: true,
+        skills: true, location: true, isVisible: true, kycVerified: true, canSellServices: true, rating:true, completedJobs: true,
         services: { orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: {
           id: true, title: true, category: true, description: true, startingPrice: true, deliveryDays: true, isActive: true,
         } },
@@ -45,7 +45,7 @@ export default async function Page() {
     title: profile?.title ?? "", bio: profile?.bio ?? "", category: profile?.category ?? "",
     hourlyRate: Number(profile?.hourlyRate ?? 0), skills: profile?.skills ?? [], location: profile?.location ?? "",
     publicProfile: !!profile && isPublicFreelance(profile),
-    completedJobs: profile?.completedJobs ?? null,
+    rating:Number(profile?.rating??0),completedJobs: profile?.completedJobs ?? null,
     services: profile?.services.map(({ id, startingPrice, ...row }) => ({
       key: id, id, startingPrice: Number(startingPrice), ...row,
     })) ?? [],
@@ -56,11 +56,7 @@ export default async function Page() {
     <main className={styles.scope}>
       <div className={styles.wrap}>
         <Link href="/member" className={styles.back}><ArrowLeft aria-hidden="true" /> Mon compte</Link>
-        <header className={styles.hero}>
-          <div><p className={styles.eyebrow}>Espace professionnel</p><h1>Espace freelance</h1>
-            <p>Présentez votre expertise et gérez vos prestations depuis un même espace.</p></div>
-          <div className={styles.illustration}><Atelier motif="freelance" width={180}/></div>
-        </header>
+        {!data&&<header className="fh-scene"><h1>Espace freelance</h1><div aria-hidden="true" className="fh-freelance"/></header>}
         {data ? <FreelanceWorkspace key={viewer.id + ":" + (data.id || "new")} initial={data} /> :
           <section className={styles.panel}><div className={styles.panelHead}>
             <span className={styles.marker}><ShieldCheck aria-hidden="true" /></span>

@@ -11,3 +11,11 @@ Les captures [avant](avant) et [après](apres) comparent les composants React da
 Les simulations ont contrôlé la largeur du document, le menu mobile, le changement d’activité et le masquage des montants. Les résultats de compilation ne mesurent ni la fluidité ni les performances sur un téléphone. Pas de mesure FPS ou Lighthouse. La recette ne couvre pas l’ensemble des parcours connectés des catalogues, de la messagerie, du paiement ou des écrans secondaires. Aucun mouvement financier réel.
 
 La version Android de test 1.0.1 charge les pages de www.fortiahub.com. Les modifications concernent les ressources web. Aucun changement natif ni nouvelle publication Play ou GitHub Releases. Tester sur appareil physique la barre d’état, le clavier, le retour Android, les téléchargements et la reprise après déconnexion.
+
+## Version mobile inspirée des quatre écrans
+
+Les dernières maquettes intégrées sont visibles dans [mobile](mobile). Les dossiers avant et après correspondent à la première passe. Les images des comptes de test sont simulées et ne constituent pas des relevés de ventes.
+
+[Compte](mobile/membrePro360.png) · [Portefeuille](mobile/wallet360.png) · [Espace unifié](mobile/home360.png) · [Freelance](mobile/freelance360.png)
+
+Le bandeau courbe du profil est vectoriel. Les trois scènes en relief sont regroupées dans un fichier WebP de 180 430 octets. Le portefeuille conserve les montants et conditions du serveur, sans dépôt fictif. Le filtre temporel du tableau de bord concerne les ventes, les commandes et les clients. Les publications et inscriptions représentent le stock actuel. Le graphique historique conserve la fenêtre de six mois. La date d’inscription et le nombre d’avis n’étant pas fournis par ces vues, ils sont omis.

@@ -6,7 +6,7 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
-  ArrowLeft,
+  ArrowLeft, Eye, EyeOff,History,
   ChartNoAxesCombined,
   LayoutDashboard,
   Store,
@@ -113,13 +113,13 @@ export function Professional({ tab: requestedTab, storeId }: { tab: string; stor
   </section></div>;
   const allowed=hasWallet(data.stores,data.centers,data.counts.course);
   const activeStore = data.stores.find(x => x.status === "active" && (!storeId || x.id === storeId));
-  const canTeach = data.centers.some(x => x.status === "active");
+
   const productNet:Record<string,number>={};for(const row of data.rows){if(row.kind==="product"&&row.resourceId&&row.nature==="sale"&&row.state!=="reconciliation"&&row.paymentMode==="live")productNet[row.resourceId]=(productNet[row.resourceId]??0)+row.net;}
   const vendorProps = {productNet,embedded:true, storeId:activeStore?.id || storeId || (requestedTab === "withdraw" ? "unavailable" : undefined), available:activeStore?.available || 0};
   const warning = error && <div className={s.panel} role="status">Actualisation indisponible. <button className={s.pill} onClick={() => refresh.current()}>Réessayer</button></div>;
   if (walletMode) return <div className={`${s.scope} ${s.walletScope}`}>
     <Link className={s.pill} href="/professional"><ArrowLeft size={16}/> Espace professionnel</Link>
-    <header className="fh-banner"><div><small>FORTIA WALLET</small><h1>{walletTitle}</h1></div><Atelier motif="wallet" width={124}/></header>
+
     <div className={s.stack}>{warning}<Financial data={data} tab="wallet"/>
       {requestedTab === "withdraw" && (professionalCanWithdraw(data, storeId)
         ? <Vendor key={"withdraw:"+storeId} section="withdraw" {...vendorProps}/>
@@ -131,13 +131,7 @@ export function Professional({ tab: requestedTab, storeId }: { tab: string; stor
   const clients = new Set(data.rows.filter(r => r.nature === "sale" && r.kind === "product" && r.customer).map(r => r.customer)).size;
   return <div className={s.scope}>
     <Link className={s.pill} href={tab === "home" ? "/member" : "/professional"}><ArrowLeft size={16}/> {tab === "home" ? "Mon compte" : "Tableau de bord"}</Link>
-    <header className={s.hero+" "+s.professionalHero}>
-      <div><small>FORTIA HUB · {data.name}</small><h1>{tab === "home" ? "Mon activité" : current[1]}</h1></div>
-      {tab==="home"&&<Atelier motif="dashboard" width={100}/>}{tab === "home" ? <div className={s.actions}>
-        <Link href={href(activeStore ? "new" : "products")}><Plus size={16}/> Ajouter un produit</Link>
-        <Link href={canTeach ? "/instructor/studio" : href("courses")}><Plus size={16}/> Créer une formation</Link>
-      </div> : tab==="courses"||tab==="products"?<Atelier motif={tab==="courses"?"academy":"shop"} width={92}/>:<CurrentIcon size={26}/>}
-    </header>
+    {tab==="home"?<header className="fh-scene"><h1>Espace professionnel</h1><p>Vos produits et formations</p><div aria-hidden="true" className="fh-shop"/></header>:<header className={s.hero+" "+s.professionalHero}><h1>{current[1]}</h1>{tab==="courses"||tab==="products"?<Atelier motif={tab==="courses"?"academy":"shop"} width={92}/>:<CurrentIcon size={26}/>}</header>}
     <div className={s.frame}>
       <nav className={`${s.nav} ${tab === "home" ? s.homeNav : s.subNav}`} data-expanded={expanded} aria-label="Gestion professionnelle">
         {tab==="home"&&<button type="button" className={s.expand} onClick={()=>expand(!expanded)} aria-expanded={expanded}>{expanded?"Réduire":"Menu"}<ChevronDown size={16}/></button>}
@@ -228,7 +222,7 @@ export function Financial({
       (!state || r.state === state) &&
       (!nature || nature === r.nature),
   );
-  const sales = rows.filter((r) => r.nature === "sale" && r.state !== "reconciliation");
+  const sales = (tab==="home"?tx:rows).filter((r) => r.nature === "sale" && r.state !== "reconciliation");
   const unresolved = rows.filter(r => r.state === "reconciliation").length;
   const sum = (rs: LedgerRow[], field: "gross" | "net" | "fee" = "net") =>
     rs.reduce((n, r) => n + r[field], 0);
@@ -321,8 +315,9 @@ export function Financial({
     ["Revenus nets enregistrés", cash(sum(sales)), ChartNoAxesCombined],
     ["Stockage utilisé", `${sizeLabel(data.storage.used)} / ${sizeLabel(data.storage.capacity)}`, HardDrive],
   ];
-  const cards = summaryOnly && kindScope ? scopedCards : tab==="wallet"?standardCards.filter(([title])=>!["Chiffre d’affaires brut","Disponible au retrait","Remboursements bruts"].includes(title)):standardCards;
-  const metrics = <div className={s.metrics}>
+  const allCards = summaryOnly && kindScope ? scopedCards : tab==="wallet"?standardCards.filter(([title])=>!["Chiffre d’affaires brut","Disponible au retrait","Remboursements bruts"].includes(title)):standardCards;
+  const cards=allCards.filter(([title])=>tab==="home"?title!=="Chiffre d’affaires brut":tab==="wallet"?!((title==="Bloqué"&&!sales.some(r=>r.state==="blocked"))||(title.startsWith("Cours libérés")&&!sales.some(r=>r.kind==="course"&&r.state==="available"))):true);
+  const metrics = <div className={s.metrics+" "+(tab==="home"?s.overviewMetrics:tab==="wallet"?s.moneyMetrics:"")}>
     {cards.map(([title, value, Icon]) => <div key={title} className={s.metric}>
       <i aria-hidden="true"><Icon size={19}/></i><span>{title}</span><strong>{value}</strong>
     </div>)}
@@ -331,7 +326,7 @@ export function Financial({
   const months = Array.from({ length: 6 }, (_, i) => {
     const now = new Date(),
       d = new Date(now.getFullYear(), now.getMonth() + i - 5, 1);
-    const inMonth = sales.filter(
+    const inMonth = rows.filter(r=>r.nature==="sale"&&r.state!=="reconciliation").filter(
       (r) =>
         new Date(r.at).getMonth() === d.getMonth() &&
         new Date(r.at).getFullYear() === d.getFullYear(),
@@ -343,11 +338,22 @@ export function Financial({
       ),
     };
   });
+  const canRequest=data.stores.filter(store=>professionalCanWithdraw(data,store.id));
+  const productNet=sum(sales.filter(r=>r.kind==="product")),courseNet=sum(sales.filter(r=>r.kind==="course"));
+  const share=productNet>=0&&courseNet>=0&&productNet+courseNet>0?Math.round(100*courseNet/(productNet+courseNet)):null;
   const max = Math.max(1, ...months.flatMap((m) => m.parts));
   return (
     <div className={s.stack}>
-      {tab==="wallet"&&<div className={s.balance}><div><small>Disponible au retrait</small><strong>{kind==="course"?"Non ouvert":cash(available)}</strong></div><button type="button" onClick={()=>hide(!hidden)} aria-pressed={hidden}>{hidden?"Afficher":"Masquer"}</button></div>}
-      {tab==="home"?<label className={s.activity}>Statistiques<select value={kind} onChange={e=>filter(e.target.value)}><option value="">Toutes les activités</option><option value="product">Produits numériques</option><option value="course">Formations</option></select></label>:<div className={s.filter}>
+      {tab==="wallet"&&<header className={s.bank}>
+        <h1>FORTIA <span>WALLET</span></h1><p>Vos revenus professionnels</p>
+        <div className="fh-money" aria-hidden="true"/>
+        <div className={s.funds}><button type="button" aria-pressed={hidden} aria-label={hidden?"Afficher":"Masquer"} onClick={()=>hide(!hidden)}>Solde disponible {hidden?<EyeOff size={18}/>:<Eye size={18}/>}</button><strong>{kind==="course"?"Non ouvert":cash(available)}</strong></div>
+        <div className={s.bankActions}>
+          {!admin&&kind!=="course"&&canRequest.length>0&&<Link href={canRequest.length===1?href("withdraw")+"&store="+encodeURIComponent(canRequest[0].id):"#modalites"}><ArrowUpRight/>Retirer</Link>}
+          <a href="#modalites"><ShieldCheck/>Conditions</a><a href="#historique"><History/>Historique</a>
+        </div>
+      </header>}
+      {tab==="home"?<div className={s.report}><h2>Performances globales</h2><select aria-label="Période" value={days} onChange={e=>period(+e.target.value)}>{[0,7,30,90,365].map(d=><option key={d} value={d}>{d?d+" jours":"Depuis le début"}</option>)}</select><select aria-label="Activité" value={kind} onChange={e=>filter(e.target.value)}><option value="">Toutes les activités</option><option value="product">Produits numériques</option><option value="course">Formations</option></select></div>:<div className={s.filter}>
         {[
           ["", "Tout"],
           ["product", "Produits numériques"],
@@ -360,16 +366,26 @@ export function Financial({
       </div>}
       {rows.some(r=>r.paymentMode==="sandbox")&&<p>Les paiements de test inclus dans les ventes ne sont pas retirables.</p>}
       {metrics}
+      {tab==="home"&&!admin&&<section className={s.quick}><h2>Actions rapides</h2><div>
+        <Link href={href(data.stores.some(x=>x.status==="active")?"new":"products")}><Plus/>Ajouter un produit</Link>
+        <Link href={data.centers.some(x=>x.status==="active")?"/instructor/studio":href("courses")}><GraduationCap/>Créer une formation</Link>
+        <Link href={href("promotions")}><TicketPercent/>Promotions</Link>
+        <Link href={href("sales")}><ChartNoAxesCombined/>Ventes</Link>
+      </div></section>}
+      {tab==="wallet"&&kind===""&&share!==null&&<section className={s.panel}><h2>Répartition des revenus</h2><div className={s.breakdown}>
+        <div aria-hidden="true" style={{background:"conic-gradient(#325ffc "+share+"%,#f5ad1e 0)"}}><b>{cash(productNet+courseNet)}</b></div>
+        <div><p>Formations · {share} %</p><strong>{cash(courseNet)}</strong><p>Produits · {100-share} %</p><strong>{cash(productNet)}</strong></div>
+      </div></section>}
       {tab === "wallet" && (
-        <section className={s.panel}>
-          <details><summary>Conditions et moyens de retrait</summary><p>
+        <section className={s.panel} id="modalites">
+          <details open={canRequest.length<=1&&data.stores.length===0}><summary>Conditions et moyens de retrait</summary><p>
             Moyens proposés dans la demande de retrait : Wave, Orange Money, PayPal et USDT TRC20. Les retraits sont ouverts pour les boutiques actives uniquement, après déduction des retenues et demandes en cours. Les commissions de formation libérées ne sont pas encore retirables, dans l’attente d’un rapprochement comptable et d’un circuit de retrait validé. Les écritures hors USD sans preuve de conversion, remboursements partiels et frais externes non communiqués ne sont pas ventilés.
           </p></details>
           {kind !== "course" && data.stores.map(store => (
             <div key={store.id} className={s.row}>
               <p>{store.name} · {store.reconciliationRequired ? "Retrait suspendu : retenues à rapprocher" : cash(store.available)}</p>
               {store.historicalExcluded > 0 && <small>{cash(store.historicalExcluded)} hors plafond de retrait prouvé : le solde existant est conservé, un rapprochement comptable est requis.</small>}
-              {!admin && data.kyc && store.status === "active" && !store.reconciliationRequired && store.available >= 2000 && (
+              {!admin && canRequest.length>1 && data.kyc && store.status === "active" && !store.reconciliationRequired && store.available >= 2000 && (
                 <Link className={s.pill} href={href("withdraw") + "&store=" + encodeURIComponent(store.id)}>
                   Demander un retrait <ArrowUpRight size={16} />
                 </Link>
@@ -379,8 +395,8 @@ export function Financial({
         </section>
       )}
       {tab !== "sales" && (
-        <section className={s.panel}>
-          <h2>Revenus nets · 6 mois</h2>
+        <details className={s.panel} open={tab==="wallet"}>
+          <summary>Revenus nets · 6 mois</summary>
           <div className={s.row}>
             <span className={s.legend}>Produits numériques</span>
             <span className={s.legend}>Formations</span>
@@ -410,9 +426,9 @@ export function Financial({
               </p>
             ))}
           </details>
-        </section>
+        </details>
       )}
-      <section className={s.panel}>
+      <section id="historique" className={s.panel}>
         <h2>
           {tab === "home"
             ? "Dernières opérations"
@@ -502,6 +518,7 @@ export function Financial({
               )}
           </details>
         ))}
+        {tab==="home"&&tx.length>5&&<Link className={s.pill} href={href("sales")}>Tout voir</Link>}
         {tab !== "home" && (
           tx.length > limit && (
             <button className={s.pill} onClick={() => more(limit + 20)}>
