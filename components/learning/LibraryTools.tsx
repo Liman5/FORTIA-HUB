@@ -1,5 +1,7 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { Archive, ArchiveRestore, Download, Ellipsis, FolderX, Play, Trash2, X } from "lucide-react";
+import menu from "./CourseActions.module.css";
 import { listOffline, deleteLessonOffline, loadOfflineVideoUrl, type LoadedOfflineVideo, type OfflineListRecord } from "@/lib/services/offlineVideo";
 import { activeOfflineOwner, OFFLINE_LEASE_EVENT } from "@/lib/services/offlineSession";
 import { weight } from "@/lib/data/studio";
@@ -62,9 +64,66 @@ export function LibraryTools({owner,mode,change}:{owner:string;mode:string;chang
   </div>;
 }
 export function CourseActions({id,owner,title,href,archived,changed}:{id:string;owner:string;title:string;href:string;archived:boolean;changed:(state:string)=>void}){
-  async function update(state:string){
-    if(state==="hidden"&&(!confirm("Voulez-vous supprimer définitivement cette formation de votre bibliothèque ? La carte disparaîtra. Vos droits, votre progression et vos reçus seront conservés.")||prompt("Saisissez le titre exact · "+title)!==title))return;
-    try{const r=await fetch("/api/academy/library",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({owner,course:id,state,title})});if(!r.ok)throw Error();changed(state)}catch{alert("Modification non enregistrée. Réessayez en ligne.")}
+  const dialog=useRef<HTMLDialogElement>(null);
+  const trigger=useRef<HTMLButtonElement>(null);
+  const labelId=useId();
+  const [opened,setOpened]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const busyRef=useRef(false);
+
+  function place(){
+    const panel=dialog.current,button=trigger.current;
+    if(!panel?.open||!button)return;
+    const rect=button.getBoundingClientRect(), gap=8, margin=12;
+    const viewport=window.visualViewport;
+    const x=viewport?.offsetLeft??0,y=viewport?.offsetTop??0;
+    const w=viewport?.width??window.innerWidth,h=viewport?.height??window.innerHeight;
+    panel.style.maxHeight=Math.max(0,h-2*margin)+"px";
+    const width=panel.offsetWidth,height=panel.offsetHeight;
+    const left=Math.min(Math.max(rect.right-width,x+margin),Math.max(x+margin,x+w-width-margin));
+    const below=rect.bottom+gap,above=rect.top-gap-height;
+    const top=below+height<=y+h-margin?below:above>=y+margin?above:Math.max(y+margin,Math.min(below,y+h-height-margin));
+    panel.style.left=left+"px";panel.style.top=top+"px";
   }
-  return <details className={s.studio}><summary>Actions</summary><a href={href}>Continuer</a><a href={href+"#offline"}>Enregistrer hors connexion</a><button onClick={()=>update(archived?"active":"archive")}>{archived?"Restaurer":"Archiver"}</button><button onClick={async()=>{if(!confirm("Retirer les copies de cet appareil ?"))return;try{for(const r of await listOffline(owner,id))await deleteLessonOffline(owner,id,r.lessonId)}catch(e){alert((e as Error).message)}}}>Supprimer les copies locales</button><button onClick={()=>update("hidden")}>Supprimer de ma bibliothèque</button></details>;
+  function close(){dialog.current?.close();setOpened(false);}
+  function show(){
+    const panel=dialog.current;
+    if(!panel||panel.open||busyRef.current)return;
+    panel.showModal();place();setOpened(true);
+    panel.querySelector<HTMLElement>("a,button")?.focus();
+  }
+  useEffect(()=>{
+    if(!opened)return;
+    window.addEventListener("resize",place);window.visualViewport?.addEventListener("resize",place);
+    window.addEventListener("scroll",place,{passive:true});
+    return()=>{window.removeEventListener("resize",place);window.visualViewport?.removeEventListener("resize",place);window.removeEventListener("scroll",place);};
+  },[opened]);
+
+  async function update(state:string){
+    close();
+    if(busyRef.current)return;
+    if(state==="hidden"&&(!confirm("Voulez-vous supprimer définitivement cette formation de votre bibliothèque ? La carte disparaîtra. Vos droits, votre progression et vos reçus seront conservés.")||prompt("Saisissez le titre exact : "+title)!==title))return;
+    busyRef.current=true;setBusy(true);
+    try{const r=await fetch("/api/academy/library",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({owner,course:id,state,title})});if(!r.ok)throw Error();changed(state)}catch{alert("Modification non enregistrée. Réessayez en ligne.")}finally{busyRef.current=false;setBusy(false);}
+  }
+  async function removeLocal(){
+    close();if(busyRef.current||!confirm("Retirer les copies de cet appareil ?"))return;
+    busyRef.current=true;setBusy(true);
+    try{for(const r of await listOffline(owner,id))await deleteLessonOffline(owner,id,r.lessonId)}catch(e){alert((e as Error).message)}finally{busyRef.current=false;setBusy(false);}
+  }
+  return <>
+    <button type="button" ref={trigger} className={menu.trigger} aria-haspopup="dialog" aria-expanded={opened} aria-label={"Actions : "+title} disabled={busy} onClick={show}><Ellipsis size={19} aria-hidden="true"/> Actions</button>
+    <dialog ref={dialog} className={menu.popup} aria-labelledby={labelId} onClose={()=>{setOpened(false);trigger.current?.focus({preventScroll:true});}} onCancel={event=>{event.preventDefault();close();}} onClick={event=>{if(event.target!==dialog.current)return;const bounds=event.currentTarget.getBoundingClientRect();if(event.clientX<bounds.left||event.clientX>bounds.right||event.clientY<bounds.top||event.clientY>bounds.bottom)close();}}>
+      <div className={menu.header}><strong id={labelId}>Actions</strong><button type="button" className={menu.close} aria-label="Fermer les actions" onClick={close}><X size={18} aria-hidden="true"/></button></div>
+      <div className={menu.list}>
+        <a href={href} onClick={close}><Play size={18} aria-hidden="true"/> Continuer</a>
+        <a href={href+"#offline"} onClick={close}><Download size={18} aria-hidden="true"/> Enregistrer hors connexion</a>
+        <button type="button" onClick={()=>void update(archived?"active":"archive")}>{archived?<ArchiveRestore size={18} aria-hidden="true"/>:<Archive size={18} aria-hidden="true"/>}{archived?"Restaurer":"Archiver"}</button>
+      </div>
+      <div className={menu.list+" "+menu.danger}>
+        <button type="button" onClick={()=>void removeLocal()}><FolderX size={18} aria-hidden="true"/> Supprimer les copies locales</button>
+        <button type="button" onClick={()=>void update("hidden")}><Trash2 size={18} aria-hidden="true"/> Supprimer de ma bibliothèque</button>
+      </div>
+    </dialog>
+  </>;
 }
