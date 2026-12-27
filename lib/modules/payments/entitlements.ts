@@ -291,13 +291,13 @@ async function syncLegacyAccessCache(
           SET enrolled_course_ids = (
             SELECT ARRAY(SELECT DISTINCT unnest(COALESCE(enrolled_course_ids, '{}') || ${[resourceId]}::text[]))
           )
-          WHERE id = ${userId}::uuid
+          WHERE CAST(id AS text) = ${userId}
         `;
       } else {
         await db.$executeRaw`
           UPDATE users
           SET enrolled_course_ids = array_remove(COALESCE(enrolled_course_ids, '{}'), ${resourceId})
-          WHERE id = ${userId}::uuid
+          WHERE CAST(id AS text) = ${userId}
         `;
       }
     }
@@ -309,13 +309,13 @@ async function syncLegacyAccessCache(
           SET purchased_product_ids = (
             SELECT ARRAY(SELECT DISTINCT unnest(COALESCE(purchased_product_ids, '{}') || ${[resourceId]}::text[]))
           )
-          WHERE id = ${userId}::uuid
+          WHERE CAST(id AS text) = ${userId}
         `;
       } else {
         await db.$executeRaw`
           UPDATE users
           SET purchased_product_ids = array_remove(COALESCE(purchased_product_ids, '{}'), ${resourceId})
-          WHERE id = ${userId}::uuid
+          WHERE CAST(id AS text) = ${userId}
         `;
       }
     }

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">FORTIA HUB</string>
+    <string name="title_activity_main">FORTIA HUB</string>
+    <string name="package_name">com.fortiahub.app</string>
+    <string name="custom_url_scheme">com.fortiahub.app</string>
+</resources>

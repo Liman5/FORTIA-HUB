@@ -16,7 +16,8 @@ import { useAuth, useCommerce } from "@/lib/store/domains/contexts";
 import { courseLearnHref } from "@/lib/data/courseLearnLink";
 import { PublicCoursePreview } from "@/components/CoursePreview";
 import { useAppStore } from "@/lib/store/AppStore";
-import { formatPricePair, resolveMoneyConfig } from "@/lib/data/currency";
+import { formatPricePair } from "@/lib/data/currency";
+import { useDisplayMoneyConfig } from "@/lib/store/useDisplayCurrency";
 
 import { ReviewsSection } from "@/components/reviews/ReviewsSection";
 import { ContactInstructorButton } from "@/components/messaging/ContactInstructorButton";
@@ -72,7 +73,7 @@ export function CourseDetail({
 
   const price = Number(course.price) || 0;
   const isFree = price === 0;
-  const displayPrice = formatPricePair(price, resolveMoneyConfig(siteContent));
+  const displayPrice = formatPricePair(price, useDisplayMoneyConfig(siteContent));
   const progress = Number(userProfile?.courseProgress?.[course.id]) || 0;
   const lessonsCount =
     course.lessonsCount ||

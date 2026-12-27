@@ -17,7 +17,8 @@ import type { CartItem, MarketplaceOrder } from "@/lib/types";
 import { apiWritePlatform } from "@/lib/services/platformWrite";
 import { createCheckout, fetchPaymentProviders } from "@/lib/services/paymentsClient";
 import { downloadOrderReceipt } from "@/lib/services/receiptsClient";
-import { formatFcfa, formatGatewayAmount } from "@/lib/data/currency";
+import { formatDisplayPrice, formatGatewayAmount } from "@/lib/data/currency";
+import { useDisplayCurrency } from "@/lib/store/useDisplayCurrency";
 import styles from "@/components/checkout.module.css";
 
 export interface CheckoutStepProps {
@@ -67,7 +68,8 @@ export const CheckoutStep: React.FC<CheckoutStepProps> = ({
   const [providerLoading, setProviderLoading] = useState(true);
   const [settledAmount, setSettledAmount] = useState<{ currency?: string; totalMinor: number } | null>(null);
 
-  const estimate = formatFcfa(totalAmountUsd, displayRate);
+  const { currency } = useDisplayCurrency();
+  const estimate = formatDisplayPrice(totalAmountUsd, { rate: displayRate, showSecondaryUsd: false, displayCurrency: currency });
 
   // Moyens de paiement réellement configurés côté serveur (aucune simulation).
   useEffect(() => {
@@ -191,7 +193,9 @@ export const CheckoutStep: React.FC<CheckoutStepProps> = ({
           buyerUserId,
           storeName: "FORTIA HUB",
           productTitle: cartItems[0]?.title || "Commande",
-          amountUsd: Number(result.totalMinor || 0) / 100,
+          amountUsd: String(result.currency).toUpperCase() === "USD" ? Number(result.totalMinor || 0) / 100 : 0,
+          currency: result.currency,
+          totalMinor: Number(result.totalMinor || 0),
           platformCommissionUsd: 0,
           vendorEarningsUsd: 0,
           paymentGateway: result.provider || "FORTIA",
@@ -216,7 +220,7 @@ export const CheckoutStep: React.FC<CheckoutStepProps> = ({
         orderId: String(result.orderId || ""),
         orderNumber: String(result.orderNumber || ""),
         totalMinor: Number(result.totalMinor || 0),
-        currency: String(result.currency || "USD"),
+        currency: String(result.currency || ""),
         returnToken: result.returnToken ? String(result.returnToken) : undefined,
       });
     } catch (error) {

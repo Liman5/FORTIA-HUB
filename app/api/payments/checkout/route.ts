@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/services/authSession";
 import { createOrder } from "@/lib/modules/payments/orders";
 import { resolveOrderItems } from "@/lib/modules/payments/pricing";
 import { startPayment } from "@/lib/modules/payments/payments";
+import { configuredProviderMode,livePaymentsEnabled } from "@/lib/modules/payments/providerMode";
 import { createReturnToken } from "@/lib/modules/payments/returnToken";
 import {
   getDefaultProviderCode,
@@ -22,6 +23,7 @@ export const dynamic = "force-dynamic";
  * • Commande payante → tentative de paiement + redirection fournisseur.
  */
 export const POST = withApiRoute(async (req: NextRequest) => {
+ if(req.headers.get("user-agent")?.includes("FortiaAndroid/"))return Response.json({success:false,error:"Les achats ne sont pas disponibles dans cette version Android."},{status:403});
   const user = await getCurrentUser(req).catch(() => null);
   if (!user) {
     throw unauthorizedError("Connectez-vous pour finaliser votre commande.");
@@ -54,11 +56,13 @@ export const POST = withApiRoute(async (req: NextRequest) => {
     );
   }
 
+  if(needsPayment&&provider){const mode=configuredProviderMode(provider.code);if(mode==="unclassified"||(mode==="live"&&!livePaymentsEnabled()))throw new AppError(503,"PAYMENT_MODE_NOT_AUTHORIZED","Mode réel non autorisé ou mode fournisseur non vérifié.");}
+
   const order = await createOrder({
     buyer: {
       userId: user.id,
       name: body.buyer?.name || user.name || "Client FORTIA",
-      email: body.buyer?.email || user.email,
+      email: user.email,
       phone: body.buyer?.phone || user.phone || "",
     },
     items: body.items,

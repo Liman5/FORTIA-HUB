@@ -1,3 +1,5 @@
+import { allowsPrivateAttachment } from "@/lib/data/privateAttachmentPolicy";
+import { projectKycSubmission } from "@/lib/data/kycProjection";
 // ============================================================
 // FORTIA HUB — HANDLERS D'ÉCRITURE (Phase 5)
 // Généré depuis l'ancien switch ; l'autorisation et la validation
@@ -30,6 +32,7 @@ export async function handleKycAction(
     case "submit-kyc": {
         // Identité imposée par la session : jamais l'identifiant du navigateur.
         const kycUser = requireActorUser(auth);
+        if(KYC_DOC_SLOTS.some(slot=>!allowsPrivateAttachment(data[slot],"kyc-documents",kycUser.id)))return NextResponse.json({error:"Document non autorisé : importez vos propres pièces."},{status:403});
         const id = await submitKycSubmission(
           { id: uuidOrNull(kycUser.id), email: kycUser.email },
           data
@@ -101,6 +104,7 @@ export async function handleKycAction(
           return NextResponse.json({
             success: true,
             removed: true,
+            submission: projectKycSubmission({...sub,lockCodeHash:"",hiddenFields:""},true),
             hiddenFields: "",
             message: "Masquage retiré : le dossier est de nouveau entièrement visible.",
           });
@@ -122,6 +126,7 @@ export async function handleKycAction(
           });
           return NextResponse.json({
             success: true,
+            submission: projectKycSubmission(updated),
             hiddenFields: updated.hiddenFields,
             message: "Masquage mis à jour.",
           });
@@ -145,7 +150,8 @@ export async function handleKycAction(
         });
         return NextResponse.json({
           success: true,
-          hiddenFields: updated.hiddenFields,
+          submission: projectKycSubmission(updated),
+            hiddenFields: updated.hiddenFields,
           message: "Informations masquées et protégées par votre code à 6 chiffres.",
         });
       }
@@ -169,6 +175,7 @@ export async function handleKycAction(
           const issued = await signKycUnlockToken(kycId);
           return NextResponse.json({
             success: true,
+            submission: projectKycSubmission(sub,true),
             token: issued.token,
             expiresAt: issued.expiresAt,
             hiddenFields: "",
@@ -226,7 +233,8 @@ export async function handleKycAction(
         const issued = await signKycUnlockToken(kycId);
         return NextResponse.json({
           success: true,
-          token: issued.token,
+          submission: projectKycSubmission(sub,true),
+            token: issued.token,
           expiresAt: issued.expiresAt,
           hiddenFields: sub.hiddenFields || "",
           message: "Dossier déverrouillé pour cette session.",

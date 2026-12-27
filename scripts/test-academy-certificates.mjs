@@ -1,3 +1,4 @@
+import { assertIsolatedTestEnvironment, assertTestServerIsolation } from "./guard-test-environment.mjs";
 // ============================================================
 // FORTIA HUB — TESTS PHASE 3 : ATTESTATIONS VÉRIFIÉES
 // ------------------------------------------------------------
@@ -8,20 +9,21 @@
 //   • l'attestation n'est délivrée qu'après toutes les preuves ;
 //   • la délivrance est idempotente.
 //
-// Prérequis : serveur `next start -p 3100` + .env.local.
+// Prérequis : serveur `next start -p 3100` + variables de test isolées.
 // ============================================================
 
 import crypto from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { config } from "dotenv";
+
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { SignJWT } from "jose";
+assertIsolatedTestEnvironment({http:true});
+await assertTestServerIsolation();
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-config({ path: path.join(ROOT, ".env.local") });
-config({ path: path.join(ROOT, ".env") });
+
 
 const BASE_URL = process.env.BASE_URL || "http://localhost:3100";
 const connectionString = process.env.DATABASE_POOL_URL || process.env.DATABASE_URL;

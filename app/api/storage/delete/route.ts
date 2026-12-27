@@ -1,6 +1,7 @@
 import { logger } from "@/lib/server/logger";
 import { NextRequest, NextResponse } from "next/server";
 import { deleteFromR2 } from "@/lib/services/r2Storage";
+import { requiresRetentionAudit } from "@/lib/data/storageRetention";
 import { getStorageActor, parseStorageKey, canWriteKey } from "@/lib/server/storageAccess";
 
 export const dynamic = "force-dynamic";
@@ -50,6 +51,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if(requiresRetentionAudit(parsed.folder))return NextResponse.json({error:"Support protégé. Vérification des références requise."},{status:409});
     await deleteFromR2(key);
 
     return NextResponse.json({

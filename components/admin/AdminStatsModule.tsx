@@ -1,6 +1,9 @@
 "use client";
 
 import React, { useMemo } from "react";
+import { summarizeAdminFinancials } from "@/lib/data/adminFinancialStats";
+import { formatDisplayUsd, usdToFcfa } from "@/lib/data/currency";
+import { useDisplayMoneyConfig } from "@/lib/store/useDisplayCurrency";
 import { LineChart, BarChart, DonutChart, RadialProgress, Sparkline } from "./AdminCharts";
 import {
   TrendingUp,
@@ -20,6 +23,7 @@ import {
 } from "lucide-react";
 
 interface AdminStatsModuleProps {
+  siteContent?: {fcfaRate?:number|string|null; showUsdSecondary?:boolean|null};
   courses: any[];
   digitalProducts: any[];
   serviceQuotes: any[];
@@ -36,6 +40,7 @@ interface AdminStatsModuleProps {
 }
 
 export function AdminStatsModule({
+  siteContent,
   courses = [],
   digitalProducts = [],
   serviceQuotes = [],
@@ -51,21 +56,12 @@ export function AdminStatsModule({
   users = [],
 }: AdminStatsModuleProps) {
   // ======== MÉTRIQUES GLOBALES ========
-  const totalRevenueUsd = useMemo(
-    () => marketplaceOrders.reduce((s, o) => s + (Number(o.amountUsd) || 0), 0),
-    [marketplaceOrders]
-  );
-
-  const platformCommissions = useMemo(
-    () => marketplaceOrders.reduce((s, o) => s + (Number(o.platformCommissionUsd) || 0), 0),
-    [marketplaceOrders]
-  );
-
-  const vendorEarnings = useMemo(
-    () => marketplaceOrders.reduce((s, o) => s + (Number(o.vendorEarningsUsd) || 0), 0),
-    [marketplaceOrders]
-  );
-
+  const config = useDisplayMoneyConfig(siteContent);
+  const financial = useMemo(() => summarizeAdminFinancials(marketplaceOrders), [marketplaceOrders]);
+  const totalRevenueUsd=financial.grossUsd, platformCommissions=financial.feeUsd, vendorEarnings=financial.netUsd;
+  const display=(usd:number)=>formatDisplayUsd(usd,config);
+  const chartCurrency=config.displayCurrency==='USD'?'USD':'FCFA';
+  const chartAmount=(usd:number)=>chartCurrency==='USD'?usd:usdToFcfa(usd,config.rate);
   const totalStudents = useMemo(
     () => courses.reduce((s, c) => s + (Number(c.studentsCount) || 0), 0),
     [courses]
@@ -89,36 +85,13 @@ export function AdminStatsModule({
   // ======== DONNÉES DES CHARTS ========
 
   // Répartition revenus par module
-  const storeRevenue = useMemo(
-    () => stores.reduce((s, st) => s + (Number(st.totalRevenueUsd) || 0), 0),
-    [stores]
-  );
-  const courseRevenue = useMemo(
-    () => courses.reduce((s, c) => s + (Number(c.price) || 0) * (Number(c.studentsCount) || 0), 0),
-    [courses]
-  );
-  const productRevenue = useMemo(
-    () => digitalProducts.reduce((s, p) => s + (Number(p.price) || 0) * (Number(p.salesCount) || 0), 0),
-    [digitalProducts]
-  );
-  const servicesRevenue = useMemo(
-    () => services.reduce((s, sv) => s + (Number(sv.startingPrice) || 0), 0),
-    [services]
-  );
-  const commissionRevenue = instructorCommissions.reduce((s, c) => s + (Number(c.amountPaidUsd) || 0), 0);
-
-  const revenueDonutData = [
-    { label: "Marketplace", value: storeRevenue, color: "#D69E25" },
-    { label: "Formations", value: courseRevenue, color: "#3B82F6" },
-    { label: "Produits", value: productRevenue, color: "#10B981" },
-    { label: "Agence", value: servicesRevenue, color: "#8B5CF6" },
-    { label: "Formateurs", value: commissionRevenue, color: "#F59E0B" },
-  ].filter((d) => d.value > 0);
-
+  const palette=["#D69E25","#3B82F6","#10B981","#8B5CF6","#F59E0B","#64748B"];
+  const revenueDonutData=financial.groups.map((d,i)=>({...d,value:chartAmount(d.value),color:palette[i%palette.length]})).filter(d=>d.value>0);
+  const eligibleCommissions=instructorCommissions.filter(c=>c.orderId&&financial.acceptedIds.has(c.orderId)&&!['refunded','blocked'].includes(c.status));
   // Top 5 formateurs par commissions
   const instructorRevenueByCenter = useMemo(() => {
     const map = new Map<string, number>();
-    instructorCommissions.forEach((c) => {
+    eligibleCommissions.forEach((c) => {
       const key = c.centerId || c.instructorId || "Inconnu";
       map.set(key, (map.get(key) || 0) + (Number(c.instructorEarningsUsd) || 0));
     });
@@ -126,7 +99,7 @@ export function AdminStatsModule({
       .map(([id, value]) => ({ id, value }))
       .sort((a, b) => b.value - a.value)
       .slice(0, 5);
-  }, [instructorCommissions]);
+  }, [instructorCommissions, financial]);
 
   // Cours populaires
   const topCourses = useMemo(
@@ -187,32 +160,10 @@ export function AdminStatsModule({
     }));
   }, [marketplaceOrders]);
 
-  // Série temporelle simulée à partir des données réelles (7 derniers points)
-  const revenueSeries = useMemo(() => {
-    if (marketplaceOrders.length === 0) return [0, 0, 0, 0, 0, 0, 0];
-    const sorted = [...marketplaceOrders].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
-    const total = sorted.reduce((s, o) => s + (Number(o.amountUsd) || 0), 0);
-    // Répartir le total sur 7 points avec pondération réaliste
-    const weights = [0.08, 0.12, 0.1, 0.15, 0.2, 0.17, 0.18];
-    return weights.map((w) => Math.round(total * w));
-  }, [marketplaceOrders]);
-
-  const productSeries = useMemo(() => {
-    if (digitalProducts.length === 0) return [0, 0, 0, 0, 0, 0, 0];
-    const total = digitalProducts.reduce((s, p) => s + (Number(p.salesCount) || 0), 0);
-    const weights = [0.1, 0.08, 0.15, 0.12, 0.18, 0.15, 0.22];
-    return weights.map((w) => Math.round(total * w));
-  }, [digitalProducts]);
-
-  const studentsSeries = useMemo(() => {
-    const total = totalStudents;
-    if (!total) return [0, 0, 0, 0, 0, 0, 0];
-    const weights = [0.05, 0.1, 0.15, 0.12, 0.18, 0.2, 0.2];
-    return weights.map((w) => Math.round(total * w));
-  }, [totalStudents]);
-
-  const weekLabels = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
-
+  // Série temporelle des commandes payées enregistrées (7 jours réels)
+  const revenueSeries = financial.revenue.map(chartAmount);
+  const productSeries = financial.productSales;
+  const weekLabels = financial.weekLabels;
   // Performance globale
   const averageRating = useMemo(() => {
     const ratings = [...courses.map((c) => Number(c.rating) || 0), ...digitalProducts.map((p) => Number(p.rating) || 0)];
@@ -222,12 +173,13 @@ export function AdminStatsModule({
 
   const activeStores = stores.filter((s) => s.status === "active").length;
 
-  const conversionRate = marketplaceOrders.length > 0 ? Math.min(Math.round((marketplaceOrders.filter((o) => o.status === "Payé").length / marketplaceOrders.length) * 100), 100) : 0;
+  const conversionRate = marketplaceOrders.length > 0 ? Math.min(Math.round((financial.paid / marketplaceOrders.length) * 100), 100) : 0;
 
   const kycApprovalRate = kycSubmissions.length > 0 ? Math.min(Math.round((kycSubmissions.filter((k) => k.status === "Approuvé").length / kycSubmissions.length) * 100), 100) : 0;
 
   return (
     <div className="space-y-6">
+      <p className="text-xs text-slate-400">Montants de commandes enregistrés (y compris tests), non assimilables à un solde retirable. {financial.review>0?`${financial.review} commande(s) en devise différente, remboursée ou incohérente à rapprocher.`:""}</p>
       {/* ======== LIGNE 1 : ALERTES ACTIONS REQUISES ======== */}
       {totalPendingActions > 0 && (
         <div className="bg-gradient-to-r from-amber-500/15 via-amber-500/5 to-transparent border border-amber-500/30 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
@@ -282,9 +234,9 @@ export function AdminStatsModule({
           </div>
           <div>
             <p className="text-[18px] font-black text-white leading-tight">
-              ${totalRevenueUsd.toLocaleString("en-US")}
+              {display(totalRevenueUsd)}
             </p>
-            <p className="text-[10px] text-slate-500 font-semibold">Revenus totaux</p>
+            <p className="text-[10px] text-slate-500 font-semibold">Volume payé enregistré</p>
             {marketplaceOrders.length > 0 && (
               <Sparkline data={revenueSeries} color="#D69E25" />
             )}
@@ -302,7 +254,7 @@ export function AdminStatsModule({
           <div>
             <p className="text-[18px] font-black text-white leading-tight">{totalStudents.toLocaleString("fr-FR")}</p>
             <p className="text-[10px] text-slate-500 font-semibold">Apprenants inscrits</p>
-            {totalStudents > 0 && <Sparkline data={studentsSeries} color="#3B82F6" />}
+
           </div>
         </div>
 
@@ -317,7 +269,7 @@ export function AdminStatsModule({
           <div>
             <p className="text-[18px] font-black text-white leading-tight">{marketplaceOrders.length}</p>
             <p className="text-[10px] text-slate-500 font-semibold">Commandes</p>
-            {marketplaceOrders.length > 0 && <Sparkline data={revenueSeries.slice(0, 5)} color="#10B981" />}
+            {marketplaceOrders.length > 0 && <Sparkline data={financial.orderCounts} color="#10B981" />}
           </div>
         </div>
 
@@ -377,14 +329,14 @@ export function AdminStatsModule({
                 <TrendingUp className="w-4 h-4 text-[#D69E25]" />
                 <span>Revenus hebdomadaires</span>
               </h3>
-              <p className="text-[10px] text-slate-500">Évolution des revenus sur 7 jours (USD)</p>
+              <p className="text-[10px] text-slate-500">Montants avec date de paiement sur les 7 derniers jours ({chartCurrency}){financial.undated>0?` · ${financial.undated} historique(s) sans date exclus du graphique`:""}</p>
             </div>
             <div className="flex items-center gap-1.5">
-              <span className="px-2 py-1 bg-[#D69E25]/10 border border-[#D69E25]/30 text-[#D69E25] rounded-lg text-[9px] font-bold">USD</span>
-              <span className="px-2 py-1 bg-white/5 border border-white/10 text-slate-400 rounded-lg text-[9px] font-bold">≈ {Math.round(totalRevenueUsd * 600).toLocaleString("en-US")} FCFA</span>
+              <span className="px-2 py-1 bg-[#D69E25]/10 border border-[#D69E25]/30 text-[#D69E25] rounded-lg text-[9px] font-bold">{chartCurrency}</span>
+              <span className="px-2 py-1 bg-white/5 border border-white/10 text-slate-400 rounded-lg text-[9px] font-bold">{display(financial.revenue.reduce((sum,n)=>sum+n,0))}</span>
             </div>
           </div>
-          <LineChart data={revenueSeries} labels={weekLabels} height={180} color="#D69E25" suffix=" $" />
+          <LineChart data={revenueSeries} labels={weekLabels} height={180} color="#D69E25" suffix={` ${chartCurrency}`} />
         </div>
 
         {/* Répartition revenus par module */}
@@ -393,7 +345,7 @@ export function AdminStatsModule({
             <DollarSign className="w-4 h-4 text-emerald-400" />
             <span>Revenus par module</span>
           </h3>
-          <p className="text-[10px] text-slate-500 mb-4">Répartition des revenus générés</p>
+          <p className="text-[10px] text-slate-500 mb-4">Répartition des commandes payées, hors lignes à rapprocher</p>
           {revenueDonutData.length === 0 ? (
             <div className="py-12 text-center text-xs text-slate-500 italic">Aucun revenu enregistré</div>
           ) : (
@@ -402,17 +354,17 @@ export function AdminStatsModule({
                 data={revenueDonutData}
                 size={170}
                 thickness={22}
-                centerLabel={`$${(totalRevenueUsd + courseRevenue + productRevenue + servicesRevenue + commissionRevenue).toLocaleString("en-US")}`}
+                centerLabel={display(totalRevenueUsd)}
                 centerSubLabel="Total"
               />
               <div className="w-full space-y-1.5">
-                {revenueDonutData.slice(0, 4).map((d) => (
+                {revenueDonutData.map((d) => (
                   <div key={d.label} className="flex items-center justify-between text-[10px]">
                     <span className="flex items-center gap-1.5 text-slate-400 font-semibold">
                       <span className="w-2.5 h-2.5 rounded-sm" style={{ background: d.color }} />
                       {d.label}
                     </span>
-                    <span className="font-black text-white">${d.value.toLocaleString("en-US")}</span>
+                    <span className="font-black text-white">{d.value.toLocaleString("fr-FR")} {chartCurrency}</span>
                   </div>
                 ))}
               </div>
@@ -441,7 +393,7 @@ export function AdminStatsModule({
             <h4 className="text-[11px] font-black text-slate-400 uppercase tracking-wider">Conversion paiements</h4>
             <p className="text-2xl font-black text-white mt-1">{conversionRate}%</p>
             <p className="text-[10px] text-emerald-400 font-bold flex items-center gap-1 mt-1">
-              <ArrowUpRight className="w-3 h-3" /> {marketplaceOrders.filter((o) => o.status === "Payé").length} / {marketplaceOrders.length} payées
+              <ArrowUpRight className="w-3 h-3" /> {financial.paid} / {marketplaceOrders.length} payées
             </p>
           </div>
           <RadialProgress value={conversionRate} max={100} size={90} color="#10B981" suffix="%" label="Taux" />
@@ -570,7 +522,7 @@ export function AdminStatsModule({
                     <p className="text-[10px] font-bold text-white truncate">{c.title}</p>
                     <p className="text-[9px] text-slate-500">{Number(c.studentsCount) || 0} étudiants · {Number(c.rating) || 0}★</p>
                   </div>
-                  <span className="text-[10px] font-black text-[#D69E25]">${Number(c.price) || 0}</span>
+                  <span className="text-[10px] font-black text-[#D69E25]">{display(Number(c.price)||0)}</span>
                 </div>
               ))}
             </div>
@@ -597,7 +549,7 @@ export function AdminStatsModule({
                       <span className="text-slate-300 font-semibold truncate max-w-[55%]">
                         {center?.centerName || `Formateur ${i + 1}`}
                       </span>
-                      <span className="font-black text-[#D69E25]">${item.value.toLocaleString("en-US")}</span>
+                      <span className="font-black text-[#D69E25]">{display(item.value)}</span>
                     </div>
                     <div className="h-2.5 bg-white/5 rounded-full overflow-hidden">
                       <div
@@ -619,15 +571,15 @@ export function AdminStatsModule({
             </h3>
             <div className="grid grid-cols-3 gap-3 mb-4">
               <div className="bg-[#021231] border border-slate-800 rounded-xl p-3 text-center">
-                <p className="text-lg font-black text-white">${instructorCommissions.reduce((s, c) => s + (Number(c.amountPaidUsd) || 0), 0).toLocaleString("en-US")}</p>
-                <p className="text-[9px] text-slate-500 font-bold">Total versé</p>
+                <p className="text-lg font-black text-white">{display(eligibleCommissions.reduce((s,c)=>s+(Number(c.amountPaidUsd)||0),0))}</p>
+                <p className="text-[9px] text-slate-500 font-bold">Ventes enregistrées</p>
               </div>
               <div className="bg-[#021231] border border-slate-800 rounded-xl p-3 text-center">
-                <p className="text-lg font-black text-[#D69E25]">${instructorCommissions.reduce((s, c) => s + (Number(c.instructorEarningsUsd) || 0), 0).toLocaleString("en-US")}</p>
+                <p className="text-lg font-black text-[#D69E25]">{display(eligibleCommissions.reduce((s,c)=>s+(Number(c.instructorEarningsUsd)||0),0))}</p>
                 <p className="text-[9px] text-slate-500 font-bold">Revenus formateurs</p>
               </div>
               <div className="bg-[#021231] border border-slate-800 rounded-xl p-3 text-center">
-                <p className="text-lg font-black text-blue-400">{instructorCommissions.length}</p>
+                <p className="text-lg font-black text-blue-400">{eligibleCommissions.length}</p>
                 <p className="text-[9px] text-slate-500 font-bold">Transactions</p>
               </div>
             </div>
@@ -641,7 +593,7 @@ export function AdminStatsModule({
                   <p className="text-[9px] text-slate-500">Commissions FORTIA prélevées</p>
                 </div>
               </div>
-              <p className="text-sm font-black text-pink-400">${instructorCommissions.reduce((s, c) => s + (Number(c.platformFeeUsd) || 0), 0).toLocaleString("en-US")}</p>
+              <p className="text-sm font-black text-pink-400">{display(eligibleCommissions.reduce((s,c)=>s+(Number(c.platformFeeUsd)||0),0))}</p>
             </div>
           </div>
         </div>
@@ -655,20 +607,20 @@ export function AdminStatsModule({
         </h3>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           <div className="bg-white/[0.03] border border-white/10 rounded-xl p-3">
-            <p className="text-[9px] text-slate-500 font-bold uppercase">Volume brut marché</p>
-            <p className="text-base font-black text-white mt-0.5">${totalRevenueUsd.toLocaleString("en-US")}</p>
+            <p className="text-[9px] text-slate-500 font-bold uppercase">Volume payé enregistré</p>
+            <p className="text-base font-black text-white mt-0.5">{display(totalRevenueUsd)}</p>
           </div>
           <div className="bg-white/[0.03] border border-white/10 rounded-xl p-3">
             <p className="text-[9px] text-slate-500 font-bold uppercase">Commissions plateforme</p>
-            <p className="text-base font-black text-[#D69E25] mt-0.5">${platformCommissions.toLocaleString("en-US")}</p>
+            <p className="text-base font-black text-[#D69E25] mt-0.5">{display(platformCommissions)}</p>
           </div>
           <div className="bg-white/[0.03] border border-white/10 rounded-xl p-3">
             <p className="text-[9px] text-slate-500 font-bold uppercase">Revenus vendeurs</p>
-            <p className="text-base font-black text-emerald-400 mt-0.5">${vendorEarnings.toLocaleString("en-US")}</p>
+            <p className="text-base font-black text-emerald-400 mt-0.5">{display(vendorEarnings)}</p>
           </div>
           <div className="bg-white/[0.03] border border-white/10 rounded-xl p-3">
-            <p className="text-[9px] text-slate-500 font-bold uppercase">Estimation FCFA</p>
-            <p className="text-base font-black text-white mt-0.5">≈ {Math.round((totalRevenueUsd + courseRevenue + productRevenue + servicesRevenue + commissionRevenue) * 600).toLocaleString("en-US")} F</p>
+            <p className="text-[9px] text-slate-500 font-bold uppercase">À rapprocher</p>
+            <p className="text-base font-black text-white mt-0.5">{financial.review} commande(s)</p>
           </div>
         </div>
       </div>

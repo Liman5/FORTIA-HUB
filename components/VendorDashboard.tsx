@@ -54,7 +54,8 @@ import { SuccessConfirmationModal } from './SuccessConfirmationModal';
 import { ContentCover } from "@/components/discovery/ContentCover";
 import { FortiaArtwork } from "@/components/discovery/FortiaArtwork";
 import { useAppStore } from "@/lib/store/AppStore";
-import { formatFcfa, resolveMoneyConfig, usdToFcfa } from "@/lib/data/currency";
+import { formatDisplayPrice, formatDisplayUsd, usdToFcfa } from "@/lib/data/currency";
+import { useDisplayMoneyConfig } from "@/lib/store/useDisplayCurrency";
 import styles from "./vendor-workspace.module.css";
 
 function searchText(value: string) {
@@ -89,6 +90,7 @@ function productTypeForCategory(code: string, label: string): DigitalProductType
 }
 
 interface VendorDashboardProps {
+ section?:string;available?:number;
   store: VendorStore;
   products: MarketplaceProduct[];
   orders: MarketplaceOrder[];
@@ -105,7 +107,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
   store,
   products = [],
   orders = [],
-  payoutRequests = [],
+  payoutRequests = [],section="products",available=0,
   onUpdateStore,
   onAddProduct,
   onUpdateProduct,
@@ -114,8 +116,8 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
   onViewPublicStore
 }) => {
   const { siteContent } = useAppStore();
-  const money = resolveMoneyConfig(siteContent);
-  const [activeTab, setActiveTab] = useState<'analytics' | 'products' | 'orders' | 'settings'>('analytics');
+  const money = useDisplayMoneyConfig(siteContent);
+  const [activeTab, setActiveTab] = useState<'analytics' | 'products' | 'orders' | 'settings'> (section==='shop'?'settings':section==='withdraw'?'analytics':'products');
   const [showSuccess, setShowSuccess] = useState(false);
   /* Partage de la boutique publique : lien copié ou feuille de partage native. */
   const [shareNotice, setShareNotice] = useState('');
@@ -212,16 +214,13 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
   };
 
   // Financial Calculations
-  const grossRevenueUsd = storeOrders.reduce((sum, o) => sum + (Number(o.amountUsd) || 0), Number(store?.totalRevenueUsd) || 0);
-  const platformFeeUsd = Math.round(grossRevenueUsd * 0.10);
-  const netEarningsUsd = grossRevenueUsd - platformFeeUsd;
-  const netEarningsFcfa = Math.round(netEarningsUsd * 600);
+  const netEarningsUsd=available/100;
 
   // Payout Drawer state
-  const [showPayoutModal, setShowPayoutModal] = useState(false);
-  const [payoutAmountUsd, setPayoutAmountUsd] = useState(100);
+  const [showPayoutModal, setShowPayoutModal] = useState(section==='withdraw');
+  const [payoutAmountUsd, setPayoutAmountUsd] = useState(20);
   const [payoutMethod, setPayoutMethod] = useState<'wave' | 'om' | 'paypal' | 'crypto'>('wave');
-  const [payoutAccountDetails, setPayoutAccountDetails] = useState(store?.payoutInfo?.accountNumber || '+221 77 000 00 00');
+  const [payoutAccountDetails, setPayoutAccountDetails] = useState(store?.payoutInfo?.accountNumber || '');
 
   // Product Create/Edit Modal State
   const [showAddProductModal, setShowAddProductModal] = useState(false);
@@ -319,6 +318,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
     setShowAddProductModal(true);
   };
 
+  React.useEffect(()=>{if(section==="new")handleOpenAddProduct()},[section]);
   const handleOpenEditProduct = (p: MarketplaceProduct) => {
     setEditingProduct(p);
     setModalStep(1);
@@ -436,7 +436,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
     setShowSuccess(true);
   };
 
-  const handleSubmitPayoutRequest = (e: React.FormEvent) => {
+  const handleSubmitPayoutRequest = async (e: React.FormEvent) => {
     e.preventDefault();
     if (payoutAmountUsd < 20) {
       alert('Le montant minimum de retrait est de $20 USD.');
@@ -456,7 +456,10 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
       status: 'En attente'
     };
 
-    onRequestPayout(payout);
+    if(payoutAmountUsd>netEarningsUsd||!payoutAccountDetails.trim()){alert("Vérifiez le solde et vos coordonnées.");return}
+    const result=await onRequestPayout(payout) as unknown as {success:boolean;error?:string};
+    if(!result?.success){alert(result?.error||"Retrait non confirmé.");return}
+    window.dispatchEvent(new Event("fortia:wallet"));
     setShowPayoutModal(false);
     alert('Demande de retrait transmise à l\'administration avec succès !');
   };
@@ -513,7 +516,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
             { label: "Commandes", value: String(storeOrders.length), icon: PackageCheck },
             {
               label: "Gains enregistrés",
-              value: `${usdToFcfa(storeOrders.reduce((sum, order) => sum + (Number(order.vendorEarningsUsd) || 0), 0), money.rate).toLocaleString("fr-FR")} FCFA`,
+              value: formatDisplayUsd(storeOrders.reduce((sum, order) => sum + (Number(order.vendorEarningsUsd) || 0), 0), money),
               icon: TrendingUp,
             },
             {
@@ -574,7 +577,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
               </div>
 
               <button
-                onClick={() => setShowPayoutModal(true)}
+                disabled={netEarningsUsd<20} onClick={() => setShowPayoutModal(true)}
                 className="px-6 py-3.5 bg-[#D69E25] text-[#021231] font-black text-xs rounded-xl hover:bg-amber-400 transition shadow-lg shrink-0 flex items-center gap-2"
               >
                 <ArrowUpRight className="w-4 h-4" />
@@ -698,7 +701,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
                         />
                         <h3>{product.title}</h3>
                       </div>
-                      <p className={styles.productMeta}>{product.typeLabel && <span>{product.typeLabel} ·</span>} <strong>{product.price != null && Number.isFinite(Number(product.price)) && Number(product.price) >= 0 ? formatFcfa(Number(product.price), money.rate) : "Prix non renseigné"}</strong></p>
+                      <p className={styles.productMeta}>{product.typeLabel && <span>{product.typeLabel} ·</span>} <strong>{product.price != null && Number.isFinite(Number(product.price)) && Number(product.price) >= 0 ? formatDisplayPrice(Number(product.price), money) : "Prix non renseigné"}</strong></p>
                       {typeof product.salesCount === "number" && (
                         <p className={styles.productMeta}>{product.salesCount} vente{product.salesCount !== 1 ? "s" : ""}</p>
                       )}
@@ -727,7 +730,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
               </div>
               <div className={styles.productMeta}>
                 <span className={styles.status} data-published="true">{storeOrders.filter((order) => order.status === "Payé").length} payée(s)</span>
-                <strong>Total : {storeOrders.reduce((sum, order) => sum + (Number(order.amountUsd) || 0), 0).toFixed(2)} USD</strong>
+                <strong>Total : {formatDisplayUsd(storeOrders.reduce((sum, order) => sum + (Number(order.amountUsd) || 0), 0), money)}</strong>
               </div>
             </div>
             <div className={styles.filters}>
@@ -769,8 +772,8 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
                             <strong>{order.buyerName}</strong><p className={styles.tableSecondary}>{order.buyerEmail}</p>
                           </td>
                           <td role="cell" data-label="Produit" data-wide="true">{order.productTitle}</td>
-                          <td role="cell" data-label="Montant" className={styles.amount}>{order.amountUsd} USD</td>
-                          <td role="cell" data-label="Votre gain" className={styles.amount}>{order.vendorEarningsUsd} USD</td>
+                          <td role="cell" data-label="Montant" className={styles.amount}>{formatDisplayUsd(Number(order.amountUsd), money)}</td>
+                          <td role="cell" data-label="Votre gain" className={styles.amount}>{formatDisplayUsd(Number(order.vendorEarningsUsd), money)}</td>
                           <td role="cell" data-label="Paiement">{order.paymentGateway}</td>
                           <td role="cell" data-label="Date">{date && Number.isFinite(date.getTime()) ? date.toLocaleDateString("fr-FR") : "—"}</td>
                           <td role="cell" data-label="Statut"><span className={styles.status} data-published={order.status === "Payé"}>{order.status}</span></td>
@@ -965,7 +968,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
                         className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-2.5 text-white"
                       />
                       <span className="text-[10px] text-amber-400 font-semibold block mt-1">
-                        ≈ {Math.round(prodPrice * 600).toLocaleString()} FCFA (Conversion automatique)
+                        ≈ {usdToFcfa(prodPrice, money.rate).toLocaleString("fr-FR")} FCFA (Conversion automatique)
                       </span>
                     </div>
                   </div>
@@ -1119,13 +1122,13 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
                   type="number"
                   required
                   min="20"
-                  max={netEarningsUsd || 1000}
+                  max={netEarningsUsd} step="0.01"
                   value={payoutAmountUsd}
                   onChange={(e) => setPayoutAmountUsd(Number(e.target.value))}
                   className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 text-white font-bold"
                 />
                 <span className="text-[10px] text-amber-400 block mt-1 font-semibold">
-                  ≈ {Math.round(payoutAmountUsd * 600).toLocaleString()} FCFA (Solde max dispo: ${netEarningsUsd})
+                  ≈ {usdToFcfa(payoutAmountUsd, money.rate).toLocaleString("fr-FR")} FCFA (Solde max dispo: ${netEarningsUsd})
                 </span>
               </div>
 

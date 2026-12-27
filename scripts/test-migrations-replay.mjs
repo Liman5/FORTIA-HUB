@@ -1,3 +1,4 @@
+import { assertIsolatedTestEnvironment } from "./guard-test-environment.mjs";
 // ============================================================
 // FORTIA HUB — REPLAY DES MIGRATIONS DANS UN SCHÉMA JETABLE
 // ------------------------------------------------------------
@@ -8,10 +9,10 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { config } from "dotenv";
-import pg from "pg";
 
-config({ path: path.resolve(process.cwd(), ".env.local") });
+import pg from "pg";
+assertIsolatedTestEnvironment({http:false});
+
 const db = new pg.Client({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } });
 await db.connect();
 

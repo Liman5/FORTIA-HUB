@@ -8,6 +8,7 @@
 // on vérifie la signature ET la session en base, puis on résout l'utilisateur.
 // ============================================================
 import { SignJWT, jwtVerify } from "jose";
+import { randomUUID } from "node:crypto";
 import type { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { withDbRetry } from "@/lib/server/dbRetry";
@@ -19,20 +20,16 @@ export const SESSION_COOKIE_NAME = "fh_session";
 const SESSION_DURATION_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** Cache mémoire : évite de relire la session en base à chaque requête. */
-const SESSION_CACHE_TTL_MS = 30 * 1000;
+// Cache uniquement pour proposer un renouvellement, jamais pour autoriser.
 const sessionCache = new Map<string, { userId: string; expiresAt: number; checkedAt: number }>();
 
-/** Cache mémoire du profil utilisateur (20 s) — soulage fortement le pool. */
-const USER_CACHE_TTL_MS = 20 * 1000;
-const userCache = new Map<string, { data: any; savedAt: number }>();
 
 /** Vide les caches (déconnexion, changement de profil). */
 export function clearSessionCaches(token?: string, userId?: string): void {
   if (token) sessionCache.delete(token);
-  if (userId) userCache.delete(userId);
+  if (userId) for (const [key, value] of sessionCache) if (value.userId === userId) sessionCache.delete(key);
   if (!token && !userId) {
     sessionCache.clear();
-    userCache.clear();
   }
 }
 
@@ -61,6 +58,7 @@ export async function signSessionToken(userId: string, email?: string): Promise<
   return new SignJWT({ email })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(userId)
+    .setJti(randomUUID())
     .setIssuedAt()
     .setExpirationTime(Math.floor(Date.now() / 1000) + SESSION_DURATION_MS / 1000)
     .sign(getJwtSecret());
@@ -104,28 +102,9 @@ export async function createUserSession(
   const token = await signSessionToken(user.id, user.email);
   const expiresAt = new Date(Date.now() + SESSION_DURATION_MS);
 
-  // Écriture de la session en base = BEST-EFFORT.
-  // Si le pool PostgreSQL est saturé, l'utilisateur doit pouvoir se connecter
-  // quand même : le JWT signé fait foi, la ligne sera recréée plus tard.
-  try {
-    await Promise.race([
-      prisma.session.create({
-        data: {
-          userId: user.id,
-          token,
-          expiresAt,
-          userAgent: request.headers.get("user-agent") || "",
-          ipAddress: request.headers.get("x-forwarded-for") || "",
-        },
-      }),
-      new Promise((_, reject) =>
-        setTimeout(() => reject(new Error("session-create-timeout")), 8000)
-      ),
-    ]);
-    clearSessionCaches(token, user.id);
-  } catch (e: any) {
-    console.warn("[AUTH SESSION] Session non enregistrée en base (JWT émis) :", e?.message);
-  }
+  // A cookie authorizes nothing until its session has been durably persisted.
+  await prisma.session.create({ data: { userId: user.id, token, expiresAt, userAgent: request.headers.get("user-agent") || "", ipAddress: request.headers.get("x-forwarded-for") || "" } });
+  clearSessionCaches(token,user.id);
 
   return { token, expiresAt };
 }
@@ -159,14 +138,12 @@ export async function extendSessionIfNeeded(
   const newToken = await signSessionToken(payload.sub, payload.email);
   const expiresAt = new Date(now + SESSION_DURATION_MS);
 
+  // Compare and swap against the current persisted session. If concurrent logout
+  // or another renewal wins, do not emit an unauthorized replacement cookie.
   try {
-    await Promise.race([
-      prisma.session.update({ where: { token }, data: { token: newToken, expiresAt } }),
-      new Promise((_, reject) => setTimeout(() => reject(new Error("extend-timeout")), 5000)),
-    ]);
-  } catch (e: any) {
-    console.warn("[AUTH SESSION] Prolongation en base impossible :", e?.message);
-  }
+    const updated = await prisma.session.updateMany({ where: { token, userId: payload.sub, expiresAt: { gt: new Date(now) } }, data: { token: newToken, expiresAt } });
+    if (updated.count !== 1) return null;
+  } catch { return null; }
 
   sessionCache.delete(token);
   sessionCache.set(newToken, {
@@ -235,60 +212,15 @@ export async function getCurrentUser(request: NextRequest): Promise<{
   const payload = await verifySessionToken(token);
   if (!payload?.sub) return null;
 
-  // ===== 1) Session : cache mémoire (30 s) avant toute lecture en base =====
-  // Sans ce cache, chaque appel d'API faisait 2 requêtes SQL (session + user) :
-  // c'est ce qui saturait le pool et provoquait P2039 au moment de se connecter.
-  const cachedSession = sessionCache.get(token);
-  const now = Date.now();
-  let sessionUserId = payload.sub;
-
-  if (cachedSession && now - cachedSession.checkedAt < SESSION_CACHE_TTL_MS) {
-    if (cachedSession.expiresAt < now) return null;
-    sessionUserId = cachedSession.userId;
-  } else {
-    try {
-      const session = await withDbRetry(() =>
-        prisma.session.findUnique({
-          where: { token },
-          select: { userId: true, expiresAt: true },
-        })
-      );
-
-      if (!session || session.expiresAt.getTime() < now) {
-        sessionCache.delete(token);
-        return null;
-      }
-      if (session.userId !== payload.sub) {
-        sessionCache.delete(token);
-        return null;
-      }
-
-      sessionUserId = session.userId;
-      sessionCache.set(token, {
-        userId: session.userId,
-        expiresAt: session.expiresAt.getTime(),
-        checkedAt: now,
-      });
-    } catch (error) {
-      // Base momentanément saturée : on NE déconnecte PAS l'utilisateur.
-      // Le JWT est signé et valide ; on re-valide en base à la prochaine occasion.
-      console.warn(
-        "[AUTH SESSION] Vérification en base impossible, JWT accepté (mode dégradé) :",
-        (error as Error)?.message
-      );
-      sessionCache.set(token, {
-        userId: payload.sub,
-        expiresAt: now + 15 * 1000,
-        checkedAt: now,
-      });
-    }
-  }
-
-  // ===== 2) Profil : cache mémoire (20 s) =====
-  const cachedUser = userCache.get(sessionUserId);
-  if (cachedUser && now - cachedUser.savedAt < USER_CACHE_TTL_MS) {
-    return cachedUser.data;
-  }
+  // Security-sensitive authority is checked fresh in the database on every
+  // request. Revocation, suspension and an unavailable database all fail closed.
+  const now=Date.now();
+  const sessionUserId=payload.sub;
+  try {
+    const session=await withDbRetry(()=>prisma.session.findUnique({where:{token},select:{userId:true,expiresAt:true}}));
+    if(!session||session.userId!==sessionUserId||session.expiresAt.getTime()<=now){sessionCache.delete(token);return null;}
+    sessionCache.set(token,{userId:sessionUserId,expiresAt:session.expiresAt.getTime(),checkedAt:now});
+  } catch { sessionCache.delete(token); return null; }
 
   // Sécurité : on ne lit QUE la ligne du compte authentifié (jamais un autre user)
   interface SessionUserRow {
@@ -300,6 +232,7 @@ export async function getCurrentUser(request: NextRequest): Promise<{
     badge: string;
     accountType: string;
     isActive: boolean;
+    accountStatus: string;
     kycStatus: string;
     enrolledCourseIds: string[];
     purchasedProductIds: string[];
@@ -321,6 +254,7 @@ export async function getCurrentUser(request: NextRequest): Promise<{
           badge: true,
           accountType: true,
           isActive: true,
+          accountStatus: true,
           kycStatus: true,
           enrolledCourseIds: true,
           purchasedProductIds: true,
@@ -332,11 +266,9 @@ export async function getCurrentUser(request: NextRequest): Promise<{
     );
   } catch (error) {
     console.warn("[AUTH SESSION] Lecture du compte impossible :", (error as Error)?.message);
-    // Profil déjà connu récemment → on le sert plutôt que de déconnecter.
-    const stale = userCache.get(sessionUserId);
-    return stale ? stale.data : null;
+    return null;
   }
-  if (!user || !user.isActive) return null;
+  if (!user || !user.isActive || !["active", "deletion_pending"].includes(user.accountStatus)) return null;
 
   const safeArray = (v: any): any[] => (Array.isArray(v) ? v : []);
   let progress: Record<string, number> = {};
@@ -371,7 +303,6 @@ export async function getCurrentUser(request: NextRequest): Promise<{
     paymentHistory: paymentHistory,
   };
 
-  userCache.set(sessionUserId, { data: profile, savedAt: now });
   return profile;
 }
 
@@ -388,7 +319,7 @@ export async function revokeSession(request: NextRequest): Promise<number> {
     return result.count;
   } catch (e: any) {
     console.warn("[AUTH SESSION] Révocation en base impossible :", e?.message);
-    return 0;
+    throw e;
   }
 }
 

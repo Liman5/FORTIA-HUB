@@ -1,6 +1,9 @@
 "use client";
 
-import {QuizBuilder,type Question} from "./learning/QuizBuilder";
+import {DraftList} from "./learning/Studio";
+
+import {studioRequest} from "@/lib/services/studioDrafts";
+import {weight} from "@/lib/data/studio";
 import {defaultRule,pedagogy} from "@/lib/data/pedagogy";
 import React, { useState, useRef, useEffect } from "react";
 import {
@@ -41,7 +44,8 @@ import { SellerOverview } from "./dashboard/SellerOverview";
 import {CourseInsights} from "./learning/CourseInsights";
 import { InstructorCourseList } from "./InstructorCourseList";
 import { CourseEditorPreview } from "./CoursePreview";
-import { formatFcfa, resolveMoneyConfig } from "@/lib/data/currency";
+import { formatDisplayPrice } from "@/lib/data/currency";
+import { useDisplayMoneyConfig } from "@/lib/store/useDisplayCurrency";
 import w from "./InstructorWorkspace.module.css";
 import { useAppStore } from "@/lib/store/AppStore";
 import { apiWritePlatform } from "@/lib/services/platformWrite";
@@ -87,125 +91,19 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
   onPayCenterFee,
   onOpenAuthModal,
 }) => {
-  const [activeTab, setActiveTab] = useState<"overview" | "lectures" | "add" | "storage">("overview");
+  const [activeTab, setActiveTab] = useState<"overview" | "lectures" | "drafts" | "students" | "earnings" | "storage">("overview");
   const [showCenterSetup, setShowCenterSetup] = useState(false);
   useEffect(() => { if (providedCenter?.id) setShowCenterSetup(false); }, [providedCenter?.id]);
-  const [showCourseSuccess, setShowCourseSuccess] = useState(false);
-  const [editingCourseId, setEditingCourseId] = useState<string | null>(null);
-  const [editingCourse, setEditingCourse] = useState<Course | null>(null);
+
   const [centerName, setCenterName] = useState("");
   const [centerDesc, setCenterDesc] = useState("");
 
-  // New course form
-  const [title, setTitle] = useState("");
-  const [category, setCategory] = useState("ai");
-  const [categoryLabel, setCategoryLabel] = useState("Intelligence Artificielle");
-  const { courseCategories } = useCatalog();
-  const categoryOptions = React.useMemo(
-    () => buildCourseCategoryOptions(courseCategories as any),
-    [courseCategories]
-  );
-  const [price, setPrice] = useState(25);
-  const [description, setDescription] = useState("");
-  const [image, setImage] = useState("");
-  const [durationHours, setDurationHours] = useState(1);
-  const [lessonsCount, setLessonsCount] = useState(1);
-  const [level, setLevel] = useState("Debutant");
+ const goToCourseForm=()=>window.location.assign("/instructor/studio");
+ const editCourse=(course:Course)=>window.location.assign("/instructor/studio?course="+course.id);
+ const askDeleteCourse=(id:string,title?:string)=>{if(confirm("Retirer « "+title+" » de la vente ? Les acheteurs conservent leur accès."))onSuspendCourse(id)};
+ const [storage,loadStorage]=useState<{plans:{gb:number;usd:number}[];reserved:number;inventory:{contentType:string;size:number}[]}>();
+ useEffect(()=>{const tab=new URLSearchParams(location.search).get("tab");if(tab==="courses")setActiveTab("lectures");if(tab==="students")setActiveTab("students");if(tab==="storage"||tab==="lectures"||tab==="drafts")setActiveTab(tab)},[]);
 
-  // Chapters & lessons builder
-  const [chapters, setChapters] = useState<
-    {
-      id?:string;title: string;
-      lessons: {
-        id?: string;
-        title: string;
-        duration: string;
-        type: "video" | "article" | "pdf" | "audio";
-        videoUrl: string;
-        content?: string;
-        videoProtected?: boolean;
-        videoCodeHash?: string;
-      }[];
-    }[]
-  >([]);
-  const [chapterTitle, setChapterTitle] = useState("");
-  const [lessonTitle, setLessonTitle] = useState("");
-  const [lessonDuration, setLessonDuration] = useState("15 min");
-  const [lessonType, setLessonType] = useState<"video" | "article" | "pdf" | "audio">("video");
-  const [lessonVideoUrl, setLessonVideoUrl] = useState("");
-  const [activeChapterIdx, setActiveChapterIdx] = useState<number | null>(null);
-
-  // Quiz builder
-  const [quizQuestions,setQuizQuestions]=useState<Question[]>([]);
- const [policy,configure]=useState(pedagogy.parse({}));
- const [longDescription,describe]=useState("");
- const [outcomes,goals]=useState("");
- const [step,next]=useState(0);
- const [saving,wait]=useState(false);
- const [notice,report]=useState("");
- const [preview,showPreview]=useState<{url:string;type:string;title:string}>();
- const [editingLesson,revise]=useState<{ci:number;li:number}|null>(null);
- const drag=useRef<{ci:number;li?:number}|null>(null);
- function move(ci:number,to:number,li?:number){
- if(to<0)return;
- const copy=structuredClone(chapters);
- if(li===undefined){if(to>=copy.length)return;copy.splice(to,0,...copy.splice(ci,1));setActiveChapterIdx(null)}
- else {const rows=copy[ci].lessons;if(to>=rows.length)return;rows.splice(to,0,...rows.splice(li,1))}
- setChapters(copy)
- }
-
-
-  // Video file upload
-  const videoFileRef = useRef<HTMLInputElement>(null);
-  const [uploadingVideo, setUploadingVideo] = useState(false);
-  const [videoUploadProgress, setVideoUploadProgress] = useState("");
-  const [videoSecretCode, setVideoSecretCode] = useState("");
-
-  // PDF file upload (supports de cours PDF, chapitre par chapitre)
-  const pdfFileRef = useRef<HTMLInputElement>(null);
-  const [uploadingPdf, setUploadingPdf] = useState(false);
-
-  /**
-   * Type de leçon côté formulaire : « pdf » est mémorisé en base comme
-   * « article » avec `content = "pdf"` (l'enum `lesson_type` ne connaît que
-   * video / article / quiz). On reconstruit donc le type local à l'édition.
-   */
-  const toLocalLessonType = (lesson: any): "video" | "article" | "pdf" | "audio" => {
-    const raw = String(lesson?.type || "video");
-    const content = String(lesson?.content || "").toLowerCase();
-    const url = String(lesson?.videoUrl || "");
-    if(content==="audio")return "audio";
-    if (raw === "pdf") return "pdf";
-    if (raw === "article" && (content === "pdf" || /\.pdf(\?|#|$)/i.test(url))) return "pdf";
-    if (raw === "quiz") return "article";
-    return raw === "article" ? "article" : "video";
-  };
-
-  // ===== Gestion fichiers vidéo R2 : suppression / remplacement =====
-  const extractR2Key = (url?: string): string | null => {
-    if (!url) return null;
-    const idx = url.indexOf("course-media/");
-    return idx === -1 ? null : url.slice(idx);
-  };
-  const deleteVideoFromR2 = (url?: string) => {
-    const key = extractR2Key(url);
-    if (key && !editingCourseId) deleteFileFromR2(key).catch(() => {});
-  };
-
-  const askAndRemoveLesson = (ci: number, li: number) => {
-    const lesson = chapters[ci]?.lessons[li];
-    if (!lesson) return;
-    if(!window.confirm("Retirer cette leçon du programme ? Le fichier reste dans votre stockage."))return;
-    setChapters((prev) =>
-      prev.map((ch, i) => (i === ci ? { ...ch, lessons: ch.lessons.filter((_, j) => j !== li) } : ch))
-    );
-  };
-
-  const askDeleteCourse = (id: string, title?: string) => {
-    if (!window.confirm(`Supprimer la formation « ${title || ""} » ?\nLe contenu de la formation sera archivé.`)) return;
-
-    onDeleteCourse(id);
-  };
   // Formations rattachées au compte connecté (même sans centre enregistré)
   const ownedCourses = (courses || []).filter((c) => !!userId && c.instructorId === userId);
 
@@ -238,8 +136,7 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
         : providedCenter;
 
   // Image de couverture : upload fichier (pas seulement URL)
-  const coverFileRef = useRef<HTMLInputElement>(null);
-  const [uploadingCover, setUploadingCover] = useState(false);
+
   // === Identité du centre : présentation (le visuel vient du profil membre) ===
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [profileName, setProfileName] = useState("");
@@ -302,15 +199,7 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
     }
   };
 
-  /** Ouvre le formulaire « Créer une formation » et amène l'utilisateur dessus. */
-  const goToCourseForm = () => {
-    setActiveTab("add");
-    if (typeof window !== "undefined") {
-      window.setTimeout(() => {
-        document.getElementById("course-form")?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
-      }, 80);
-    }
-  };
+
 
   /** Enregistre l'identité du centre (nom, présentation) puis rafraîchit. */
   const saveCenterProfile = async () => {
@@ -359,53 +248,20 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
     (!!center?.id && course.centerId === center.id)
   );
   const totalStudents = myCourses.reduce((sum, course) => sum + (Number(course.studentsCount) || 0), 0);
-  const uploadQuotaGb = center?.storageQuotaGb || 4;
-  const quotaBytes = uploadQuotaGb * 1024 ** 3;
+
   const quotaGb = center?.id ? Number(center.storageQuotaGb) : 0;
   const hasRealQuota = Number.isFinite(quotaGb) && quotaGb > 0;
   const usedGb = Math.max(0, usedBytes) / (1024 ** 3);
   const usedPct = hasRealQuota ? Math.min((usedGb / quotaGb) * 100, 100) : 0;
   const usedLabel = hasRealQuota ? usedGb.toLocaleString("fr-FR", { maximumFractionDigits: 2 }) + " / " + quotaGb + " Go" : "Non renseigné";
-  const rate = resolveMoneyConfig(siteContent).rate;
+  const money = useDisplayMoneyConfig(siteContent);
+  const { rate } = money;
   const centerFee = Number(center?.feeAmountUsd);
-  const feeLabel = Number.isFinite(centerFee) && centerFee > 0 ? formatFcfa(centerFee, rate) : "";
+  const feeLabel = Number.isFinite(centerFee) && centerFee > 0 ? formatDisplayPrice(centerFee, money) : "";
   const canActivateCenter = !!center?.id && !center.feePaid && center.status === "pending" && !!onPayCenterFee;
   const accountStoragePurchases = center?.ownerId ? storagePurchases.filter(purchase => purchase.instructorId === center.ownerId) : [];
-  const editorLessonCount = chapters.reduce((sum, chapter) => sum + chapter.lessons.length, 0);
+ useEffect(()=>{if(center?.id&&activeTab==="storage")studioRequest({action:"info",draft:crypto.randomUUID(),center:center.id}).then(loadStorage).catch(()=>loadStorage(undefined))},[activeTab,center?.id]);
 
-  async function editCourse(summary:Course){
-   let course:Course;
-   try{
-    const response=await fetch("/api/catalog/course/"+encodeURIComponent(summary.id),{cache:"no-store"});
-    const result=await response.json();
-    if(!response.ok||!result.success||!result.data||result.data.isLite||result.data.quiz.some((q:{correctAnswer?:number})=>q.correctAnswer===undefined))throw Error();
-    course={...result.data,category:result.data.category?.code||result.data.categoryId||summary.category};
-   }catch{alert("Le détail complet n’a pas pu être chargé. Réessayez avant de modifier le programme.");return}
-   configure(pedagogy.parse(course.pedagogy||{}));describe(course.fullDescription||"");goals((course.learningOutcomes||[]).join("\n"));next(0);revise(null);setLessonTitle("");setLessonVideoUrl("");report("");
-
-    setEditingCourseId(course.id);
-    setEditingCourse(course);
-    setTitle(course.title);
-    setCategory(String(course.category || (course as Course & { categoryId?: string }).categoryId || "ai"));
-    setCategoryLabel(String(course.categoryLabel || course.category || "Intelligence Artificielle"));
-    setPrice(course.price != null && Number.isFinite(Number(course.price)) ? Number(course.price) : 25);
-    setDescription(course.description || "");
-    setImage(course.image || "");
-    setDurationHours(course.durationHours || 1);
-    setLessonsCount(course.lessonsCount || 1);
-    setLevel(String(course.level || "Debutant").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, "_").replace(/[^a-zA-Z0-9_]/g, ""));
-    setChapters((course.chapters || []).map(chapter => ({
-      id:chapter.id,title: chapter.title,
-      lessons: (chapter.lessons || []).map(lesson => ({
-        id:lesson.id,title: lesson.title, duration: lesson.duration || "15 min", type: toLocalLessonType(lesson),
-        videoUrl: lesson.videoUrl || "", content: lesson.content || "", videoProtected: lesson.videoProtected,
-        videoCodeHash: lesson.videoCodeHash || "",
-      })),
-    })));
-    setQuizQuestions((course.quiz||[]).map((q,i)=>({...q,correctAnswer:q.correctAnswer??0,explanation:q.explanation||"",rule:course.pedagogy?.rules[i]||defaultRule})))
-    setActiveChapterIdx(null);
-    goToCourseForm();
-  }
 
   async function appealCourse(course: Course) {
     const message = window.prompt("Expliquez pourquoi votre formation respecte les règles (contenu authentique, droits d’auteur, pas de fausses promesses…).", "");
@@ -420,23 +276,6 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
       window.location.reload();
     } else alert(res.error || "Envoi impossible.");
   }
-  const draftKey="fortia:studio:"+userId+":"+(editingCourseId||"new");
- const snapshot=JSON.stringify({title,category,categoryLabel,price,description,image,durationHours,level,chapters,quizQuestions,policy,longDescription,outcomes,lessonTitle,lessonDuration,lessonVideoUrl,lessonType,chapterTitle,activeChapterIdx,step});
- const [canResume,resumable]=useState(false);
- const [draftReady,ready]=useState("");
- useEffect(()=>{try{resumable(!!localStorage.getItem(draftKey))}catch{resumable(false)}ready(draftKey)},[draftKey]);
- function storeDraft(){
- try{localStorage.setItem(draftKey,snapshot);resumable(false);report("Brouillon enregistré sur cet appareil.")}
- catch{report("Échec de l’enregistrement local. Vérifiez l’espace disponible.")}
- }
- useEffect(()=>{
- if(!userId||activeTab!=="add"||draftReady!==draftKey||canResume||!title.trim()||saving)return;
- const timer=setTimeout(storeDraft,850);return()=>clearTimeout(timer)
- },[snapshot,draftKey,draftReady,canResume,activeTab,saving]);
- function restoreDraft(){
- try{const d=JSON.parse(localStorage.getItem(draftKey)||"");setTitle(d.title);setCategory(d.category);setCategoryLabel(d.categoryLabel);setPrice(d.price);setDescription(d.description);setImage(d.image);setDurationHours(d.durationHours);setLevel(d.level);setChapters(d.chapters);setQuizQuestions(d.quizQuestions);configure(d.policy);describe(d.longDescription);goals(d.outcomes);setLessonTitle(d.lessonTitle);setLessonDuration(d.lessonDuration);setLessonVideoUrl(d.lessonVideoUrl);setLessonType(d.lessonType);setChapterTitle(d.chapterTitle);setActiveChapterIdx(d.activeChapterIdx);next(d.step);resumable(false)}
- catch{report("Impossible de restaurer le brouillon.")}
- }
 
 
   if (!isUserLoggedIn) return (
@@ -502,7 +341,7 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
           </div>
         </div>
         <div className={w.heroActions}>
-          <button type="button" className={w.primary} onClick={goToCourseForm}><Plus className={w.icon} />{editingCourseId ? "Ouvrir l’éditeur" : "Créer une formation"}</button>
+          <button type="button" className={w.primary} onClick={goToCourseForm}><Plus className={w.icon} />Créer une formation</button>
           {center.id ? <button type="button" className={w.heroSecondary} onClick={() => {
             setProfileName(center.centerName); setProfileBio(center.description || ""); setIsProfileOpen(true);
           }}><Pencil className={w.icon} />Modifier le centre</button>
@@ -515,7 +354,7 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
         {([
           ["overview", "Vue d’ensemble", TrendingUp],
           ["lectures", "Formations", BookOpen],
-          ["add", "Éditeur", Pencil],
+          ["drafts","Mes brouillons",Pencil],["students","Mes apprenants",Users],["earnings","Revenus",DollarSign],
           ["storage", "Stockage", HardDrive],
         ] as const).map(([key, label, Icon]) => (
           <button key={key} type="button" aria-pressed={activeTab === key} onClick={() => setActiveTab(key)}>
@@ -534,7 +373,7 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
           {[
             { icon: BookOpen, name: "Formations rattachées", value: String(myCourses.length) },
             { icon: Users, name: "Inscriptions aux cours", value: myCourses.some(course => Number.isFinite(course.studentsCount)) ? String(totalStudents) : "—" },
-            { icon: HardDrive, name: "Stockage vidéo", value: usedLabel },
+            { icon: HardDrive, name: "Stockage", value: usedLabel },
           ].map(({ icon: Icon, name, value }) => <div key={name} className={w.stat}>
             <span className={w.statIcon}><Icon className={w.icon} /></span><div><strong>{value}</strong><p>{name}</p></div>
           </div>)}
@@ -542,723 +381,10 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
         <section className={w.panel} aria-label="Activité réelle"><SellerOverview role="instructor" /></section>
         <InstructorCourseList {...courseListProps} compact onViewAll={() => setActiveTab("lectures")} />
       </div>}
-      {activeTab === "lectures" && <><CourseInsights courses={courseListProps.courses}/><InstructorCourseList {...courseListProps} /></>}
-        {/* Add course */}
-        {activeTab === "add" && (
-          <div
-            id="course-form"
-            className={w.panel + " " + w.editor + " space-y-5"}
-          >
-            <h3 className="font-bold text-base flex items-center gap-2">
-              <Plus className={w.icon} /> {editingCourseId ? "Modifier la formation" : "Préparer une nouvelle formation"}
-            </h3>
-
-<div className={w.headerRow}><button className={w.secondary} onClick={storeDraft}>Enregistrer le brouillon local</button>{canResume&&<button className={w.primary} onClick={restoreDraft}>Reprendre le brouillon</button>}<span role="status">{notice}</span></div>
- <ol className={w.steps}>{["Infos","Contenu","Quiz","Publication"].map((label,i)=><li key={label}><button className={step===i?w.primary:w.secondary} aria-current={step===i?"step":undefined} onClick={()=>next(i)}>{i+1} · {label}</button></li>)}</ol>
- <div hidden={step!==0}>
- {!editingCourseId&&<button className={w.secondary} disabled={saving||title.trim().length<3} onClick={async()=>{
- wait(true);
- try{
- const saved=await onAddCourse({title,category,categoryLabel,description,fullDescription:longDescription,level,image,price,centerId:center.id,chapters:[],quiz:[],isPublished:false,pedagogy:policy,learningOutcomes:outcomes.split("\n").filter(Boolean),instructor:{name:center.centerName,avatar:"",role:"Formateur"}} as unknown as Course);
- if(!saved?.success||!saved.id)throw Error(saved?.error||"Création impossible.");
- try{localStorage.removeItem(draftKey)}catch{}setEditingCourseId(saved.id);report("Brouillon créé. Vous pouvez ajouter la démo.");
- }catch(e){report((e as Error).message)}finally{wait(false)}
- }}>Créer un brouillon privé pour ajouter la démo</button>}
- <CourseEditorPreview key={editingCourseId||"new-course"} courseId={editingCourseId}/>
-
-            <section id="cours-informations" className={w.editorGroup} aria-labelledby="cours-informations-titre">
-              <div><h4 id="cours-informations-titre">Informations de la formation</h4><p className={w.muted}>Ces informations apparaissent sur la fiche du cours.</p></div>
-              <div>
-              <label htmlFor="formateur-titre" className="text-xs text-slate-300 block mb-1 font-bold">Titre de la formation *</label>
-              <input id="formateur-titre" type="text" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Ex: Masterclass IA 2026" className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 text-white" />
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs text-slate-300 block mb-1">Catégorie</label>
-                <CategorySelect
-                  value={category}
-                  labelValue={categoryLabel}
-                  categories={categoryOptions}
-                  onChange={(code, label) => {
-                    setCategory(code);
-                    setCategoryLabel(label);
-                  }}
-                  className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 text-white"
-                  inputClassName="w-full mt-2 bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 text-white"
-                />
-              </div>
-              <div>
-                <label htmlFor="formateur-prix" className="text-xs text-slate-300 block mb-1">Prix ($ US) *</label>
-                <input id="formateur-prix" type="number" min="0" step="0.01" value={price} onChange={(e) => setPrice(Number(e.target.value))} className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 text-white" />
-              </div>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label htmlFor="formateur-duree" className="text-xs text-slate-300 block mb-1">Durée (heures)</label>
-                <input id="formateur-duree" type="number" min="1" value={durationHours} onChange={(e) => setDurationHours(Number(e.target.value))} className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 text-white" />
-              </div>
-              <div>
-                <label htmlFor="formateur-nombre" className="text-xs text-slate-300 block mb-1">Nombre de leçons</label>
-                <input id="formateur-nombre" type="number" min="1" value={lessonsCount} onChange={(e) => setLessonsCount(Number(e.target.value))} className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 text-white" />
-              </div>
-            </div>
-            <div>
-              <label htmlFor="formateur-niveau" className="text-xs text-slate-300 block mb-1">Niveau</label>
-              <select id="formateur-niveau" value={level} onChange={(e) => setLevel(e.target.value)} className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 text-white">
-                <option value="Debutant">Débutant</option>
-                <option value="Intermediaire">Intermédiaire</option>
-                <option value="Avance">Avancé</option>
-                <option value="Expert">Expert</option>
-                <option value="Tous_niveaux">Tous niveaux</option>
-              </select>
-            </div>
-            <div>
-              <label htmlFor="formateur-description" className="text-xs text-slate-300 block mb-1">Description</label>
-              <textarea id="formateur-description" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Décrivez votre formation..." className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 text-white" />
-            </div>
-            <div className="space-y-2">
-              <label className="text-xs text-slate-300 block font-bold">Image de couverture</label>
-              {image && (
-                <div className="relative w-full sm:w-64 rounded-xl overflow-hidden border border-slate-700">
-                  <img src={image} alt="Aperçu couverture" className="w-full h-32 object-cover" />
-                </div>
-              )}
-              <div className="flex flex-col sm:flex-row gap-2">
-                <input
-                  ref={coverFileRef}
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={async (e) => {
-                    const file = e.target.files?.[0];
-                    if (!file) return;
-                    if (!file.type?.startsWith("image/")) {
-                      alert("Veuillez choisir une image (JPG, PNG, WebP…).");
-                      return;
-                    }
-                    setUploadingCover(true);
-                    try {
-                      const result = await uploadFileToR2(file, "store-images", center?.id || "instructor", true);
-                      if (result.success) {
-                        setImage(result.url);
-                      } else {
-                        alert(result.error || "Erreur lors de l'upload de l'image.");
-                      }
-                    } finally {
-                      setUploadingCover(false);
-                      if (coverFileRef.current) coverFileRef.current.value = "";
-                    }
-                  }}
-                />
-                <input
-                  type="text"
-                  value={image}
-                  onChange={(e) => setImage(e.target.value)}
-                  placeholder="URL externe ou cliquez sur Parcourir…"
-                  className="flex-1 bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 text-white"
-                />
-                <button
-                  type="button"
-                  onClick={() => !uploadingCover && coverFileRef.current?.click()}
-                  disabled={uploadingCover}
-                  className="shrink-0 px-4 py-3 bg-[#D69E25] text-[#021231] font-black text-xs rounded-xl hover:bg-amber-400 transition flex items-center justify-center gap-2 disabled:opacity-60"
-                >
-                  <UploadCloud className="w-4 h-4" />
-                  {uploadingCover ? "Upload…" : "📁 Parcourir"}
-                </button>
-              </div>
-            </div>
-<div className={w.editorGroup}>
- <label>Description détaillée<textarea value={longDescription} onChange={e=>describe(e.target.value)}/></label>
- <label>Objectifs pédagogiques (un par ligne)<textarea value={outcomes} onChange={e=>goals(e.target.value)}/></label>
- {(["language","subcategory","audience","prerequisites"] as const).map((key,i)=><label key={key}>{["Langue","Sous-catégorie","Public concerné","Prérequis"][i]}<input value={policy[key]} onChange={e=>configure({...policy,[key]:e.target.value})}/></label>)}
- <label><input type="checkbox" checked={price===0} onChange={e=>setPrice(e.target.checked?0:1)}/> Formation gratuite</label></div>
- </section></div>
-
-            {/* ===== ÉDITEUR CHAPITRES & LEÇONS (vidéos) ===== */}
-<div hidden={step!==1}><div id="cours-programme" className="space-y-4">
-              <h4 className="font-bold text-sm text-[#D69E25] flex items-center gap-2">
-<Video className={w.icon}/> Modules et leçons</h4><p>Vidéo, audio, texte, exercice ou document. Ajoutez plusieurs PDF à un module pour les retrouver dans Documents.</p>
-
-              {chapters.map((ch, ci) => (
-<div key={ci} className={w.editorGroup} draggable={!editingLesson} onDragStart={()=>drag.current={ci}} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(drag.current&&drag.current.li===undefined)move(drag.current.ci,ci);drag.current=null}}>
- <div className={w.headerRow}><input aria-label={"Module "+(ci+1)} value={ch.title} onChange={e=>setChapters(chapters.map((m,i)=>i===ci?{...m,title:e.target.value}:m))}/>
- <button disabled={!!editingLesson} onClick={()=>move(ci,ci-1)}>↑</button><button disabled={!!editingLesson} onClick={()=>move(ci,ci+1)}>↓</button>
- <button className={w.secondary} onClick={()=>{setActiveChapterIdx(ci);revise(null)}}>+ Leçon</button>
-                    <button onClick={() => setChapters(chapters.filter((_, i) => i !== ci))} className="text-red-400 text-[10px]">Supprimer</button>
-                  </div>
-                  {ch.lessons.map((l, li) => (
-<div key={li} className={w.headerRow} draggable={!editingLesson} onDragStart={e=>{e.stopPropagation();drag.current={ci,li}}} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();e.stopPropagation();if(drag.current?.ci===ci&&drag.current.li!==undefined)move(ci,li,drag.current.li);drag.current=null}}>
- <strong>{l.title} · {l.type} · {l.duration}</strong>
- <button disabled={!!editingLesson} onClick={()=>move(ci,li-1,li)}>↑</button><button disabled={!!editingLesson} onClick={()=>move(ci,li+1,li)}>↓</button>
- <button onClick={()=>{revise({ci,li});setActiveChapterIdx(ci);setLessonTitle(l.title);setLessonDuration(l.duration);setLessonType(l.type);setLessonVideoUrl(l.type==="article"?l.content||l.videoUrl:l.videoUrl)}}>Modifier</button>
- <button onClick={async()=>{try{const url=l.type==="article"?l.content:await resolveStorageUrl(l.videoUrl);if(!url)throw Error();showPreview({url,title:l.title,type:l.type})}catch{report("Aperçu indisponible.")}}}>Aperçu</button>
-                      <button
-                        type="button"
-                        onClick={() => askAndRemoveLesson(ci, li)}
-                        className="shrink-0 p-1 rounded-md text-slate-500 hover:text-red-400 hover:bg-red-500/10 transition"
-                        title="Supprimer cette leçon (DB + Cloudflare)"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              ))}
-
-              {chapters.length === 0 && (
-                <p className="text-[11px] text-slate-500 italic">Aucun chapitre ajouté. Ajoutez vos chapitres avec leurs leçons vidéo ci-dessous.</p>
-              )}
-
-              {/* Chapitre en cours de création */}
-              <div className="bg-[#021231] border border-slate-700 rounded-xl p-3.5 space-y-2.5">
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={chapterTitle}
-                    onChange={(e) => setChapterTitle(e.target.value)}
-                    placeholder="Titre du chapitre (Ex: Introduction)"
-                    className="flex-1 bg-[#011D46] border border-slate-700 text-xs rounded-lg p-2.5 text-white"
-                  />
-                  <button
-                    onClick={() => {
-                      if (!chapterTitle.trim()) { alert("Indiquez un titre de chapitre."); return; }
-                      setChapters([...chapters, { title: chapterTitle, lessons: [] }]);
-                      setActiveChapterIdx(chapters.length);
-                      setChapterTitle("");
-                    }}
-                    className="px-4 py-2 bg-[#D69E25] text-[#021231] font-bold text-xs rounded-lg"
-                  >
-                    + Chapitre
-                  </button>
-                </div>
-              </div>
-
-              {/* Ajout leçon au chapitre sélectionné */}
-              {activeChapterIdx !== null && chapters[activeChapterIdx] && (
-                <div className="bg-[#021231] border border-[#D69E25]/40 rounded-xl p-3.5 space-y-2.5">
-                  <p className="text-[10px] font-bold text-[#D69E25]">
-                    Ajouter une leçon au chapitre : {chapters[activeChapterIdx].title}
-                  </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <input
-                      type="text"
-                      value={lessonTitle}
-                      onChange={(e) => setLessonTitle(e.target.value)}
-                      placeholder="Titre de la leçon"
-                      className="bg-[#011D46] border border-slate-700 text-xs rounded-lg p-2.5 text-white"
-                    />
-                    <input
-                      type="text"
-                      value={lessonDuration}
-                      onChange={(e) => setLessonDuration(e.target.value)}
-                      placeholder="Durée (Ex: 15 min)"
-                      className="bg-[#011D46] border border-slate-700 text-xs rounded-lg p-2.5 text-white"
-                    />
-                  </div>
-                  <div className="flex flex-col gap-2.5 w-full">
-                    <select
-                      value={lessonType}
-                      onChange={(e) => {
-                        setLessonType(e.target.value as "video" | "article" | "pdf" | "audio");
-                        // Un fichier déjà choisi ne doit pas être réutilisé pour
-                        // un autre type de leçon (vidéo ↔ PDF).
-                        setLessonVideoUrl("");
-                        setVideoUploadProgress("");
-                        setVideoSecretCode("");
-                      }}
-                      className="bg-[#011D46] border border-slate-700 text-xs rounded-lg p-2.5 text-white"
-                    >
-                      <option value="video">Leçon Vidéo</option>
-                      <option value="pdf">Leçon PDF (support de cours)</option>
-                      <option value="article">Texte ou exercice</option><option value="audio">Audio</option>
-                    </select>
-
-                    {lessonType === "video" && (
-                      <>
-                        {usedPct >= 80 && (
-                          <div
-                            className={`rounded-lg border p-2.5 text-[11px] font-bold ${
-                              usedPct >= 100
-                                ? "bg-red-500/15 border-red-500/50 text-red-300"
-                                : "bg-amber-500/10 border-amber-500/40 text-amber-300"
-                            }`}
-                          >
-                            {usedPct >= 100
-                              ? `🚫 Stockage plein (${quotaGb} Go) — supprimez des vidéos pour libérer de l'espace avant d'uploader.`
-                              : `⚠️ Stockage utilisé : ${usedGb.toFixed(2)} / ${quotaGb} Go (${Math.round(usedPct)} %). Pensez à libérer de l'espace.`}
-                          </div>
-                        )}
-                        <input
-                          ref={videoFileRef}
-                          type="file"
-                          accept="video/*"
-                          className="hidden"
-                          onChange={async (e) => {
-                            const file = e.target.files?.[0];
-                            if (!file) return;
-                            if (!file.type?.startsWith("video/")) {
-                              setVideoUploadProgress("");
-                              alert("Veuillez choisir un fichier vidéo (MP4, MOV, WebM, MKV…).");
-                              return;
-                            }
-                            // Remplacement d'une vidéo déjà insérée → suppression de l'ancienne sur Cloudflare
-                            if (lessonVideoUrl) {
-                              const ok = window.confirm(
-                                "Remplacer la vidéo actuelle ?\nL'ancienne vidéo sera supprimée de Cloudflare pour libérer de l'espace."
-                              );
-                              if (!ok) {
-                                if (videoFileRef.current) videoFileRef.current.value = "";
-                                return;
-                              }
-                              deleteVideoFromR2(lessonVideoUrl);
-                            }
-                            if (usedBytes + file.size > quotaBytes) {
-                              alert(
-                                `Stockage du centre atteint (${uploadQuotaGb} Go utilisés) : supprimez d'abord des vidéos pour libérer de l'espace avant d'en uploader de nouvelles.`
-                              );
-                              if (videoFileRef.current) videoFileRef.current.value = "";
-                              return;
-                            }
-                            setUploadingVideo(true);
-                            setVideoUploadProgress("Préparation de l'upload de la vidéo…");
-                            try {
-                              const result = await uploadCourseVideoDirect(
-                                file,
-                                center?.id || userId || "instructor",
-                                (pct) => {
-                                  setVideoUploadProgress(`Upload vidéo : ${pct}%`);
-                                }
-                              );
-                              if (result.success) {
-                                setLessonVideoUrl(result.url);
-                                setVideoUploadProgress("");
-                                // Comptabilise le poids réel dans le quota du formateur
-                                setUsedBytes((b) => b + file.size);
-                                apiWritePlatform("register-course-media-storage", {
-                                  centerId: center?.id,
-                                  deltaBytes: file.size,
-                                });
-                              } else {
-                                setVideoUploadProgress("");
-                                alert(
-                                  (result.error || "Erreur lors de l'upload de la vidéo.") +
-                                    "\n\nLa vidéo n'a PAS été enregistrée : cliquez de nouveau sur « Fichier » pour réessayer."
-                                );
-                              }
-                            } catch (err: any) {
-                              setVideoUploadProgress("");
-                              alert(
-                                (err?.message || "Erreur lors de l'upload de la vidéo.") +
-                                  "\n\nLa vidéo n'a PAS été enregistrée : cliquez de nouveau sur « Fichier » pour réessayer."
-                              );
-                            } finally {
-                              setUploadingVideo(false);
-                              if (videoFileRef.current) videoFileRef.current.value = "";
-                            }
-                          }}
-                        />
-                        <div className="flex flex-1 flex-col sm:flex-row gap-2">
-                          <input
-                            type="text"
-                            value={lessonVideoUrl}
-                            onChange={(e) => setLessonVideoUrl(e.target.value)}
-                            placeholder="URL vidéo (MP4, R2...) ou cliquez pour choisir un fichier"
-                            className="flex-1 bg-[#011D46] border border-slate-700 text-xs rounded-lg p-2.5 text-white"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => !uploadingVideo && videoFileRef.current?.click()}
-                            disabled={uploadingVideo}
-                            className="px-3 py-2 bg-[#D69E25] text-[#021231] font-bold text-xs rounded-lg hover:bg-amber-400 transition flex items-center gap-1.5 shrink-0"
-                          >
-                            {uploadingVideo ? (
-                              <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Upload…</>
-                            ) : lessonVideoUrl ? (
-                              <><CheckCircle2 className="w-3.5 h-3.5" /> Vidéo uploadée ✓</>
-                            ) : (
-                              <><UploadCloud className="w-3.5 h-3.5" /> Fichier</>
-                            )}
-                          </button>
-                        </div>
-
-                        {lessonVideoUrl && !uploadingVideo && (
-                          <div className="space-y-2 w-full max-w-full overflow-hidden">
-                            <div className="w-full rounded-xl overflow-hidden border border-emerald-500/40 bg-black">
-                              <video
-                                key={lessonVideoUrl}
-                                src={lessonVideoUrl}
-                                controls
-                                playsInline
-                                preload="metadata"
-                                className="w-full max-h-60 bg-black object-contain"
-                              />
-                            </div>
-                            <div className="flex items-center justify-between gap-2">
-                              <p className="text-[10px] text-emerald-400 font-bold flex items-center gap-1">
-                                <CheckCircle2 className="w-3.5 h-3.5" /> Vidéo prête — elle s&apos;affichera dans le lecteur de la formation.
-                              </p>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const urlToRemove = lessonVideoUrl;
-                                  setLessonVideoUrl("");
-                                  setVideoUploadProgress("");
-                                  if (urlToRemove) {
-                                    if (!window.confirm("Retirer cette vidéo ?\nLe fichier sera supprimé de Cloudflare et l'espace libéré.")) {
-                                      setLessonVideoUrl(urlToRemove);
-                                      return;
-                                    }
-                                    fetch(urlToRemove, { method: "HEAD" })
-                                      .then((r) => {
-                                        const len = r.headers.get("content-length");
-                                        if (len) {
-                                          const n = Number(len);
-                                          setUsedBytes((b) => Math.max(0, b - n));
-                                          apiWritePlatform("register-course-media-storage", { centerId: center?.id, deltaBytes: -n });
-                                        }
-                                      })
-                                      .catch(() => {});
-                                    deleteVideoFromR2(urlToRemove);
-                                  }
-                                }}
-                                className="text-[10px] text-slate-400 hover:text-red-400 font-bold transition"
-                                title="Retirer cette vidéo"
-                              >
-                                ✕ Retirer
-                              </button>
-                            </div>
-                          </div>
-                        )}
-                      </>
-                    )}
-{lessonType==="article"&&<textarea value={lessonVideoUrl} onChange={e=>setLessonVideoUrl(e.target.value)} placeholder="Texte de la leçon ou exercice" className="w-full p-3 rounded-xl"/>}
- {lessonType==="audio"&&<label>MP3 ou WAV<input type="file" accept="audio/mpeg,audio/wav" onChange={async e=>{
- const file=e.target.files?.[0];if(!file)return;
- if(usedBytes+file.size>quotaBytes){alert("Quota insuffisant.");return}
- setUploadingPdf(true);
- try{const result=await uploadFileToR2(file,"course-media",center.id,false);if(!result.success)throw Error(result.error);setLessonVideoUrl(result.url);setUsedBytes(v=>v+file.size);await apiWritePlatform("register-course-media-storage",{centerId:center.id,deltaBytes:file.size})}catch{alert("Envoi de l’audio impossible.")}finally{setUploadingPdf(false)}
- }}/>{uploadingPdf?"Envoi…":lessonVideoUrl?"Audio prêt":""}</label>}
-                    {lessonType === "pdf" && (
-                      <>
-                        <input
-                          ref={pdfFileRef}
-                          type="file"
-                          accept="application/pdf,.pdf"
-                          className="hidden"
-                          onChange={async (e) => {
-                            const file = e.target.files?.[0];
-                            if (!file) return;
-                            const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
-                            if (!isPdf) {
-                              alert("Veuillez choisir un fichier PDF (support de cours).");
-                              if (pdfFileRef.current) pdfFileRef.current.value = "";
-                              return;
-                            }
-                            if (lessonVideoUrl) {
-                              const ok = window.confirm(
-                                "Remplacer le support PDF actuel ?\nL'ancien fichier sera supprimé de Cloudflare pour libérer de l'espace."
-                              );
-                              if (!ok) {
-                                if (pdfFileRef.current) pdfFileRef.current.value = "";
-                                return;
-                              }
-                              deleteVideoFromR2(lessonVideoUrl);
-                            }
-                            if (usedBytes + file.size > quotaBytes) {
-                              alert(
-                                `Stockage du centre atteint (${uploadQuotaGb} Go utilisés) : supprimez d'abord des fichiers pour libérer de l'espace avant d'en uploader de nouveaux.`
-                              );
-                              if (pdfFileRef.current) pdfFileRef.current.value = "";
-                              return;
-                            }
-                            setUploadingPdf(true);
-                            try {
-                              const result = await uploadFileToR2(
-                                file,
-                                "course-media",
-                                center?.id || userId || "instructor",
-                                false
-                              );
-                              if (result.success) {
-                                setLessonVideoUrl(result.url);
-                                setUsedBytes((b) => b + file.size);
-                                apiWritePlatform("register-course-media-storage", {
-                                  centerId: center?.id,
-                                  deltaBytes: file.size,
-                                });
-                              } else {
-                                alert(result.error || "Erreur lors de l'upload du support PDF.");
-                              }
-                            } catch (err: any) {
-                              alert(err?.message || "Erreur lors de l'upload du support PDF.");
-                            } finally {
-                              setUploadingPdf(false);
-                              if (pdfFileRef.current) pdfFileRef.current.value = "";
-                            }
-                          }}
-                        />
-                        <div className="flex flex-1 flex-col sm:flex-row gap-2 w-full">
-                          <input
-                            type="text"
-                            value={lessonVideoUrl}
-                            onChange={(e) => setLessonVideoUrl(e.target.value)}
-                            placeholder="URL du support PDF ou cliquez sur « Fichier PDF »"
-                            className="flex-1 bg-[#011D46] border border-slate-700 text-xs rounded-lg p-2.5 text-white"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => !uploadingPdf && pdfFileRef.current?.click()}
-                            disabled={uploadingPdf}
-                            className="px-3 py-2 bg-[#D69E25] text-[#021231] font-bold text-xs rounded-lg hover:bg-amber-400 transition flex items-center gap-1.5 shrink-0 disabled:opacity-60"
-                          >
-                            {uploadingPdf ? (
-                              <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Upload…</>
-                            ) : lessonVideoUrl ? (
-                              <><CheckCircle2 className="w-3.5 h-3.5" /> PDF prêt ✓</>
-                            ) : (
-                              <><UploadCloud className="w-3.5 h-3.5" /> Fichier PDF</>
-                            )}
-                          </button>
-                        </div>
-                        {lessonVideoUrl && (
-                          <div className="flex items-center justify-between gap-2 w-full">
-                            <p className="text-[10px] text-emerald-400 font-bold flex items-center gap-1">
-                              <FileText className="w-3.5 h-3.5" /> Support PDF prêt — il s&apos;affichera dans le lecteur de la formation.
-                            </p>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const urlToRemove = lessonVideoUrl;
-                                if (!urlToRemove) return;
-                                if (!window.confirm("Retirer ce support PDF ?\nLe fichier sera supprimé de Cloudflare et l'espace libéré.")) return;
-                                setLessonVideoUrl("");
-                                resolveStorageUrl(urlToRemove)
-                                  .then((url) => (url ? fetch(url, { method: "HEAD" }) : null))
-                                  .then((r) => {
-                                    if (!r) return;
-                                    const len = r.headers.get("content-length");
-                                    if (len) {
-                                      const n = Number(len);
-                                      setUsedBytes((b) => Math.max(0, b - n));
-                                      apiWritePlatform("register-course-media-storage", { centerId: center?.id, deltaBytes: -n });
-                                    }
-                                  })
-                                  .catch(() => {});
-                                deleteVideoFromR2(urlToRemove);
-                              }}
-                              className="text-[10px] text-slate-400 hover:text-red-400 font-bold transition"
-                              title="Retirer ce support PDF"
-                            >
-                              ✕ Retirer
-                            </button>
-                          </div>
-                        )}
-                      </>
-                    )}
-
-                  </div>
-                  {videoUploadProgress && (
-                    <p className="text-[10px] text-[#D69E25] flex items-center gap-1">
-                      <Loader2 className="w-3 h-3 animate-spin" /> {videoUploadProgress}
-                    </p>
-                  )}
-                  {lessonType === "video" && lessonVideoUrl && (
-                    <div className="space-y-1.5">
-                      <div className="flex flex-col sm:flex-row gap-2">
-                        <input
-                          type="text"
-                          value={videoSecretCode}
-                          onChange={(e) => setVideoSecretCode(e.target.value)}
-                          placeholder="🔒 Code secret (facultatif) — protège la copie hors-ligne"
-                          className="flex-1 bg-[#011D46] border border-amber-500/40 text-xs rounded-lg p-2.5 text-white placeholder:text-slate-500"
-                        />
-                        {videoSecretCode.trim() && (
-                          <button
-                            type="button"
-                            onClick={() => setVideoSecretCode("")}
-                            className="px-3 py-2 bg-slate-800 text-slate-300 hover:text-red-400 text-[10px] font-bold rounded-lg"
-                          >
-                            ✕ Retirer le code
-                          </button>
-                        )}
-                      </div>
-                      <p className="text-[10px] text-slate-400 leading-relaxed">
-                        {videoSecretCode.trim().length >= 4
-                          ? "✅ La copie hors-ligne sera chiffrée. Communiquez ce code aux apprenants (description / commentaire) — sans lui, la vidéo restera illisible hors connexion."
-                          : "Si vous saisissez un code (4 caractères min.), la copie hors-ligne sera chiffrée AES et ne pourra être lue qu'avec ce code."}
-                      </p>
-                    </div>
-                  )}
-                  <button
-                    onClick={async () => {
-                      if (!lessonTitle.trim()) { alert("Indiquez un titre de leçon."); return; }
-                      let videoProtected = false;
-                      let videoCodeHash = "";
-                      const code = videoSecretCode.trim();
-                      if (lessonType === "video" && code) {
-                        if (code.length < 4) { alert("Le code secret doit contenir au moins 4 caractères."); return; }
-                        videoProtected = true;
-                        videoCodeHash = await hashSecret(code);
-                      }
-const updated=structuredClone(chapters);
- const list=updated[activeChapterIdx].lessons;
- const existing=editingLesson?.ci===activeChapterIdx?list[editingLesson.li]:undefined;
- const row={id:existing?.id||crypto.randomUUID(),title:lessonTitle,duration:lessonDuration,type:lessonType,videoUrl:lessonType==="article"?"":lessonVideoUrl,content:lessonType==="article"?lessonVideoUrl:lessonType,videoProtected:videoProtected||existing?.videoProtected,videoCodeHash:videoCodeHash||existing?.videoCodeHash};
- if(!lessonVideoUrl.trim()){alert("Ajoutez un contenu.");return}
- if(editingLesson&&existing)list[editingLesson.li]=row;else list.push(row);
- revise(null);
-                      setChapters(updated);
-                      setLessonTitle(""); setLessonDuration("15 min"); setLessonVideoUrl(""); setVideoSecretCode("");
-                    }}
-                    className="px-4 py-2 bg-sky-600 text-white font-bold text-xs rounded-lg"
->{editingLesson?"Enregistrer la leçon":"+ Ajouter la leçon"}
-                  </button>
-                </div>
-              )}
-            </div>
-{preview&&<section className={w.editorGroup}><h4>{preview.title}</h4>{preview.type==="audio"?<audio controls src={preview.url}/>:preview.type==="video"?<video controls src={preview.url}/>:preview.type==="pdf"?<iframe title={preview.title} src={preview.url}/>:<p>{preview.url}</p>}<button onClick={()=>showPreview(undefined)}>Fermer</button></section>}</div>
- {step===2&&<QuizBuilder items={quizQuestions} change={setQuizQuestions} chapters={chapters}/>}
- <div hidden={step!==3}><section className={w.editorGroup}>
- <h4>{title||"Formation sans titre"}</h4>{image&&<img className="max-h-40 rounded-xl" alt="" src={image}/>}<p>{description}</p>
- <p>{chapters.length} modules · {editorLessonCount} leçons · {quizQuestions.length} questions · {price?formatFcfa(price,rate):"Gratuit"}</p>
- <label><input type="checkbox" checked={policy.certificate} onChange={()=>configure({...policy,certificate:!policy.certificate})}/> Autoriser l’attestation après toutes les leçons et les quiz obligatoires</label>
- {chapters.map((c,i)=><details key={i}><summary>{c.title}</summary>{c.lessons.map((l,j)=><p key={j}>{l.title} · {l.type}</p>)}</details>)}</section>
-
-            <button id="cours-publication"
-disabled={saving||uploadingCover||uploadingVideo||uploadingPdf} onClick={async()=>{
- if(saving)return;
- if(!title.trim()||price<0||!description.trim()){alert("Titre, description et prix valide requis.");return}
- if(lessonTitle.trim()||editingLesson){alert("Enregistrez la leçon en cours dans Contenu.");return}
- const workingChapters=chapters,totalLessons=editorLessonCount;
- if(!totalLessons||chapters.some(c=>!c.title.trim()||!c.lessons.length||c.lessons.some(l=>l.type!=="article"&&!l.videoUrl))){alert("Complétez les modules et les leçons avant de publier.");return}
- const settings={...policy,rules:quizQuestions.map(q=>q.rule)};
- wait(true);
- try{
-                if (editingCourseId) {
-                  // MODE ÉDITION : mettre à jour la formation existante
-                  const updateResult = await onUpdateCourse(editingCourseId, {
-                    title,
-                    category: category as any,
-                    categoryLabel: categoryLabel || category,
-                    description,
-                    fullDescription:longDescription||description,pedagogy:settings,isPublished:true,learningOutcomes:outcomes.split("\n").filter(Boolean),
-                    durationHours,
-                    lessonsCount: totalLessons || lessonsCount,
-                    price,
-                    image,
-                    level: level as any,
-                    chapters: workingChapters.map((ch, ci) => ({
-                      id:ch.id||crypto.randomUUID(),
-                      title: ch.title,
-                      lessons: ch.lessons.map((l, li) => ({
-                        id:l.id||crypto.randomUUID(),
-                        title: l.title,
-                        duration: l.duration,
-                        // L'enum SQL lesson_type ne connaît que video/article/quiz :
-                        // une leçon PDF est stockée en « article » + content = "pdf".
-                        type: l.type === "pdf"||l.type==="audio" ? "article" : l.type,
-                        videoUrl: l.videoUrl,
-                        content: l.type === "pdf"||l.type==="audio" ? l.type : l.content || "",
-                        videoProtected: (l as any).videoProtected,
-                        videoCodeHash: (l as any).videoCodeHash || "",
-                      })),
-                    })),
-                    quiz: quizQuestions.map((q, qi) => ({
-                      id:q.id||crypto.randomUUID(),correctAnswers:q.correctAnswers,
-                      question: q.question,
-                      options: q.options,
-                      correctAnswer: q.correctAnswer,
-                      explanation: q.explanation,
-                    })),
-                  } as any);
-                  if (!updateResult?.success) {
-                    alert(
-                      updateResult?.error ||
-                        "La formation n'a pas pu être mise à jour. Vérifiez votre connexion puis réessayez."
-                    );
-                    return;
-                  }
-                } else {
-                  // MODE CRÉATION
-                  const createResult = await onAddCourse({
-                    id: `course-${Date.now()}`,
-                    title,
-                    slug: title
-                      .toLowerCase()
-                      .normalize("NFD")
-                      .replace(/[\u0300-\u036f]/g, "")
-                      .replace(/[^a-z0-9]+/g, "-")
-                      .replace(/^-+|-+$/g, ""),
-                    // Toujours un formateur valide, même si le centre n'a pas
-                    // encore d'ownerId enregistré.
-                    instructorId: center.ownerId || userId || "",
-                    centerId: center.id,
-                    category: category as any,
-                    categoryLabel: categoryLabel || category,
-                    description,
-                    fullDescription:longDescription||description,pedagogy:settings,isPublished:true,learningOutcomes:outcomes.split("\n").filter(Boolean),
-                    level: level as any,
-                    durationHours,
-                    lessonsCount: totalLessons || lessonsCount,
-                    price,
-                    rating: 0,
-                    reviewsCount: 0,
-                    studentsCount: 0,
-                    image,
-                    instructor: { name: center.centerName || "Formateur", role: "Formateur", avatar: "" },
-
-                    chapters: workingChapters.map((ch, ci) => ({
-                      id:ch.id||crypto.randomUUID(),
-                      title: ch.title,
-                      lessons: ch.lessons.map((l, li) => ({
-                        id:l.id||crypto.randomUUID(),
-                        title: l.title,
-                        duration: l.duration,
-                        // L'enum SQL lesson_type ne connaît que video/article/quiz :
-                        // une leçon PDF est stockée en « article » + content = "pdf".
-                        type: l.type === "pdf"||l.type==="audio" ? "article" : l.type,
-                        videoUrl: l.videoUrl,
-                        content: l.type === "pdf"||l.type==="audio" ? l.type : l.content || "",
-                        videoProtected: (l as any).videoProtected,
-                        videoCodeHash: (l as any).videoCodeHash || "",
-                      })),
-                    })),
-                    quiz: quizQuestions.map((q, qi) => ({
-                      id:q.id||crypto.randomUUID(),correctAnswers:q.correctAnswers,
-                      question: q.question,
-                      options: q.options,
-                      correctAnswer: q.correctAnswer,
-                      explanation: q.explanation,
-                    })),
-                  });
-                  if (!createResult?.success) {
-                    alert(
-                      createResult?.error ||
-                        "La formation n'a pas pu être publiée. Vérifiez votre connexion puis réessayez."
-                    );
-                    return;
-                  }
-                }
-                try{localStorage.removeItem(draftKey)}catch{/* optional */}next(0);configure(pedagogy.parse({}));goals("");describe("");
-                setEditingCourseId(null); setEditingCourse(null);
-                setTitle(""); setDescription(""); setImage("");
-                setChapters([]); setQuizQuestions([]); setActiveChapterIdx(null);
-                setShowCourseSuccess(true);
-                // On affiche immédiatement la liste des formations : le formateur
-                // voit sa publication sans avoir à changer d'onglet.
-                setActiveTab("lectures");
-}catch{report("Enregistrement impossible. Votre saisie est conservée.")}finally{wait(false)}
- }}
-              className="w-full py-3.5 bg-[#D69E25] text-[#021231] font-black text-xs rounded-xl hover:bg-amber-400 transition shadow-lg flex items-center justify-center gap-2"
-            >
-              <CheckCircle2 className="w-4 h-4" />
-              {editingCourseId ? "Enregistrer les Modifications" : "Publier la Formation (avec cours & quiz)"}
-            </button>
-</div>
- <div className={w.headerRow}><button disabled={!step} className={w.secondary} onClick={()=>next(step-1)}>← Précédent</button>{step<3&&<button className={w.primary} onClick={()=>next(step+1)}>Suivant →</button>}</div>
- </div>
-        )}
+      {activeTab === "lectures" && <InstructorCourseList {...courseListProps} />}
+ {activeTab==="drafts"&&userId&&<DraftList owner={userId}/>}
+ {activeTab==="students"&&<CourseInsights courses={myCourses}/>}
+ {activeTab==="earnings"&&<a href="/professional/wallet" className={w.primary}>Ouvrir FORTIA WALLET</a>}
 
 
       {activeTab === "storage" && <div className={w.structured}>
@@ -1268,8 +394,11 @@ disabled={saving||uploadingCover||uploadingVideo||uploadingPdf} onClick={async()
         </section>
         {center.id ? <section className={w.panel}>
           <h2 className={w.sectionTitle}>Ajouter de l’espace</h2><p className={w.muted}>Vérifiez le montant définitif à l’étape du paiement.</p>
-          <div className={w.planGrid}>{[{ gb: 10, usd: 3 }, { gb: 25, usd: 6 }, { gb: 50, usd: 10 }].map(plan => (
-            <button key={plan.gb} type="button" className={w.secondary} onClick={() => onBuyStorage(center, plan.gb, plan.usd)}><strong>{plan.gb} Go</strong><small>Voir le prix et le paiement</small></button>
+{!storage&&<small>Tarifs indisponibles ou en cours de chargement.</small>}
+ {storage&&<><p>Réservé · {weight(storage.reserved)} · Disponible · {weight(Math.max(0,quotaGb*1024**3-usedBytes-storage.reserved))}</p>
+ <p>{storage.inventory.length} fichiers vérifiés dans le studio</p><div className={w.planGrid}>{["video","audio","application/pdf","image"].map((mime,i)=>{const items=storage.inventory.filter(a=>a.contentType.startsWith(mime));return <div key={mime}>{["Vidéos","Audios","PDF","Images"][i]} · {items.length}<br/>{weight(items.reduce((n,x)=>n+x.size,0))}</div>})}</div></>}
+ <div className={w.planGrid}>{storage?.plans.map(plan=>(
+ <button key={plan.gb} className={w.secondary} onClick={()=>onBuyStorage(center,plan.gb,plan.usd)}><strong>+ {plan.gb} Go</strong><small>{formatDisplayPrice(plan.usd,money)} · permanent</small></button>
           ))}</div>
         </section> : <div className={w.notice}><div><strong>Configurez d’abord votre centre</strong><p className={w.muted}>Vous pourrez ensuite consulter et augmenter son quota.</p></div>
           <button type="button" className={w.secondary} onClick={() => setShowCenterSetup(true)}>Configurer mon centre</button>
@@ -1277,18 +406,11 @@ disabled={saving||uploadingCover||uploadingVideo||uploadingPdf} onClick={async()
         {accountStoragePurchases.length > 0 && <section className={w.panel}>
           <h2 className={w.sectionTitle}>Historique d’achat</h2>
           <ul className={w.structured + " mt-3"}>{accountStoragePurchases.map(purchase => <li className={w.notice} key={purchase.id}>
-            <strong>{purchase.amountGb} Go</strong><span className={w.muted}>{formatFcfa(purchase.amountUsd, rate)}</span><span className={w.badge}>{purchase.status}</span>
+            <strong>{purchase.amountGb} Go</strong><span className={w.muted}>{formatDisplayPrice(purchase.amountUsd, money)}</span><span className={w.badge}>{purchase.status}</span>
           </li>)}</ul>
         </section>}
       </div>}
 
-        {/* Popup de confirmation d'enregistrement de la formation */}
-        <SuccessConfirmationModal
-          isOpen={showCourseSuccess}
-          onClose={() => setShowCourseSuccess(false)}
-          title="Formation enregistrée !"
-          message="Votre formation est enregistrée. Retrouvez son statut de publication dans la liste de vos formations."
-        />
 
         {/* ===== Règles de publication (anti-abus) ===== */}
         {showRules && (

@@ -51,7 +51,7 @@ export async function handleCentersAction(
             status: "pending",
             feePaid: false,
             feeAmountUsd: 2,
-            storageQuotaGb: 4,
+            storageQuotaGb: Number(((await prisma.platformConfig.findUnique({where:{key:"academy:settings"}}))?.value as {gb?:number})?.gb||4),
             storageUsedBytes: 0,
           } as any,
         });
@@ -73,7 +73,7 @@ export async function handleCentersAction(
             status: "active",
             feePaid: true,
             feeAmountUsd: 2,
-            storageQuotaGb: data.storageQuotaGb || 4,
+            storageQuotaGb: Number(((await prisma.platformConfig.findUnique({where:{key:"academy:settings"}}))?.value as {gb?:number})?.gb||4),
             storageUsedBytes: 0,
           } as any,
         });

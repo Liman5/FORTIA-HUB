@@ -5,7 +5,8 @@ import Link from "next/link";
 import { ArrowRight, BookOpen, BriefcaseBusiness, ChevronDown, Compass, GraduationCap, Heart, Library, Lock, Receipt, Settings, ShieldCheck, Store, Tag } from "lucide-react";
 import { useAppStore } from "@/lib/store/AppStore";
 import { useFavorites } from "@/lib/store/favoritesStore";
-import { formatFcfa, resolveMoneyConfig } from "@/lib/data/currency";
+import { formatDisplayPrice } from "@/lib/data/currency";
+import { useDisplayMoneyConfig } from "@/lib/store/useDisplayCurrency";
 import { NON_DIGITAL_TYPES } from "@/lib/data/productCategories";
 import type { MarketplaceOrder, MarketplaceProduct, TrainingCenter, UserProfile, VendorStore } from "@/lib/types";
 import { ContentCover } from "@/components/discovery/ContentCover";
@@ -44,7 +45,7 @@ export function MemberOverview({ user, kycStatus, badgeType, orders, products, s
   const [providerOpen, setProviderOpen] = useState(false);
   const { count: favorites } = useFavorites();
   const { siteContent } = useAppStore();
-  const rate = resolveMoneyConfig(siteContent).rate;
+  const money = useDisplayMoneyConfig(siteContent);
   const bought = new Set((user.purchasedProductIds ?? []).filter(Boolean));
   for (const order of orders) {
     const ownsOrder = order.buyerUserId && user.id ? order.buyerUserId === user.id
@@ -58,7 +59,7 @@ export function MemberOverview({ user, kycStatus, badgeType, orders, products, s
     return product.isPublished === true && product.isApproved === true && openStores.has(product.storeId)
       && !NON_DIGITAL_TYPES.includes(String(product.type)) && !bought.has(product.id)
       && !!product.title?.trim() && Number.isFinite(current) && Number.isFinite(previous)
-      && current > 0 && previous > current && formatFcfa(current, rate) !== formatFcfa(previous, rate);
+      && current > 0 && previous > current && formatDisplayPrice(current, money) !== formatDisplayPrice(previous, money);
   });
 
   const eligibleLabel = kycStatus === "en_attente" ? "Vérification en cours"
@@ -94,15 +95,10 @@ export function MemberOverview({ user, kycStatus, badgeType, orders, products, s
             <span className={styles.roleStatus} data-state={sellerActive ? "active" : sellerWaiting ? "pending" : sellerSuspended ? "blocked" : "new"}>
               {sellerActive ? "Boutique active" : sellerWaiting ? "Approbation en cours" : sellerSuspended ? "Boutique suspendue" : providerEligible ? "Disponible" : eligibleLabel}
             </span>
-            <h3>Espace vendeur</h3>
-            <p>{sellerActive ? "Gérez votre boutique, vos produits numériques et le suivi des ventes."
-              : "Ouvrez votre boutique pour publier et vendre vos produits numériques."}</p>
-            {sellerActive && Number.isFinite(ownedStore.salesCount) && <small>{ownedStore.salesCount} {ownedStore.salesCount === 1 ? "vente enregistrée" : "ventes enregistrées"}</small>}
-            {sellerWaiting || sellerSuspended
-              ? <span className={styles.roleUnavailable}><Lock className={styles.icon} />{sellerWaiting ? "Accès après validation" : "Accès suspendu"}</span>
-              : <button type="button" className={styles.roleAction} onClick={sellerActive || providerEligible ? openVendor : openKyc}>
-                {sellerActive ? "Ouvrir ma boutique" : providerEligible ? "Devenir vendeur" : verificationAction}<ArrowRight className={styles.icon} />
-              </button>}
+            <span className={styles.roleStatus} data-state={instructorSuspended?"blocked":instructorActive?"active":instructorWaiting?"pending":"new"}>{instructorSuspended?"Centre suspendu":instructorActive?"Centre actif":instructorWaiting?"Centre en attente":"Formations"}</span>
+            <h3>Mon espace professionnel</h3>
+            <p>Produits numériques, formations et FORTIA WALLET.</p>
+            <Link href="/professional" className={styles.roleAction}>Ouvrir le tableau de bord<ArrowRight className={styles.icon}/></Link>
           </article>
 
           <article className={styles.roleCard} data-role="freelance">
@@ -123,20 +119,7 @@ export function MemberOverview({ user, kycStatus, badgeType, orders, products, s
               </button>}
           </article>
 
-          <article className={styles.roleCard} data-role="instructor">
-            <div className={styles.roleTop}><span className={styles.roleIcon}><GraduationCap className={styles.icon} /></span>
-              <MemberArt motif="courses" className={styles.roleArt} /></div>
-            <span className={styles.roleStatus} data-state={instructorSuspended ? "blocked" : instructorActive ? "active" : instructorWaiting ? "pending" : "new"}>
-              {instructorSuspended ? "Centre suspendu" : instructorActive ? "Centre actif" : instructorWaiting ? "Ouverture en cours" : providerEligible ? "Disponible" : eligibleLabel}
-            </span>
-            <h3>Espace formateur</h3>
-            <p>Créez des cours et gérez votre centre de formation et vos contenus.</p>
-            {instructorStatus === "banned" ? <span className={styles.roleUnavailable}><Lock className={styles.icon} />Accès suspendu</span>
-              : <button type="button" className={styles.roleAction} onClick={providerEligible ? openInstructor : openKyc}>
-                {!providerEligible ? verificationAction : instructorStatus === "suspended" ? "Consulter mon centre" : instructorActive ? "Ouvrir mon espace" : instructorWaiting ? "Suivre mon dossier" : "Devenir formateur"}
-                <ArrowRight className={styles.icon} />
-              </button>}
-          </article>
+
         </div>
       </section>
 
@@ -167,7 +150,7 @@ export function MemberOverview({ user, kycStatus, badgeType, orders, products, s
             {offer ? <>
               <div className={styles.discoveryText}><span className={styles.discoveryLabel}><Tag className={styles.icon} /> Offre en cours</span>
                 <h3>{offer.title}</h3>
-                <p className={styles.offerPrice}><strong>{formatFcfa(Number(offer.price), rate)}</strong><del>{formatFcfa(Number(offer.originalPrice), rate)}</del></p>
+                <p className={styles.offerPrice}><strong>{formatDisplayPrice(Number(offer.price), money)}</strong><del>{formatDisplayPrice(Number(offer.originalPrice), money)}</del></p>
                 <Link className={styles.discoveryAction} href={"/product/" + encodeURIComponent(offer.slug || offer.id)}>Voir l’offre<ArrowRight className={styles.icon} /></Link>
               </div>
               <div className={styles.discoveryCover}><ContentCover src={offer.image || offer.bannerImage} label={offer.title} slug={offer.slug} kind="product" format={offer.fileFormat} /></div>

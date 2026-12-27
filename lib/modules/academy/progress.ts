@@ -30,6 +30,7 @@ export interface CourseAccess {
     price: unknown;
     isPublished: boolean;
     instructorId?: string | null;
+    moderationStatus?: string;
   };
   enrollmentId: string | null;
   entitled: boolean;
@@ -66,12 +67,12 @@ export async function assertCourseAccess(
             price: true,
             isPublished: true,
             instructorId: true,
+            moderationStatus: true,
           },
         });
+  if (course?.moderationStatus && course.moderationStatus!=="ok" && course.instructorId!==userId) throw forbiddenError("Formation suspendue.");
   if (!course) throw notFoundError("Formation introuvable.");
 
-  if (!course.isPublished && course.instructorId !== userId)
-    throw forbiddenError("Formation indisponible.");
   const isFree = Number(course.price) === 0 && course.isPublished;
   if (!isFree && course.instructorId !== userId) {
     const [grant, enrollment] = await Promise.all([
@@ -235,6 +236,7 @@ export async function recordLessonProgress(
   }
 
   if (completed) {
+    const policy=await readPolicy(courseId);
     const media =
       lesson.type === "video" ||
       ["audio", "pdf"].includes(lesson.content) ||
@@ -252,7 +254,7 @@ export async function recordLessonProgress(
       evidence.total <= 0 ||
       evidence.position > evidence.total ||
       evidence.position / evidence.total <
-        (lesson.content === "pdf" ? 1 : 0.9) ||
+        (lesson.content === "pdf" ? 1 : (policy.threshold??90)/100) ||
       (media && !lesson.videoUrl) ||
       (!media && !lesson.content.trim() && !lesson.videoUrl.trim())
     ) {

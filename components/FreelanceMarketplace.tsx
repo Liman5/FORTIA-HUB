@@ -1,5 +1,8 @@
 "use client";
 
+import { useDisplayMoneyConfig } from "@/lib/store/useDisplayCurrency";
+import { formatDisplayUsd } from "@/lib/data/currency";
+import { useAppStore } from "@/lib/store/AppStore";
 import React, { useState, useMemo } from 'react';
 import { motion } from 'motion/react';
 import { FreelanceProfile, FreelanceService, RegistrationFeeConfig } from '@/lib/types';
@@ -36,6 +39,8 @@ export const FreelanceMarketplace: React.FC<FreelanceMarketplaceProps> = ({
   hideKycCta = false,
   onOrderService
 }) => {
+  const {siteContent} = useAppStore();
+  const money = useDisplayMoneyConfig(siteContent);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [badgeFilter, setBadgeFilter] = useState<string>('all');
@@ -337,7 +342,7 @@ export const FreelanceMarketplace: React.FC<FreelanceMarketplaceProps> = ({
                               <div className="ibx-tiny !text-[9px]">Délai : {serv.deliveryDays} jours</div>
                             </div>
                             <span className="shrink-0 text-[10.5px] font-bold" style={{ color: "var(--ibx-accent-strong)" }}>
-                              {serv.startingPrice}$
+                              {formatDisplayUsd(Number(serv.startingPrice), money)}
                             </span>
                           </div>
                         ))}
@@ -420,7 +425,7 @@ export const FreelanceMarketplace: React.FC<FreelanceMarketplaceProps> = ({
                     </span>
                     <span className="flex items-center gap-1 text-slate-400">
                       <Award className="w-3.5 h-3.5 text-[#D69E25]" />
-                      {selectedFreelance.hourlyRate}$/h
+                      {formatDisplayUsd(Number(selectedFreelance.hourlyRate), money)}/h
                     </span>
                   </div>
                 </div>
@@ -449,7 +454,7 @@ export const FreelanceMarketplace: React.FC<FreelanceMarketplaceProps> = ({
                           <h5 className="font-bold text-sm text-white">{serv.title}</h5>
                           <p className="text-xs text-slate-400 mt-1">{serv.description}</p>
                         </div>
-                        <span className="font-black text-sm text-emerald-400 shrink-0">{serv.startingPrice}$</span>
+                        <span className="font-black text-sm text-emerald-400 shrink-0">{formatDisplayUsd(Number(serv.startingPrice), money)}</span>
                       </div>
 
                       <div className="flex items-center justify-between pt-2 border-t border-white/10">

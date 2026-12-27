@@ -42,7 +42,7 @@ export function KpiCard({
       )}
       <div className="min-w-0">
         <p className="ibx-label truncate">{label}</p>
-        <p className="mt-0.5 truncate text-base font-extrabold leading-tight" style={{ color: "var(--ibx-fg)" }}>
+        <p className="mt-0.5 break-words text-sm sm:text-base tabular-nums font-extrabold leading-tight" style={{ color: "var(--ibx-fg)" }}>
           {value}
         </p>
         {hint && <p className="ibx-tiny mt-0.5 truncate !text-[9px]">{hint}</p>}

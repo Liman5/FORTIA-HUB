@@ -1,0 +1,28 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { NextRequest } from "next/server";
+import { prisma } from "../../lib/prisma";
+import { signSessionToken, getCurrentUser, extendSessionIfNeeded, clearSessionCaches } from "../../lib/services/authSession";
+const base={id:"account-A",name:"A",email:"a@example.test",phone:"",avatar:"",badge:"",accountType:"buyer",isActive:true,accountStatus:"active",kycStatus:"",enrolledCourseIds:[],purchasedProductIds:[],courseProgress:{},earnedCertificates:[],paymentHistory:[]};
+test("fresh session authority denies revocation, mismatched account, suspension, expiry, and unavailable database",async(t)=>{
+ process.env.JWT_SECRET="local-test-secret-only-12345678901234567890";
+ const token=await signSessionToken(base.id,base.email), token2=await signSessionToken(base.id,base.email);
+ assert.notEqual(token,token2);
+ const req=new NextRequest("http://localhost",{headers:{cookie:"fh_session="+token}});
+ const session=prisma.session as any, user=prisma.user as any;
+ const origFind=session.findUnique, origUser=user.findUnique,origUpdate=session.updateMany;
+ t.after(()=>{session.findUnique=origFind;user.findUnique=origUser;session.updateMany=origUpdate;clearSessionCaches()});
+ let record:any={userId:base.id,expiresAt:new Date(Date.now()+10*86400000)}, profile:any={...base}, unavailable=false;
+ session.findUnique=async()=>{if(unavailable)throw Error("simulated outage");return record;};
+ user.findUnique=async()=>profile;
+ assert.equal((await getCurrentUser(req))?.id,base.id);
+ session.updateMany=async()=>({count:0}); assert.equal(await extendSessionIfNeeded(req),null);
+ record=null; assert.equal(await getCurrentUser(req),null);
+ record={userId:"another-account",expiresAt:new Date(Date.now()+86400000)};assert.equal(await getCurrentUser(req),null);
+ record={userId:base.id,expiresAt:new Date(Date.now()-100)};assert.equal(await getCurrentUser(req),null);
+ record={userId:base.id,expiresAt:new Date(Date.now()+86400000)};
+ profile={...base,isActive:false};assert.equal(await getCurrentUser(req),null);
+ profile={...base,accountStatus:"suspended"};assert.equal(await getCurrentUser(req),null);
+ profile={...base};assert.equal((await getCurrentUser(req))?.id,base.id);
+ unavailable=true;assert.equal(await getCurrentUser(req),null);
+});

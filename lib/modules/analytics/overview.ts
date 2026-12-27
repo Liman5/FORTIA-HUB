@@ -9,6 +9,7 @@
 // ============================================================
 
 import { prisma } from "@/lib/prisma";
+import { ownedStoresWhere, ownedProductsWhere, ownsCanonicalIdentity } from "@/lib/server/ownership";
 import type {
   ProductAnalytics,
   RecentOrder,
@@ -55,9 +56,7 @@ export async function getVendorOverview(userId: string, email: string): Promise<
 
   const stores = await prisma.store
     .findMany({
-      where: {
-        OR: [{ vendorId: userId }, { ownerEmail: { equals: email, mode: "insensitive" } }],
-      },
+      where: ownedStoresWhere(userId,email),
       select: { id: true, name: true },
     })
     .catch(() => []);
@@ -399,13 +398,11 @@ export async function getProductAnalytics(
   if (!product) return null;
 
   let allowed = !!product.vendorId && product.vendorId === userId;
-  if (!allowed && product.storeId) {
+  if (!product.vendorId && product.storeId) {
     const store = await prisma.store
       .findUnique({ where: { id: product.storeId }, select: { vendorId: true, ownerEmail: true } })
       .catch(() => null);
-    allowed =
-      (!!store?.vendorId && store.vendorId === userId) ||
-      (!!store?.ownerEmail && store.ownerEmail.toLowerCase() === String(email || "").toLowerCase());
+    allowed = !!store && ownsCanonicalIdentity(store.vendorId,store.ownerEmail,userId,email);
   }
   if (!allowed) return null;
 

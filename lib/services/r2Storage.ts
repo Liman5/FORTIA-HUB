@@ -131,8 +131,10 @@ export function isPrivateKey(key: string): boolean {
  * Les dossiers privés sont écrits dans le bucket privé.
  */
 export function bucketForKey(key: string): string {
-  if (isPublicFolder(String(key || "").split("/")[0])) return R2_PUBLIC_BUCKET;
-  return R2_PRIVATE_BUCKET || R2_PUBLIC_BUCKET;
+  const folder=String(key||"").split("/")[0];
+  if(!folder||isPublicFolder(folder))return R2_PUBLIC_BUCKET;
+  assertPrivateBucketConfigured();
+  return R2_PRIVATE_BUCKET;
 }
 
 /**
@@ -316,7 +318,8 @@ export function getPublicObjectUrl(key: string): string {
 export async function getPresignedUploadUrl(
   key: string,
   contentType: string,
-  expiresInSeconds = 900
+  expiresInSeconds = 900,
+  contentLength?: number
 ): Promise<string> {
   // Une URL PUT présignée pour un dossier privé exige le bucket privé.
   if (isPrivateKey(key)) assertPrivateBucketConfigured();
@@ -326,8 +329,9 @@ export async function getPresignedUploadUrl(
     Bucket: bucket,
     Key: key,
     ContentType: contentType,
+    ...(contentLength===undefined?{}:{ContentLength:contentLength}),
   });
-  return getSignedUrl(clientForBucket(bucket), command, { expiresIn: expiresInSeconds });
+  return getSignedUrl(clientForBucket(bucket), command, { expiresIn: expiresInSeconds, ...(contentLength===undefined?{}:{signableHeaders:new Set(["content-length","content-type"])}) });
 }
 
 /** Vérifie si un objet existe dans R2. */
@@ -554,4 +558,19 @@ export function uploadBlogImage(
   contentType: string
 ) {
   return uploadToR2(R2_BUCKETS.BLOG_IMAGES, postId, fileName, body, contentType, true);
+}
+
+export async function studioHead(key:string){
+ if(!isPrivateKey(key))throw Error("Objet privé requis");
+ assertPrivateBucketConfigured();
+ const Bucket=bucketForKey(key);
+ const head=await clientForBucket(Bucket).send(new HeadObjectCommand({Bucket,Key:key}));
+ return {bytes:head.ContentLength,mime:head.ContentType,etag:head.ETag}
+}
+export async function sealStudioFile(key:string,target:string,etag:string){
+ const {CopyObjectCommand}=await import("@aws-sdk/client-s3");
+ assertPrivateBucketConfigured();
+ const Bucket=bucketForKey(key);
+ if(!key.startsWith("studio-staging/")||!target.startsWith("course-media/"))throw Error("Référence incorrecte");
+ await clientForBucket(Bucket).send(new CopyObjectCommand({Bucket,Key:target,CopySource:Bucket+"/"+key,CopySourceIfMatch:etag}));
 }

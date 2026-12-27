@@ -3,6 +3,7 @@ import { jsonSafe } from "@/lib/server/json";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/services/authSession";
 import { requireAdmin } from "@/lib/server/requireAdmin";
+import { ownsCanonicalIdentity, ownedStoresWhere } from "@/lib/server/ownership";
 
 export const dynamic = "force-dynamic";
 
@@ -25,21 +26,21 @@ export async function GET(req: NextRequest) {
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
   // Résolution de la boutique : id (UUID), sinon par e-mail du propriétaire.
-  let store: { id: string; name: string; ownerEmail: string | null } | null = null;
+  let store: { id: string; name: string; ownerEmail: string | null; vendorId: string | null } | null = null;
   if (UUID.test(storeIdParam)) {
     store = await prisma.store
-      .findUnique({ where: { id: storeIdParam }, select: { id: true, name: true, ownerEmail: true } })
+      .findUnique({ where: { id: storeIdParam }, select: { id: true, name: true, ownerEmail: true, vendorId: true } })
       .catch(() => null);
   } else if (storeIdParam) {
     store = await prisma.store
-      .findFirst({ where: { name: storeIdParam }, select: { id: true, name: true, ownerEmail: true } })
+      .findFirst({ where: { name: storeIdParam }, select: { id: true, name: true, ownerEmail: true, vendorId: true } })
       .catch(() => null);
   }
-  if (!store && viewer?.email) {
+  if (!store && !storeIdParam && viewer?.id) {
     store = await prisma.store
       .findFirst({
-        where: { ownerEmail: { equals: viewer.email, mode: "insensitive" } },
-        select: { id: true, name: true, ownerEmail: true },
+        where: ownedStoresWhere(viewer.id,viewer.email),
+        select: { id: true, name: true, ownerEmail: true, vendorId: true },
       })
       .catch(() => null);
   }
@@ -48,10 +49,7 @@ export async function GET(req: NextRequest) {
   }
 
   // Autorisation : propriétaire de la boutique ou administrateur.
-  const isOwner =
-    !!viewer?.email &&
-    !!store.ownerEmail &&
-    viewer.email.toLowerCase() === store.ownerEmail.toLowerCase();
+  const isOwner = ownsCanonicalIdentity(store.vendorId,store.ownerEmail,viewer?.id,viewer?.email);
   if (!isOwner && !admin) {
     return jsonSafe({ success: false, error: "Accès refusé à cette boutique." }, { status: 403 });
   }
@@ -68,7 +66,7 @@ export async function GET(req: NextRequest) {
         .catch(() => [] as never[]),
       prisma.marketplaceOrder
         .findMany({
-          where: { storeId: store.id },
+          where: { storeId: store.id, status: "Paye", currency: "USD", refunds: { none: { status: { in: ["pending","succeeded"] } } } },
           select: { amountUsd: true, createdAt: true, productTitle: true },
           orderBy: { createdAt: "desc" },
         })

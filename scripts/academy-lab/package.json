@@ -1,0 +1,8 @@
+{
+  "name": "fortia-academy-lab",
+  "private": true,
+  "dependencies": {
+    "@electric-sql/pglite": "0.6.4",
+    "pglite-prisma-adapter": "0.7.2"
+  }
+}

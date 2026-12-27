@@ -145,7 +145,7 @@ export async function GET(req: NextRequest) {
       include: { adminUser: true },
     });
 
-    if (!session || !session.adminUser || session.expiresAt < new Date()) {
+    if (!session || !session.adminUser || !session.adminUser.isActive || session.expiresAt < new Date()) {
       return NextResponse.json({ error: "Session invalide" }, { status: 401 });
     }
 

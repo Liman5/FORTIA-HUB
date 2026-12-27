@@ -1,5 +1,6 @@
 "use client";
 import { getReadyPushWorker } from "./appNotifications";
+import { isNativeAndroid } from "./nativePush";
 
 // ============================================================
 // FORTIA HUB — Firebase Cloud Messaging (client / navigateur)
@@ -89,6 +90,7 @@ export function getFcmLastError(): string {
 
 /** Le navigateur peut-il recevoir des notifications FCM ? */
 export function isFcmSupported(): boolean {
+  if (isNativeAndroid()) return false;
   return (
     typeof window !== "undefined" &&
     "serviceWorker" in navigator &&
@@ -189,6 +191,7 @@ export async function registerFcmToken(): Promise<boolean> {
 
 /** Désinscrit ce navigateur (désactivation des notifications). */
 export async function unregisterFcmToken(): Promise<void> {
+  if (isNativeAndroid()) return; // Native token is removed by unsubscribeFromPush.
   const token = getStoredFcmToken();
   try {
     const { getApps } = await import("firebase/app");

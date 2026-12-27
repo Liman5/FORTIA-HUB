@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import {LibraryTools,CourseActions} from "@/components/learning/LibraryTools";
 import Link from "next/link";
 import { Headphones,PanelsTopLeft,FileText,AppWindow,ArrowRight, Award, BookOpen, CheckCircle2, Download, Loader2, Lock, Play, Receipt, ShoppingBag, Star } from "lucide-react";
 import { useAppStore } from "@/lib/store/AppStore";
@@ -87,7 +88,9 @@ export function LibraryPage() {
     return () => { live = false; };
   }, [owner, receiptRetry]);
 
-  const enrolled = (courses ?? []).filter(c => ids.includes(c.id));
+  const [mode,changeMode]=useState("En cours"),[states,update]=useState<Record<string,string>>({});
+ useEffect(()=>{if(owner)fetch("/api/academy/library",{cache:"no-store"}).then(r=>r.json()).then(v=>{if(v.owner===owner)update(v.states)}).catch(()=>{})},[owner]);
+ const enrolled=(courses??[]).filter(c=>ids.includes(c.id)&&states[c.id]!=="hidden"&&(mode==="Archives"?states[c.id]==="archive":mode==="En cours"&&states[c.id]!=="archive"));
   const purchaseIds = new Set((userProfile?.purchasedProductIds ?? []).filter(Boolean));
   const buyerEmail = userProfile?.email?.toLowerCase();
   const paidOrders = (myOrders ?? []).filter(order =>
@@ -115,7 +118,7 @@ export function LibraryPage() {
     receipts: pendingReceipts || receiptsError ? null : receipts.length,
   };
   const active = tabs.find(option => option.id === tab) ?? tabs[0];
-  const hiddenCourses = ids.length - enrolled.length;
+  const hiddenCourses=ids.filter(id=>!courses.some(c=>c.id===id)).length;
   const hiddenProducts = purchaseIds.size - purchases.length;
 
   function selectTab(next: Tab) { setTab(next); setActionError(""); }
@@ -188,7 +191,7 @@ export function LibraryPage() {
             <Link href={active.href}>{active.action}</Link>
           </div>
           {actionError && <p className={styles.surface + " " + styles.feedback} role="alert">{actionError}</p>}
-          {tab === "courses" && (!ids.length ? empty : <>
+          {tab==="courses"&&<LibraryTools owner={owner} mode={mode} change={changeMode}/>}{tab === "courses" && mode!=="Hors connexion" && (!ids.length ? empty : <>
             {hiddenCourses > 0 && <p className={styles.surface + " " + styles.feedback} role="status">Les fiches de certaines formations inscrites sont indisponibles ou en cours de chargement.</p>}
             <div className={styles.cardGrid}>{enrolled.map(course => {
               const progress = Math.min(100, Math.max(0, Math.round(Number(userProfile?.courseProgress?.[course.id]) || 0)));
@@ -201,7 +204,7 @@ export function LibraryPage() {
                   <h3 className={styles.itemTitle}>{title}</h3>
                   {instructor && !instructor.includes("@") && <p className={styles.muted}>{instructor}</p>}
                   <div className={styles.progress}>
-                    <LastLesson key={owner} owner={owner} id={course.id}/>{certificates.some(c=>c.courseId===course.id)&&<small>✓ Attestation obtenue</small>}<span><span>Progression</span><strong>{progress} %</strong></span>
+                    <CourseActions owner={owner} id={course.id} title={title} href={courseLearnHref(course)} archived={mode==="Archives"} changed={state=>update(old=>({...old,[course.id]:state}))}/><LastLesson key={owner} owner={owner} id={course.id}/>{certificates.some(c=>c.courseId===course.id)&&<small>✓ Attestation obtenue</small>}<span><span>Progression</span><strong>{progress} %</strong></span>
                     <progress value={progress} max={100} aria-label={"Progression : " + title} />
                   </div>
                   <div className={styles.actions}>

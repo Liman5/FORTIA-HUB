@@ -15,7 +15,8 @@ export const rule = z.object({
 });
 export const pedagogy = z.object({
   language: z.string().max(60).default("Français"),
-  subcategory: z.string().max(100).default(""),
+  offline:z.boolean().optional(),threshold:z.number().min(50).max(100).optional(),priceXof:z.number().int().nonnegative().optional(),rate:z.number().positive().optional(),seconds:z.number().int().nonnegative().optional(),
+ subcategory: z.string().max(100).default(""),
   audience: z.string().max(1000).default(""),
   prerequisites: z.string().max(1000).default(""),
   certificate: z.boolean().default(true),

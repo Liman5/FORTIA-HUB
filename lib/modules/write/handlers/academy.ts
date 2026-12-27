@@ -169,6 +169,7 @@ export async function handleAcademyAction(
 
     case "delete-course": {
       await assertCourseAccess(auth, data.id);
+      if(!auth.isAdmin || await prisma.courseEnrollment.count({where:{courseId:String(data.id)}})|| await prisma.entitlement.count({where:{resourceType:"course",resourceId:String(data.id)}})||await prisma.marketplaceOrderItem.count({where:{resourceId:String(data.id)}})){await suspendCourseRecord(String(data.id));return NextResponse.json({success:true,archived:true})}
       const deleted = await archiveAndDeleteCourse(String(data.id));
       if (!deleted) {
         return NextResponse.json(

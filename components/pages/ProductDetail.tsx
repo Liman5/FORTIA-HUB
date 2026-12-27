@@ -29,7 +29,8 @@ import { ContactInstructorButton } from "@/components/messaging/ContactInstructo
 import { ContentCard } from "@/components/discovery/ContentCard";
 import { toProductItem, type ExplorerItem } from "@/lib/data/explorer";
 import { slugifyCategory } from "@/lib/data/courseCategories";
-import { formatFcfa, formatPricePair, resolveMoneyConfig } from "@/lib/data/currency";
+import { formatDisplayPrice, formatPricePair } from "@/lib/data/currency";
+import { useDisplayMoneyConfig } from "@/lib/store/useDisplayCurrency";
 
 export interface ProductDetailData {
   id: string;
@@ -84,7 +85,7 @@ export function ProductDetail({
   const { marketplaceProducts } = useMarketplace();
 
   /* Affichage : FCFA principal, équivalent USD facultatif (Admin). */
-  const money = resolveMoneyConfig(siteContent);
+  const money = useDisplayMoneyConfig(siteContent);
   const pricePair = formatPricePair(Number(product.price) || 0, money);
 
   const [downloading, setDownloading] = useState<string | null>(null);
@@ -381,7 +382,7 @@ export function ProductDetail({
               {!isFree && pricePair.secondary && <span className="ibx-small">{pricePair.secondary}</span>}
               {!isFree && product.originalPrice && Number(product.originalPrice) > Number(product.price) && (
                 <span className="ibx-price-old">
-                  {formatFcfa(Number(product.originalPrice), money.rate)}
+                  {formatDisplayPrice(Number(product.originalPrice), money)}
                 </span>
               )}
             </div>

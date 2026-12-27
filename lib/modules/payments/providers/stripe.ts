@@ -181,6 +181,8 @@ export const stripeProvider: PaymentProvider = {
     const metadata = (object.metadata || {}) as Record<string, unknown>;
 
     if (type === "checkout.session.completed" || type === "checkout.session.async_payment_succeeded") {
+      // Checkout completion is not payment settlement for delayed methods.
+      if (object.payment_status !== "paid") return { eventId, type: "ignored", providerRef: String(object.id || ""), raw: event };
       return {
         eventId,
         type: "payment_succeeded",

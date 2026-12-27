@@ -21,6 +21,7 @@ import { getCurrentUser } from "@/lib/services/authSession";
 import { requireAdmin, type AdminContext } from "@/lib/server/requireAdmin";
 import { canWriteDomain, isReadOnlyAdmin, normalizeAdminRole } from "@/lib/server/adminRoles";
 import { clientIp, rateLimitPersistent } from "@/lib/server/rateLimit";
+import { ownsCanonicalIdentity } from "@/lib/server/ownership";
 
 export type WriteAdminDomain = "content" | "finance" | "kyc";
 
@@ -381,26 +382,21 @@ export async function assertProductAccess(ctx: WriteActorContext, productId: unk
 
   const product = await prisma.product.findUnique({
     where: { id },
-    select: { id: true, vendorId: true, storeId: true },
+    select: { id: true, vendorId: true, storeId: true, downloadUrl: true },
   });
   if (!product) throw new WriteError(404, "Produit introuvable.");
   if (ctx.isAdmin) return product;
 
   const user = requireActorUser(ctx);
   if (product.vendorId && product.vendorId === user.id) return product;
+  if (product.vendorId) throw new WriteError(403, "Vous ne pouvez gérer que vos propres produits.");
 
   if (product.storeId && UUID_PATTERN.test(product.storeId)) {
     const store = await prisma.store.findUnique({
       where: { id: product.storeId },
       select: { vendorId: true, ownerEmail: true },
     });
-    if (store?.vendorId && store.vendorId === user.id) return product;
-    if (
-      store?.ownerEmail &&
-      store.ownerEmail.toLowerCase() === String(user.email || "").toLowerCase()
-    ) {
-      return product;
-    }
+    if (store && ownsCanonicalIdentity(store.vendorId, store.ownerEmail, user.id, user.email)) return product;
   }
 
   throw new WriteError(403, "Vous ne pouvez gérer que vos propres produits.");
@@ -423,10 +419,7 @@ export async function requireStoreAccess(ctx: WriteActorContext, storeRef: unkno
   if (ctx.isAdmin) return store;
 
   const user = requireActorUser(ctx);
-  const email = String(user.email || "").toLowerCase();
-  const owns =
-    (!!store.vendorId && store.vendorId === user.id) ||
-    (!!store.ownerEmail && store.ownerEmail.toLowerCase() === email);
+  const owns = ownsCanonicalIdentity(store.vendorId, store.ownerEmail, user.id, user.email);
 
   if (!owns) {
     throw new WriteError(403, "Vous ne pouvez gérer que votre propre boutique.");
@@ -491,10 +484,7 @@ export function assertOrderAccess(
 ): void {
   if (ctx.isAdmin) return;
   const user = requireActorUser(ctx);
-  const email = String(user.email || "").toLowerCase();
-  const owns =
-    (!!order.buyerUserId && order.buyerUserId === user.id) ||
-    (!!order.buyerEmail && order.buyerEmail.toLowerCase() === email);
+  const owns = ownsCanonicalIdentity(order.buyerUserId, order.buyerEmail, user.id, user.email);
   if (!owns) {
     throw new WriteError(403, "Cette commande ne vous appartient pas.");
   }

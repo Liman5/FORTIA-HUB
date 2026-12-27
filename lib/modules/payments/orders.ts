@@ -6,6 +6,7 @@
 // • Une commande payante reste En_attente_API jusqu'au webhook vérifié.
 // ============================================================
 
+import {allocation,holdPrefix,money} from "@/lib/modules/professional/ledger";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import {
@@ -15,7 +16,8 @@ import {
 } from "@/lib/server/commissions";
 import { activeRight } from "@/lib/data/ownedItems";
 import { grantEntitlement, type EntitlementDb } from "./entitlements";
-import { fromMinorUnits } from "./money";
+import { fromMinorUnits, strictCurrency } from "./money";
+import { recordedPaymentMode } from "./providerMode";
 import { resolveOrderItems } from "./pricing";
 import { notifyUser } from "@/lib/services/notifyUser";
 import { activateSubscriptionForOrder } from "./subscriptions";
@@ -110,10 +112,25 @@ export async function createOrder(input: CreateOrderInput): Promise<CreateOrderR
     }
   }
 
-  const scope = saleScopeFor(pricing.items);
-  const commissionRule = await resolveCommissionRule(scope);
+
   const amountUsd = fromMinorUnits(pricing.subtotalMinor, pricing.currency);
-  const commission = computeCommissionUsd(amountUsd, commissionRule);
+  // Freeze the actual fee on each item. A fixed rule applies once per scope of a basket.
+  const itemFees=pricing.items.map(()=>0);
+  const scopes=pricing.items.map(i=>saleScopeFor([i]));
+  if (pricing.currency === "USD") await Promise.all([...new Set(scopes)].map(async scope=>{
+    const rule=await resolveCommissionRule(scope);
+    const index=scopes.flatMap((s,i)=>s===scope?[i]:[]);
+    const totals=index.map(i=>pricing.items[i].totalMinor);
+    const group=fromMinorUnits(totals.reduce((a,b)=>a+b,0),pricing.currency);
+    const fees=allocation(totals,money(computeCommissionUsd(group,rule).commissionUsd));
+    index.forEach((position,i)=>{itemFees[position]=fees[i]});
+  }));
+  const totalFee=itemFees.reduce((a,b)=>a+b,0);
+  // XOF/other currency quote amounts are not USD cents; keep the existing currency-specific
+  // order behavior and never present it as a reconciled USD professional credit.
+  const commission=pricing.currency === "USD"
+    ? {commissionUsd:totalFee/100,vendorUsd:(money(amountUsd)-totalFee)/100}
+    : computeCommissionUsd(amountUsd, await resolveCommissionRule(saleScopeFor(pricing.items)));
 
   const firstProduct = pricing.items.find((item) => item.type === "product");
   const firstCourse = pricing.items.find((item) => item.type === "course");
@@ -122,11 +139,11 @@ export async function createOrder(input: CreateOrderInput): Promise<CreateOrderR
   if (UUID_PATTERN.test(storeId)) {
     const store = await prisma.store.findUnique({
       where: { id: storeId },
-      select: { name: true, isOpen: true },
+      select: { name: true, isOpen: true,status:true },
     });
     storeName = store?.name || "FORTIA HUB";
     // Boutique en pause : la vitrine reste visible mais aucun achat n'est accepté.
-    if (store && store.isOpen === false) {
+    if (!store||store.isOpen===false||store.status!=="active") {
       throw new PaymentError(
         409,
         "STORE_CLOSED",
@@ -135,6 +152,8 @@ export async function createOrder(input: CreateOrderInput): Promise<CreateOrderR
     }
   }
 
+  const stores=[...new Set(pricing.items.filter(i=>i.type==="product"&&i.metadata.storeId).map(i=>String(i.metadata.storeId)))];
+  if(stores.length>1&&await prisma.store.count({where:{id:{in:stores},status:"active",isOpen:true}})!==stores.length)throw new PaymentError(409,"STORE_CLOSED","Une boutique est indisponible.");
   const orderNumber = `ORD-${Date.now().toString(36).toUpperCase()}-${randomUUID()
     .slice(0, 4)
     .toUpperCase()}`;
@@ -161,14 +180,14 @@ export async function createOrder(input: CreateOrderInput): Promise<CreateOrderR
       subtotalMinor: pricing.subtotalMinor,
       totalMinor: pricing.subtotalMinor,
       items: {
-        create: pricing.items.map((item) => ({
+        create: pricing.items.map((item,index) => ({
           itemType: item.type,
           resourceId: item.resourceId,
           title: item.title,
           unitPriceMinor: item.unitPriceMinor,
           quantity: item.quantity,
           totalMinor: item.totalMinor,
-          metadata: item.metadata as never,
+          metadata: {...item.metadata, ...(pricing.currency === "USD" ? {professionalFeeMinor:itemFees[index]} : {})} as never,
         })),
       },
     },
@@ -250,9 +269,24 @@ export async function markOrderPaid(
 
   let justPaid = false;
   await prisma.$transaction(async (tx) => {
-    let transitioned = order.status === "Paye";
+    // Re-read after locking the order, including already-paid replays. A replay cannot
+    // race a refund completion, add a second legacy storage grant, or restore revoked access.
+    // Same deterministic store -> order ordering as refunds and payout checks.
+    const creditStores=[...new Set([order.storeId,...order.items.map(i=>(i.metadata as {storeId?:string}|null)?.storeId)].filter((id):id is string=>!!id))].sort();
+    for(const storeId of creditStores)await tx.$queryRaw`SELECT id FROM stores WHERE CAST(id AS text) = ${storeId} FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM marketplace_orders WHERE CAST(id AS text) = ${orderId} FOR UPDATE`;
+    const current = await tx.marketplaceOrder.findUnique({where:{id:orderId},select:{status:true}});
+    if (!current || current.status === "Annule" || current.status === "Rembourse")
+      throw new PaymentError(409,"ORDER_CLOSED","Cette commande est clôturée.");
+    let transitioned = current.status === "Paye";
 
-    if (order.status !== "Paye") {
+    if (current.status !== "Paye") {
+      let realCredit=false;
+      if(order.totalMinor>0){
+        const payment=options.paymentId?await tx.paymentTransaction.findUnique({where:{id:options.paymentId},select:{orderId:true,userId:true,status:true,amountMinor:true,currency:true,provider:true,gatewayResponse:true}}):null;
+        if(!payment||payment.orderId!==order.id||payment.userId!==order.buyerUserId||payment.status!=="Valide"||payment.amountMinor!==order.totalMinor||!strictCurrency(payment.currency)||strictCurrency(payment.currency)!==strictCurrency(order.currency)||payment.provider!==options.provider)throw new PaymentError(409,"UNVERIFIED_PAYMENT","Preuve du paiement de cette commande absente ou incohérente.");
+        realCredit=recordedPaymentMode(payment)==="live";
+      }else if(order.totalMinor!==0 || options.provider!=="free")throw new PaymentError(409,"UNVERIFIED_PAYMENT","Commande gratuite non vérifiée.");
       const updated = await tx.marketplaceOrder.updateMany({
         // Une commande marquée « Echoue » peut être régularisée par un succès
         // fournisseur vérifié arrivé après coup (nouveau routage SasPay).
@@ -266,26 +300,27 @@ export async function markOrderPaid(
 
       if (updated.count === 1) {
         justPaid=true;
-        transitioned = true;
-        for (const item of order.items) {
-          if (item.itemType !== "product" || !item.resourceId) continue;
-          await tx.product
-            .update({
-              where: { id: item.resourceId },
-              data: { salesCount: { increment: item.quantity } },
-            })
-            .catch(() => null);
-          const storeId = String((item.metadata as { storeId?: string })?.storeId || "");
-          if (storeId) {
-            await tx.store
-              .update({
-                where: { id: storeId },
-                data: {
-                  salesCount: { increment: 1 },
-                  totalRevenueUsd: { increment: fromMinorUnits(item.totalMinor, order.currency) },
-                },
-              })
-              .catch(() => null);
+
+        transitioned=true;
+        const eligible=order.items.some(i=>["course","product"].includes(i.itemType)&&i.totalMinor>0);
+        const config=eligible?await tx.platformConfig.findUnique({where:{key:"academy:settings"}}):null;
+        const hours=Number((config?.value as {hours?:number})?.hours??24);
+        const until=Date.now()+(Number.isFinite(hours)&&hours>=1?hours:24)*3600000;
+        const legacyFees=allocation(order.items.map(i=>i.totalMinor),money(order.platformCommissionUsd));
+        for(const [index,item] of order.items.entries()){
+          if(!item.resourceId)continue;
+          const meta=(item.metadata||{}) as {storeId?:string;instructorId?:string;centerId?:string;professionalFeeMinor?:number};
+          const fee=meta.professionalFeeMinor??legacyFees[index];
+          if (order.currency === "USD" && (!Number.isSafeInteger(fee) || fee < 0 || fee > item.totalMinor))
+            throw new PaymentError(409,"PRO_FEE_INVALID","Commission à rapprocher avant confirmation.");
+          if(realCredit&&item.itemType==="course"&&order.currency==="USD"&&item.totalMinor>0&&meta.instructorId){
+            await tx.instructorCommission.create({data:{instructorId:meta.instructorId,centerId:meta.centerId||null,orderId,courseId:item.resourceId,courseTitle:item.title,amountPaidUsd:item.totalMinor/100,platformFeeUsd:fee/100,instructorEarningsUsd:(item.totalMinor-fee)/100,status:"pending:"+new Date(until).toISOString()}});
+          }
+          if(item.itemType!=="product")continue;
+          await tx.product.update({where:{id:item.resourceId},data:{salesCount:{increment:item.quantity}}});
+          if(realCredit&&meta.storeId&&order.currency==="USD"){
+            await tx.store.update({where:{id:meta.storeId},data:{salesCount:{increment:1},totalRevenueUsd:{increment:(item.totalMinor-fee)/100}}});
+            if(item.totalMinor>0)await tx.platformConfig.create({data:{key:holdPrefix(meta.storeId)+item.id,value:{storeId:meta.storeId,orderId,itemId:item.id,gross:item.totalMinor,fee,until,status:"pending"}}});
           }
         }
       } else {
@@ -437,13 +472,20 @@ async function grantOrderEntitlements(
     if (item.itemType === "storage") {
       const centerId = String(metadata.centerId || "");
       if (!centerId) continue;
-      const resourceId = `center:${centerId}`;
+      const resourceId = `center:${centerId}:${orderId}:${item.resourceId}`;
 
+      // The former identifier was order-scoped but omitted the plan. If it exists,
+      // this historical grant was already accounted; do not add quota or revive it.
+      const legacy = await db.entitlement.findFirst({where:{orderId,resourceType:"storage",resourceId:"center:"+centerId},select:{id:true}});
+      if (legacy) continue;
       const alreadyGranted = await db.entitlement.findFirst({
         where: { orderId, resourceType: "storage", resourceId },
         select: { id: true },
       });
 
+      // Existing and missing historic grants both need no automatic quota increase on replay.
+      // The normal paid transition is atomic; any truly inconsistent historic order needs reconciliation.
+      if (replay) continue;
       await grantEntitlement(
         {
           userId,
@@ -458,14 +500,9 @@ async function grantOrderEntitlements(
       );
 
       if (!alreadyGranted) {
-        const gb = Number(metadata.gb || 0);
+        const gb = Number(metadata.gb || 0)*item.quantity;
         if (gb > 0) {
-          await db.trainingCenter
-            .update({
-              where: { id: centerId },
-              data: { storageQuotaGb: { increment: gb } },
-            })
-            .catch(() => null);
+          await db.trainingCenter.update({where:{id:centerId},data:{storageQuotaGb:{increment:gb}}});
         }
         await db.instructorStoragePurchase
           .create({
@@ -477,7 +514,7 @@ async function grantOrderEntitlements(
               status: "Paye",
             } as never,
           })
-          .catch(() => null);
+          ;
       }
       continue;
     }
@@ -507,13 +544,12 @@ export async function cancelPendingOrder(orderId: string, userId: string) {
     throw new PaymentError(409, "ORDER_STATE", "Cette commande ne peut plus être annulée.");
   }
 
-  await prisma.marketplaceOrder.update({
-    where: { id: orderId },
-    data: { status: "Annule", cancelledAt: new Date() },
-  });
-  await prisma.paymentTransaction.updateMany({
-    where: { orderId, status: "En_attente" },
-    data: { status: "Echoue", failureReason: "Commande annulée par le client." },
+  await prisma.$transaction(async tx=>{
+    await tx.$queryRaw`SELECT id FROM marketplace_orders WHERE CAST(id AS text) = ${orderId} FOR UPDATE`;
+    if(await tx.paymentTransaction.count({where:{orderId,status:"Valide"}}))throw new PaymentError(409,"ORDER_PAID","Un paiement a déjà été confirmé.");
+    const changed=await tx.marketplaceOrder.updateMany({where:{id:orderId,buyerUserId:userId,status:"En_attente_API"},data:{status:"Annule",cancelledAt:new Date()}});
+    if(changed.count!==1)throw new PaymentError(409,"ORDER_STATE","Cette commande ne peut plus être annulée.");
+    await tx.paymentTransaction.updateMany({where:{orderId,status:"En_attente"},data:{status:"Echoue",failureReason:"Commande annulée par le client."}});
   });
   return { success: true };
 }
@@ -558,7 +594,7 @@ export async function getOrderForUser(
     const email = String(viewer.email || "").toLowerCase();
     const owns =
       (!!viewer.userId && order.buyerUserId === viewer.userId) ||
-      (!!email && String(order.buyerEmail || "").toLowerCase() === email);
+      (!order.buyerUserId && !!email && String(order.buyerEmail || "").toLowerCase() === email);
     if (!owns) {
       throw new PaymentError(403, "ORDER_FORBIDDEN", "Cette commande ne vous appartient pas.");
     }

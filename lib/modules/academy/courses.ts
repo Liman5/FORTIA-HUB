@@ -16,13 +16,13 @@ export type CourseWriteData = Record<string, any>;
 
 export async function uniqueCourseSlug(
   base: string,
-  excludeId?: string,
+  excludeId?: string,db:TransactionClient=prisma,
 ): Promise<string> {
   const root = slugifyCourseTitle(base) || `cours-${Date.now()}`;
   let candidate = root;
   let suffix = 2;
   while (suffix < 500) {
-    const existing = await prisma.course
+    const existing = await db.course
       .findUnique({ where: { slug: candidate }, select: { id: true } })
       .catch(() => null);
     if (!existing || existing.id === excludeId) return candidate;
@@ -33,11 +33,11 @@ export async function uniqueCourseSlug(
 }
 
 export async function resolveCourseCategoryId(
-  ref: unknown,
+  ref: unknown,db:TransactionClient=prisma,
 ): Promise<string | undefined> {
   const value = String(ref || "").trim();
   if (!value) return undefined;
-  const category = await prisma.courseCategory
+  const category = await db.courseCategory
     .findUnique({
       where: UUID_PATTERN.test(value) ? { id: value } : { code: value },
     })
@@ -72,6 +72,7 @@ async function createChapters(
     if (!Array.isArray(c.lessons))
       throw new AppError(400, "INVALID_MODULE", "Module incomplet.");
     for (const [index, l] of c.lessons.entries()) {
+      const oldLesson = current.flatMap(c=>c.lessons).find(p=>p.id===l.id);
       const fields = {
         chapterId: row.id,
         title: String(l.title || "Leçon " + (index + 1)),
@@ -79,8 +80,8 @@ async function createChapters(
         type: l.type || "video",
         videoUrl: String(l.videoUrl || ""),
         content: String(l.content || ""),
-        videoProtected: !!l.videoProtected,
-        videoCodeHash: String(l.videoCodeHash || ""),
+        videoProtected: l.videoProtected===undefined?!!oldLesson?.videoProtected:!!l.videoProtected,
+        videoCodeHash: typeof l.videoCodeHash==="string"?l.videoCodeHash:oldLesson?.videoCodeHash||"",
         displayOrder: index,
       };
       const lesson = known.has(l.id)
@@ -91,15 +92,16 @@ async function createChapters(
   }
   const omitted = [...known].filter((id) => !lessonIds.includes(id));
   if (omitted.length) {
-    if (
-      await tx.courseLessonProgress.count({
-        where: { lessonId: { in: omitted } },
-      })
-    )
+    const [progress, enrolled, entitled] = await Promise.all([
+      tx.courseLessonProgress.count({ where: { lessonId: { in: omitted } } }),
+      tx.courseEnrollment.count({ where: { courseId } }),
+      tx.entitlement.count({ where: { resourceType: "course", resourceId: courseId, status: "active" } }),
+    ]);
+    if (progress || enrolled || entitled)
       throw new AppError(
         409,
         "LESSON_IN_USE",
-        "Une leçon déjà suivie ne peut être supprimée. Conservez-la dans le programme.",
+        "Une leçon déjà suivie ou accessible à un apprenant ne peut être supprimée. Conservez-la dans le programme.",
       );
     await tx.courseLesson.deleteMany({ where: { id: { in: omitted } } });
   }
@@ -206,22 +208,21 @@ export interface InstructorCourseInput {
 }
 
 export async function createInstructorCourseRecord(
-  input: InstructorCourseInput,
+  input: InstructorCourseInput,transaction?:TransactionClient,assignedId?:string,
 ): Promise<string> {
   const { data } = input;
   const categoryId = await resolveCourseCategoryId(
-    data.category || data.categoryId,
+    data.category || data.categoryId,transaction,
   );
   const title = String(data.title || "").trim() || "Cours sans titre";
-  const slug = await uniqueCourseSlug(String(data.slug || title));
+  const slug = await uniqueCourseSlug(String(data.slug || title),undefined,transaction);
 
-  return prisma.$transaction(
-    async (tx) => {
+  const save=async(tx:TransactionClient)=>{
       const course = await tx.course.create({
         data: {
           title,
           slug,
-          instructorId: input.instructorId,
+          id:assignedId,instructorId: input.instructorId,
           centerId: input.centerId || undefined,
           categoryId,
           categoryLabel: data.categoryLabel || data.category || "",
@@ -244,22 +245,19 @@ export async function createInstructorCourseRecord(
       await createQuizzes(tx, course.id, data.quiz);
       await writePolicy(tx, course.id, data.pedagogy);
       return course.id;
-    },
-    { timeout: 30000 },
-  );
+    };return transaction?save(transaction):prisma.$transaction(save,{timeout:30000});
 }
 
 export async function updateCourseRecord(
   courseId: string,
   data: CourseWriteData,
-  options: { isAdmin: boolean },
+  options: { isAdmin: boolean },transaction?:TransactionClient,
 ): Promise<string> {
   const categoryId =
     data.categoryId ??
-    (data.category ? await resolveCourseCategoryId(data.category) : undefined);
+    (data.category ? await resolveCourseCategoryId(data.category,transaction) : undefined);
 
-  return prisma.$transaction(
-    async (tx) => {
+  const save=async(tx:TransactionClient)=>{
       const updated = await tx.course.update({
         where: { id: courseId },
         data: {
@@ -299,9 +297,7 @@ export async function updateCourseRecord(
       }
       await writePolicy(tx, courseId, data.pedagogy);
       return updated.id;
-    },
-    { timeout: 30000 },
-  );
+    };return transaction?save(transaction):prisma.$transaction(save,{timeout:30000});
 }
 
 export async function suspendCourseRecord(courseId: string): Promise<string> {

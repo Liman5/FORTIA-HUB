@@ -360,13 +360,14 @@ export async function deleteFileFromR2(key: string): Promise<{ success: boolean;
  */
 export async function getSignedUrl(
   key: string,
-  expiresInSeconds = 3600
+  expiresInSeconds = 900,
+  kycUnlockToken?: string
 ): Promise<{ success: boolean; url?: string; error?: string }> {
   try {
     const res = await fetch("/api/storage/signed-url", {
       method: "POST",
       headers: storageAuthHeaders({ "Content-Type": "application/json" }),
-      body: JSON.stringify({ key, expiresInSeconds }),
+      body: JSON.stringify({ key, expiresInSeconds, ...(kycUnlockToken ? { kycUnlockToken } : {}) }),
     });
 
     const data = await res.json();

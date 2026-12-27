@@ -45,7 +45,7 @@ export function InstructorPage() {
   const { courses, trainingCenters, instructorStoragePurchases, instructorCenter, createTrainingCenter, addInstructorCourse, updateInstructorCourse, suspendInstructorCourse, deleteInstructorCourse, loadAllCourses } = useCatalog();
   const { platformLoaded, refreshPlatformData } = useAppStore();
 
-  // Espace formateur : le catalogue public ne contient que la première page et
+  // Centre de formation : le catalogue public ne contient que la première page et
   // exclut les brouillons. On charge donc l'intégralité des formations
   // (brouillons inclus) dès que la session est connue.
   React.useEffect(() => {
@@ -64,7 +64,7 @@ export function InstructorPage() {
 
   if (!platformLoaded || sessionChecking) {
     return <section className={w.scope}><div className={w.wrap}><div className={w.panel}>
-      <p className={w.muted} role="status"><Loader2 className={w.icon + " inline motion-safe:animate-spin"} /> Chargement de l’espace formateur…</p>
+      <p className={w.muted} role="status"><Loader2 className={w.icon + " inline motion-safe:animate-spin"} /> Chargement du centre…</p>
     </div></div></section>;
   }
   // Centre du formateur connecté — UN SEUL par compte, choisi de façon
@@ -88,7 +88,7 @@ export function InstructorPage() {
   if (isUserLoggedIn && myCenter?.status === "banned") {
     return <section className={w.scope}><div className={w.wrap}>
       <Link href="/member" className={w.crumb}><ArrowLeft className={w.icon} />Mon compte</Link>
-      <header className={w.studioHero}><span className={w.eyebrow}>Fortia Hub · Espace formateur</span><h1>Accès suspendu</h1>
+      <header className={w.studioHero}><span className={w.eyebrow}>Fortia Hub · Centre de formation</span><h1>Accès suspendu</h1>
         <p>L’administration a suspendu cet espace. Vous ne pouvez pas gérer ni publier de formations depuis ce centre.</p></header>
       <div className={w.panel + " " + w.empty}>
         <p className={w.muted}>Contactez l’assistance pour connaître les possibilités de réexamen.</p>
@@ -127,8 +127,7 @@ export function InstructorPage() {
   };
 
   const handleBuyStorage = async (center: TrainingCenter, gb: number) => {
-    const planCode =
-      gb === 10 ? "storage_10gb" : gb === 25 ? "storage_25gb" : gb === 50 ? "storage_50gb" : "";
+    const planCode=Number.isInteger(gb)&&gb>0?"storage_"+gb+"gb":"";
     if (!planCode) {
       alert("Cette offre de stockage n'existe pas.");
       return;
@@ -178,7 +177,7 @@ export function InstructorPage() {
           />
         ) : (
           <div className={w.structured}>
-            <header className={w.studioHero}><span className={w.eyebrow}>Espace formateur</span><h1>Avis des apprenants</h1><p>Consultez et gérez les avis liés à vos formations.</p></header>
+            <header className={w.studioHero}><span className={w.eyebrow}>Centre de formation</span><h1>Avis des apprenants</h1><p>Consultez et gérez les avis liés à vos formations.</p></header>
             <ReviewsManagerPanel type="course" />
           </div>
         )}

@@ -215,7 +215,13 @@ export function CourseLearningPage({
     } catch {
       /* Optional preference. */
     }
-    const next = resolveInitialLesson(
+    try{for(const [id,value] of Object.entries(course.positions||{})){
+ const k=storageKey+":"+id;
+ if(value.at>Number(localStorage.getItem(k+":at")||0)){localStorage.setItem(k,String(value.position));localStorage.setItem(k+":watched",String(value.watched));localStorage.setItem(k+":at",String(value.at))}
+ }
+ if(course.last&&(course.positions?.[course.last]?.at||0)>Number(localStorage.getItem(storageKey+":"+saved+":at")||0))saved=course.last
+ }catch{}
+ const next = resolveInitialLesson(
       lessons,
       initialLessonId,
       saved,
@@ -308,7 +314,7 @@ export function CourseLearningPage({
     setOfflineCode("");
     setOfflineError("");
     setOfflineVideo(null);
-    if (selectedLesson?.kind === "video") {
+    if (selectedLesson&&["audio","video","pdf"].includes(selectedLesson.kind)) {
       isLessonOffline(accountId, course.id, selectedLesson.id)
         .then((exists) => {
           if (active) setOfflineReady(exists);
@@ -461,11 +467,12 @@ export function CourseLearningPage({
     }
   }
 
-  async function downloadOffline() {
+  const controller=useRef<AbortController|null>(null);useEffect(()=>()=>controller.current?.abort(),[lessonId]);
+ async function downloadOffline() {
     if (!selectedLesson || offlineBusy) return;
     setOfflineBusy(true);
     setOfflineError("");
-    setOfflinePercent(0);
+    setOfflinePercent(0);controller.current=new AbortController();
     try {
       const result = await api<MediaResult>(
         mediaPath(selectedLesson.id),
@@ -473,20 +480,20 @@ export function CourseLearningPage({
           code: selectedLesson.videoProtected ? offlineCode.trim() : undefined,
         }),
       );
-      if (!result.offline || result.kind !== "video")
-        throw new Error("Cette vidéo ne peut pas être téléchargée.");
+      if (!result.offline || result.kind === "youtube")
+        throw new Error("Ce support ne peut pas être téléchargée.");
       await saveLessonOffline({
         userId: accountId,
         courseId: course.id,
         lessonId: selectedLesson.id,
-        videoUrl: result.url,
+        videoUrl: result.url,title:selectedLesson.title,courseTitle:course.title,
         videoProtected: selectedLesson.videoProtected,
         code: selectedLesson.videoProtected ? offlineCode.trim() : undefined,
-        onProgress: setOfflinePercent,
+        signal:controller.current.signal,onProgress: setOfflinePercent,
       });
       setOfflineReady(true);
     } catch (error) {
-      setOfflineError((error as Error).message);
+      setOfflineError((error as Error).name==="AbortError"?"Transfert interrompu.":(error as Error).message);
     } finally {
       setOfflineBusy(false);
       setOfflinePercent(null);
@@ -498,6 +505,11 @@ export function CourseLearningPage({
     setOfflineBusy(true);
     setOfflineError("");
     try {
+      // When online, a cached copy never bypasses a newly revoked right or disabled offline policy.
+      if (navigator.onLine) {
+        const current = await api<MediaResult>("/api/academy/lessons/media/" + selectedLesson.id);
+        if (!current.offline) throw new Error("Autorisation hors connexion retirée pour cette leçon.");
+      }
       const copy = await loadOfflineVideoUrl(
         accountId,
         course.id,
@@ -661,14 +673,14 @@ export function CourseLearningPage({
                     )}
                     {(media?.kind === "video" ||
                       media?.kind === "audio" ||
-                      offlineVideo) &&
-                      !mediaError && (
+                      offlineVideo&&selectedLesson.kind!=="pdf") &&
+                      (!mediaError||offlineVideo) && (
                         <Playback
                           key={offlineVideo?.url || media?.url}
                           src={offlineVideo?.url || media?.url || ""}
                           name={selectedLesson.title}
                           cover={course.cover}
-                          audio={media?.kind === "audio"}
+                          audio={selectedLesson.kind === "audio"} threshold={course.policy.threshold}
                           storage={storageKey + ":" + lessonId}
                           finish={finish}
                           error={() =>
@@ -686,10 +698,10 @@ export function CourseLearningPage({
                         referrerPolicy="strict-origin-when-cross-origin"
                       />
                     )}
-                    {media?.kind === "pdf" && !mediaError && (
+                    {selectedLesson.kind==="pdf"&&(offlineVideo||media?.kind === "pdf" && !mediaError) && (
                       <PdfReader
-                        key={media.url}
-                        src={media.url}
+                        key={offlineVideo?.url||media?.url}
+                        src={offlineVideo?.url||media?.url||""}
                         storage={storageKey + ":" + lessonId}
                         name={selectedLesson.title}
                         finish={finish}
@@ -733,16 +745,16 @@ export function CourseLearningPage({
                     {selectedLesson.duration}
                   </small>
                 </div>
-                {selectedLesson.kind === "video" &&
+                {["audio","video","pdf"].includes(selectedLesson.kind) &&
                   (media?.offline || offlineReady) && (
-                    <details className={styles.offline}>
+                    <details id="offline" ref={node=>{if(node&&location.hash==="#offline"){node.open=true;node.scrollIntoView({block:"nearest"})}}} className={styles.offline}>
                       <summary>
                         <Download size={17} aria-hidden="true" /> Copie hors
                         connexion <ChevronDown size={17} aria-hidden="true" />
                       </summary>
                       <div className={styles.offlineBody}>
                         <p>
-                          La vidéo est enregistrée sur cet appareil. Les
+                          Le support est enregistré sur cet appareil. Les
                           téléchargements restent soumis aux droits de la
                           formation.
                         </p>
@@ -765,7 +777,7 @@ export function CourseLearningPage({
                             {offlineError}
                           </p>
                         )}
-                        {offlinePercent !== null && (
+                        {offlineBusy&&<><button onClick={()=>controller.current?.abort()}>Pause</button><button onClick={()=>{controller.current?.abort();setOfflinePercent(null);void deleteLessonOffline(accountId,course.id,selectedLesson.id)}}>Annuler</button></>}{offlinePercent !== null && (
                           <progress
                             value={offlinePercent}
                             max={100}
@@ -801,7 +813,7 @@ export function CourseLearningPage({
                               onClick={downloadOffline}
                             >
                               <Download size={16} aria-hidden="true" />{" "}
-                              Enregistrer la vidéo
+                              Enregistrer ou reprendre
                             </button>
                           )}
                         </div>

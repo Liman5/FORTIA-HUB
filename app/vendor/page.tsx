@@ -1,15 +1,5 @@
-import { AppShell } from "@/components/layout/AppShell";
-import { VendorPage } from "@/components/pages/VendorPage";
-
-export const metadata = {
-  title: "Espace Vendeur & Gestion Boutique | FORTIA HUB",
-  description: "Gérez votre boutique, vos produits numériques, commandes et retraits.",
-};
-
-export default function Page() {
-  return (
-    <AppShell>
-      <VendorPage />
-    </AppShell>
-  );
+import {redirect} from "next/navigation";
+export default async function Page({searchParams}:{searchParams:Promise<{tab?:string}>}){
+const {tab}=await searchParams;
+redirect("/professional?tab="+(tab==="orders"?"sales":tab==="settings"?"shop":"products"))
 }

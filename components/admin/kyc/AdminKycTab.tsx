@@ -81,6 +81,7 @@ export function AdminKycTab({
         prev
           ? {
               ...prev,
+              ...(json.submission || {}),
               hiddenFields: json.hiddenFields || '',
               isLocked: (json.hiddenFields || '') ? true : false,
             }
@@ -110,6 +111,7 @@ export function AdminKycTab({
     setKycLockError(null);
     try {
       const json = await kycWrite('kyc-unlock', { kycId: selectedKyc.id, code: kycCodeEntry });
+      setSelectedKyc(prev => prev ? ({...prev, ...(json.submission || {})}) : prev);
       setKycUnlockTokens((prev) => ({ ...prev, [selectedKyc.id]: json.token }));
       setKycNotice(json.message || 'Dossier déverrouillé.');
       setKycDialog(null);
@@ -398,6 +400,7 @@ export function AdminKycTab({
                 {/* Documents joints : visibles AVANT d'approuver le dossier */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 p-4 border-t border-slate-800">
                   <KycDocumentViewer
+                    kycUnlockToken={kycUnlockTokens[selectedKyc.id]}
                     url={selectedKyc.idRectoUrl}
                     label="Pièce — Recto"
                     locked={kycGroupHidden(selectedKyc, 'files')}
@@ -409,6 +412,7 @@ export function AdminKycTab({
                     }}
                   />
                   <KycDocumentViewer
+                    kycUnlockToken={kycUnlockTokens[selectedKyc.id]}
                     url={selectedKyc.idVersoUrl}
                     label="Pièce — Verso"
                     locked={kycGroupHidden(selectedKyc, 'files')}
@@ -420,6 +424,7 @@ export function AdminKycTab({
                     }}
                   />
                   <KycDocumentViewer
+                    kycUnlockToken={kycUnlockTokens[selectedKyc.id]}
                     url={selectedKyc.selfieUrl}
                     label="Photo de la personne"
                     locked={kycGroupHidden(selectedKyc, 'files')}
@@ -454,6 +459,7 @@ export function AdminKycTab({
                   
                 <div className="p-4 border-t border-slate-800">
                   <KycDocumentViewer
+                    kycUnlockToken={kycUnlockTokens[selectedKyc.id]}
                     url={selectedKyc.companyDocUrl}
                     label="Document Officiel RCCM / Statuts"
                     locked={kycGroupHidden(selectedKyc, 'company') || kycGroupHidden(selectedKyc, 'files')}

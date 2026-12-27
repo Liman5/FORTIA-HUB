@@ -9,7 +9,8 @@ import { useAuth, useCommerce } from "@/lib/store/domains/contexts";
 import { CheckoutStep } from "@/components/CheckoutStep";
 import { ContentCover } from "@/components/discovery/ContentCover";
 import type { CartItem } from "@/lib/types";
-import { formatFcfa, resolveMoneyConfig } from "@/lib/data/currency";
+import { formatDisplayPrice } from "@/lib/data/currency";
+import { useDisplayMoneyConfig } from "@/lib/store/useDisplayCurrency";
 import styles from "@/components/checkout.module.css";
 
 
@@ -22,7 +23,8 @@ const loginUrl = `/login?next=${encodeURIComponent("/cart?payer=1")}`;
 export function CartPage() {
   const router = useRouter();
   const { platformLoaded, siteContent } = useAppStore();
-  const { rate } = resolveMoneyConfig(siteContent);
+  const money = useDisplayMoneyConfig(siteContent);
+  const { rate } = money;
   const { isUserLoggedIn, userProfile, sessionChecking } = useAuth();
   const { cartItems, removeFromCart, clearCart, handlePaymentSuccess } = useCommerce();
   const [step, setStep] = useState<"cart" | "payment">("cart");
@@ -137,7 +139,7 @@ export function CartPage() {
                       {item.categoryLabel && item.categoryLabel !== cartItemKind(item.type) && <p>{item.categoryLabel}</p>}
                     </div>
                     <div className={styles.itemActions}>
-                      <strong>{item.type === "service" ? "Sur devis" : formatFcfa(item.price, rate)}</strong>
+                      <strong>{item.type === "service" ? "Sur devis" : formatDisplayPrice(item.price, money)}</strong>
                       <button className={styles.remove} onClick={() => removeFromCart(item.id)} type="button" aria-label={`Retirer ${item.title}`}>
                         <Trash2 aria-hidden="true" /> <span>Retirer</span>
                       </button>
@@ -151,7 +153,7 @@ export function CartPage() {
                 <h2 id="cart-summary">Récapitulatif</h2>
                 <dl className={styles.detailList}>
                   <div><dt>Articles</dt><dd>{count}</dd></div>
-                  <div className={styles.total}><dt>{isQuote ? "Tarif" : "Total estimé"}</dt><dd>{isQuote ? "Sur devis" : formatFcfa(total, rate)}</dd></div>
+                  <div className={styles.total}><dt>{isQuote ? "Tarif" : "Total estimé"}</dt><dd>{isQuote ? "Sur devis" : formatDisplayPrice(total, money)}</dd></div>
                 </dl>
                 {mixed || multipleQuotes ? <p className={styles.warning}>{mixed ? "Les prestations de service sont à commander séparément des formations et produits numériques." : "Faites une demande distincte pour chaque prestation."}</p> : (
                   <p className={styles.caption}>{isQuote ? "Aucun montant n’est débité lors de la demande." : "Le montant définitif est calculé avant le paiement."}</p>

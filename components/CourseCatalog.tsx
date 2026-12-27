@@ -20,7 +20,8 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { useAppStore } from "@/lib/store/AppStore";
-import { formatFcfa, formatPricePair, resolveMoneyConfig } from "@/lib/data/currency";
+import { formatDisplayPrice, formatPricePair } from "@/lib/data/currency";
+import { useDisplayMoneyConfig } from "@/lib/store/useDisplayCurrency";
 import {
   COURSE_VIEWS,
   applyCourseView,
@@ -97,7 +98,7 @@ export const CourseCatalog: React.FC<CourseCatalogProps> = ({
   onLoadMoreCourses,
 }) => {
   const { siteContent } = useAppStore();
-  const { rate } = resolveMoneyConfig(siteContent);
+  const money = useDisplayMoneyConfig(siteContent);
   const [selectedCategory, setSelectedCategory] = useState<string>(categoryParam || "all");
   const [selectedView, setSelectedView] = useState<string>(viewParam || "all");
   const [selectedLevel, setSelectedLevel] = useState<string>("all");
@@ -307,7 +308,7 @@ export const CourseCatalog: React.FC<CourseCatalogProps> = ({
                 >
                   {PRICE_RANGES.map((range) => (
                     <option key={range.id} value={range.id}>
-                      {range.id === "low" ? `Moins de ${formatFcfa(50, rate)}` : range.id === "mid" ? `${formatFcfa(50, rate)} à ${formatFcfa(100, rate)}` : range.id === "high" ? `Plus de ${formatFcfa(100, rate)}` : range.label}
+                      {range.id === "low" ? `Moins de ${formatDisplayPrice(50, money)}` : range.id === "mid" ? `${formatDisplayPrice(50, money)} à ${formatDisplayPrice(100, money)}` : range.id === "high" ? `Plus de ${formatDisplayPrice(100, money)}` : range.label}
                     </option>
                   ))}
                 </select>
@@ -433,7 +434,7 @@ function CourseCardItem({
   onRate?: (courseId: string, rating: number) => void;
 }) {
   const { siteContent } = useAppStore();
-  const money = resolveMoneyConfig(siteContent);
+  const money = useDisplayMoneyConfig(siteContent);
   const price = Number(course.price);
   const hasPrice = course.price != null && Number.isFinite(price) && price >= 0;
   const pricePair = hasPrice ? formatPricePair(price, money) : null;

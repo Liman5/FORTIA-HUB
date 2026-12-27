@@ -16,7 +16,7 @@ export interface CategoryMutationResult {
 }
 
 export async function createCourseCategory(
-  data: CategoryWriteData
+  data: CategoryWriteData,
 ): Promise<CategoryMutationResult> {
   const rawLabel = String(data.code || data.label || "categorie");
   const code = normalizeCategoryCode(rawLabel);
@@ -41,7 +41,9 @@ export async function createCourseCategory(
       label: String(data.label || rawLabel),
       description: String(data.description || ""),
       iconName: String(data.iconName || ""),
-      displayOrder: Number(data.displayOrder ?? (lastCategory?.displayOrder || 0) + 1),
+      displayOrder: Number(
+        data.displayOrder ?? (lastCategory?.displayOrder || 0) + 1,
+      ),
       isActive: data.isActive ?? true,
     } as never,
   });
@@ -50,7 +52,7 @@ export async function createCourseCategory(
 }
 
 export async function updateCourseCategory(
-  data: CategoryWriteData
+  data: CategoryWriteData,
 ): Promise<CategoryMutationResult> {
   if (!data.id) return { ok: false, status: 400, error: "id requis" };
 
@@ -76,7 +78,9 @@ export async function updateCourseCategory(
   return { ok: true, id: updated.id };
 }
 
-export async function deleteCourseCategory(id: unknown): Promise<CategoryMutationResult> {
+export async function deleteCourseCategory(
+  id: unknown,
+): Promise<CategoryMutationResult> {
   if (!id) return { ok: false, status: 400, error: "id requis" };
 
   const attachedCourses = await prisma.course.count({

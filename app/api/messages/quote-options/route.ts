@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/services/authSession";
 import { unauthorizedError, withApiRoute } from "@/lib/server/errors";
 import { prisma } from "@/lib/prisma";
+import { ownedProductsWhere } from "@/lib/server/ownership";
 
 export const dynamic = "force-dynamic";
 
@@ -13,8 +14,6 @@ export const dynamic = "force-dynamic";
 export const GET = withApiRoute(async (req: NextRequest) => {
   const user = await getCurrentUser(req).catch(() => null);
   if (!user) throw unauthorizedError();
-
-  const email = String(user.email || "").toLowerCase();
 
   const [courses, products] = await Promise.all([
     prisma.course.findMany({
@@ -29,11 +28,7 @@ export const GET = withApiRoute(async (req: NextRequest) => {
     prisma.product.findMany({
       where: {
         isPublished: true,
-        OR: [
-          { vendorId: user.id },
-          { store: { vendorId: user.id } },
-          ...(email ? [{ store: { ownerEmail: email } }] : []),
-        ],
+        ...ownedProductsWhere(user.id, user.email),
       },
       orderBy: { createdAt: "desc" },
       take: 50,

@@ -28,6 +28,7 @@ import {
 } from "@/lib/services/appNotifications";
 import { pingPresence } from "@/lib/services/messagingClient";
 import { connectPushDevice } from "@/lib/services/pushDevice";
+import { nativePermissionEvent } from "@/lib/services/nativePush";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -45,6 +46,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const hideHeaderSearch =
     pathname === "/member" ||
     pathname === "/services" ||
+    pathname.startsWith("/professional") ||
     pathname === "/vendor" ||
     pathname === "/instructor" ||
     pathname === "/cart" ||
@@ -196,11 +198,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [notifPromptBusy, setNotifPromptBusy] = React.useState(false);
 
   React.useEffect(() => {
-    if (!isUserLoggedIn || !getNotifSettings().enabled) return;
-    const permission = getNotificationPermission();
-    setNotifPrompt(permission === "default");
-    if (permission === "granted") void connectPushDevice();
-  }, [isUserLoggedIn]);
+    const updatePrompt = () => {
+      const eligible = isUserLoggedIn && !sessionChecking && getNotifSettings().enabled;
+      setNotifPrompt(eligible && getNotificationPermission() === "default");
+    };
+    updatePrompt();
+    window.addEventListener(nativePermissionEvent, updatePrompt);
+    if (isUserLoggedIn && !sessionChecking && getNotifSettings().enabled && getNotificationPermission() === "granted") void connectPushDevice();
+    return () => window.removeEventListener(nativePermissionEvent, updatePrompt);
+  }, [isUserLoggedIn, sessionChecking]);
 
   const acceptNotifications = async () => {
     setNotifPromptBusy(true);
@@ -267,9 +273,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         return "/academy";
       case "marketplace":
       case "vendor":
-        return "/vendor";
+        return "/professional?tab=products";
       case "instructor":
-        return "/instructor";
+        return "/professional?tab=courses";
       case "services":
         return "/services";
       case "member":

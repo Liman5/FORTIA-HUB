@@ -12,7 +12,7 @@ const navigation = [
   { href: "/library", label: "Bibliothèque", icon: Library, paths: ["/library"], auth: true },
   { href: "/cart", label: "Panier", icon: ShoppingCart, paths: ["/cart", "/payments"], auth: false },
   { href: "/messages", label: "Messages", icon: MessagesSquare, paths: ["/messages"], auth: true },
-  { href: "/member", label: "Compte", icon: User, paths: ["/member", "/settings", "/notifications", "/favorites", "/vendor", "/instructor"], auth: true },
+  { href: "/member", label: "Compte", icon: User, paths: ["/member", "/settings", "/notifications", "/favorites", "/vendor", "/instructor", "/professional", "/professional/wallet"], auth: true },
 ] as const;
 
 function MessageCount({ pathname }: { pathname: string }) {

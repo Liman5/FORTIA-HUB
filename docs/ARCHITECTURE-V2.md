@@ -485,9 +485,9 @@ applicatif**.
 |---|---|
 | Déclenchement | **Vercel Cron** quotidien (`vercel.json`, 03:00 UTC) ou appel manuel |
 | Sécurité | `Authorization: Bearer <CRON_SECRET>` (ou `x-cron-secret`) ; sans secret configuré → **503** |
-| Mode | **Simulation par défaut** ; suppression uniquement avec `?apply=1` |
+| Mode | **Simulation uniquement pour R2** ; même `?apply=1` signale `storageDeletionBlocked: true` jusqu’à un audit exhaustif des références |
 | Âge minimal | **24 h** imposées (`minAgeHours` borné entre 24 h et 90 jours) |
-| Stockage | `storage_objects` (inventaire écrit à chaque présignature) comparé à **toutes les références en base**, colonnes découvertes via `information_schema` → aucun fichier référencé n'est supprimé |
+| Stockage | `storage_objects` comparé aux références visibles détectées via `information_schema`. L'analyse heuristique n'est pas exhaustive (JSON, historiques et scans limités) : elle ne déclenche aucun effacement. Médias de formation, livrables numériques, documents KYC et attestations restent protégés. |
 | Débit | purge des `rate_limit_counters` expirés depuis plus de 24 h |
 
 ```bash
@@ -495,7 +495,7 @@ applicatif**.
 curl -H "Authorization: Bearer $CRON_SECRET" \
      https://fortia-hub.com/api/cron/maintenance
 
-# Application réelle
+# Demande explicite d'effacement : le rapport indique que la suppression R2 est bloquée
 curl -H "Authorization: Bearer $CRON_SECRET" \
      "https://fortia-hub.com/api/cron/maintenance?apply=1"
 ```

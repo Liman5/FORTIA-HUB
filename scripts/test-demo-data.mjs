@@ -1,3 +1,4 @@
+import { assertIsolatedTestEnvironment, assertTestServerIsolation } from "./guard-test-environment.mjs";
 // ============================================================
 // FORTIA HUB — TESTS DES DONNEES DE DEMONSTRATION
 // ------------------------------------------------------------
@@ -11,10 +12,10 @@
 // (`npm run seed:demo`).
 // ============================================================
 
-import { config } from "dotenv";
-import pg from "pg";
 
-config({ path: ".env.local" });
+import pg from "pg";
+assertIsolatedTestEnvironment({http:true});
+await assertTestServerIsolation();
 
 const BASE = process.env.TEST_BASE_URL || "http://localhost:3100";
 let passed = 0;

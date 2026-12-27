@@ -1,4 +1,5 @@
 "use client";
+import { isNativeAndroid, nativePermission, nativePushAvailable, readNativePermission, registerNativePush, disconnectNativePush } from "./nativePush";
 
 // ============================================================
 // FORTIA HUB — Notifications système de l'application
@@ -12,7 +13,7 @@
 // ============================================================
 
 export async function getReadyPushWorker(): Promise<ServiceWorkerRegistration | null> {
-  if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return null;
+  if (isNativeAndroid() || typeof navigator === "undefined" || !("serviceWorker" in navigator)) return null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
@@ -56,6 +57,7 @@ export function saveNotifSettings(settings: NotifSettings) {
 }
 
 export function getNotificationPermission(): NotificationPermission | "unsupported" {
+  if (isNativeAndroid()) return nativePermission();
   if (typeof window === "undefined" || !("Notification" in window)) {
     return "unsupported";
   }
@@ -64,6 +66,11 @@ export function getNotificationPermission(): NotificationPermission | "unsupport
 
 /** Demande la permission de recevoir des notifications système. */
 export async function requestNotificationPermission(): Promise<NotificationPermission | "unsupported"> {
+  if (isNativeAndroid()) {
+    const permission = await readNativePermission(true);
+    if (permission === "granted") saveNotifSettings({ ...getNotifSettings(), enabled: true });
+    return permission;
+  }
   if (typeof window === "undefined" || !("Notification" in window)) {
     return "unsupported";
   }
@@ -149,7 +156,7 @@ export async function showSystemNotification(opts: {
   silent?: boolean;
   data?: Record<string, unknown>;
 }) {
-  if (typeof window === "undefined" || !("Notification" in window)) return;
+  if (isNativeAndroid() || typeof window === "undefined" || !("Notification" in window)) return;
 
   const settings = getNotifSettings();
   if (!settings.enabled) return;
@@ -219,6 +226,7 @@ export function getNotificationTargetUrl(data: Record<string, unknown> | undefin
 
 /** Vérifie que le navigateur supporte le Push API + un Service Worker. */
 export function isPushSupported(): boolean {
+  if (isNativeAndroid()) return nativePushAvailable();
   return (
     typeof window !== "undefined" &&
     "serviceWorker" in navigator &&
@@ -256,6 +264,11 @@ function pushSubscriptionToJson(subscription: PushSubscription) {
  * Retourne true si le serveur a bien enregistré l'abonnement.
  */
 export async function subscribeToPush(): Promise<boolean> {
+  if (isNativeAndroid()) {
+    const connected = await registerNativePush();
+    if (connected) saveNotifSettings({ ...getNotifSettings(), enabled: true });
+    return connected;
+  }
   if (!isPushSupported()) return false;
 
   try {
@@ -316,6 +329,10 @@ export async function subscribeToPush(): Promise<boolean> {
  * ET supprime l'enregistrement côté serveur (DELETE /api/push).
  */
 export async function unsubscribeFromPush(): Promise<boolean> {
+  if (isNativeAndroid()) {
+    await disconnectNativePush();
+    return true;
+  }
   if (typeof window === "undefined" || !("serviceWorker" in navigator)) return false;
 
   try {

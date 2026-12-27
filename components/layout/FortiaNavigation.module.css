@@ -72,13 +72,17 @@
   outline-offset: 2px;
 }
 .desktopSearch { display: none; width: min(100%, 34rem); flex: 1 1 auto; }
+.desktopCurrency { display: none; }
 .mobileSearch {
-  display: block;
+  display: flex;
+  gap: .45rem;
+  align-items: center;
   width: 100%;
   max-width: 82rem;
   margin-inline: auto;
   padding: 0 clamp(.8rem, 2.5vw, 2rem) .55rem;
 }
+.mobileSearch > .searchField { flex: 1; }
 .searchField {
   display: flex;
   align-items: center;
@@ -170,6 +174,7 @@
 @media (min-width: 1024px) {
   .headerRow { min-height: 3.9rem; gap: 1.2rem; }
   .desktopSearch { display: block; }
+  .desktopCurrency { display: inline-flex; }
   .mobileSearch { display: none; }
   .brand img { width: 2.25rem; height: 2.25rem; }
   .utility { min-width: 42px; }

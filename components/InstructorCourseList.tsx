@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { ArrowRight, BookOpen, EyeOff, Pencil, Trash2, Video } from "lucide-react";
-import { formatFcfa } from "@/lib/data/currency";
+import { formatDisplayPrice } from "@/lib/data/currency";
+import { useDisplayCurrency } from "@/lib/store/useDisplayCurrency";
 import type { Course } from "@/lib/types";
 import styles from "./InstructorWorkspace.module.css";
 
@@ -35,6 +36,8 @@ type Props = {
   onViewAll?: () => void;
 };
 export function InstructorCourseList({ courses, rate, compact = false, onEdit, onSuspend, onDelete, onAppeal, onCreate, onViewAll }: Props) {
+  const { currency } = useDisplayCurrency();
+  const money = { rate, showSecondaryUsd: false, displayCurrency: currency };
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<"all" | Status>("all");
   const serial = [...courses].sort((a, b) => String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")));
@@ -71,12 +74,11 @@ export function InstructorCourseList({ courses, rate, compact = false, onEdit, o
           <div>
             <div className={styles.rowMeta}><span className={styles.eyebrow}>{course.categoryLabel || "Formation"}</span><span className={styles.badge} data-status={status}>{labels[status]}</span></div>
             <h3>{course.title || "Formation sans titre"}</h3>
-            <p className={styles.muted}>{[isKnownPrice ? formatFcfa(Number(course.price), rate) : "", Number.isFinite(course.lessonsCount) ? course.lessonsCount + (course.lessonsCount === 1 ? " leçon" : " leçons") : "", Number.isFinite(course.studentsCount) ? course.studentsCount + (course.studentsCount === 1 ? " inscription" : " inscriptions") : ""].filter(Boolean).join(" · ")}</p>
+            <p className={styles.muted}>{[isKnownPrice ? formatDisplayPrice(Number(course.price), money) : "", Number.isFinite(course.lessonsCount) ? course.lessonsCount + (course.lessonsCount === 1 ? " leçon" : " leçons") : "", Number.isFinite(course.studentsCount) ? course.studentsCount + (course.studentsCount === 1 ? " inscription" : " inscriptions") : ""].filter(Boolean).join(" · ")}</p>
           </div>
           <div className={styles.courseActions}>
             <button type="button" className={styles.secondary} onClick={() => onEdit(course)}><Pencil className={styles.icon} />Modifier</button>
-            {(status === "published" || status === "unknown") && <button type="button" className={styles.secondary} onClick={() => onSuspend(course.id)}><EyeOff className={styles.icon} />Suspendre</button>}
-            <button type="button" className={styles.danger} onClick={() => onDelete(course.id, course.title)}><Trash2 className={styles.icon} />Supprimer</button>
+            <button type="button" className={styles.danger} onClick={() => onDelete(course.id, course.title)}><Trash2 className={styles.icon} />Retirer de la vente</button>
           </div>
           {status === "suspended" && <div className={styles.courseNotice}>
             <p>{course.fundsFrozen ? "Fonds gelés. " : ""}{course.moderationReason || "Consultez la décision de modération."}</p>

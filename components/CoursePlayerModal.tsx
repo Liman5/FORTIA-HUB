@@ -1,5 +1,8 @@
 "use client";
 
+import { useDisplayMoneyConfig } from "@/lib/store/useDisplayCurrency";
+import { formatDisplayPrice } from "@/lib/data/currency";
+import { useAppStore } from "@/lib/store/AppStore";
 import { QrCodeImage } from "@/components/ui/QrCodeImage";
 import React, { useState, useEffect, useRef } from 'react';
 import { Course, Lesson, Certificate } from '../types';
@@ -128,6 +131,8 @@ export const CoursePlayerModal: React.FC<CoursePlayerModalProps> = ({
   onCertificateEarned,
   userAccountId
 }) => {
+  const {siteContent} = useAppStore();
+  const money = useDisplayMoneyConfig(siteContent);
   const [activeTab, setActiveTab] = useState<'content' | 'quiz' | 'certificate'>('content');
   const chapters = course.chapters || [];
   // Tous les ids de leçons (pour la progression persistée du compte)
@@ -557,7 +562,7 @@ export const CoursePlayerModal: React.FC<CoursePlayerModalProps> = ({
               <div className="text-center sm:text-left">
                 <p className="text-[10px] font-black uppercase tracking-widest text-[#AB6F10]">Accès complet à vie</p>
                 <p className="text-3xl font-black text-[#021231]">
-                  {course.price || 0} <span className="text-sm font-bold text-slate-500">$ US</span>
+                  {formatDisplayPrice(Number(course.price) || 0, money)}
                 </p>
               </div>
               <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
@@ -713,8 +718,7 @@ export const CoursePlayerModal: React.FC<CoursePlayerModalProps> = ({
               <div className="bg-[#021231] text-white rounded-2xl border border-[#D69E25] px-4 py-5 shadow-xl">
                 <p className="text-[10px] uppercase tracking-widest text-slate-300 font-bold">Accès complet à vie</p>
                 <p className="text-4xl font-black text-[#D69E25] mt-1">
-                  ${course.price || 0}
-                  <span className="text-sm font-bold text-slate-300"> US</span>
+                  {formatDisplayPrice(Number(course.price) || 0, money)}
                 </p>
                 <p className="text-[10px] text-slate-400 mt-1.5">Wave · Orange Money · Mobile Money · Crypto · Carte</p>
               </div>
@@ -731,7 +735,7 @@ export const CoursePlayerModal: React.FC<CoursePlayerModalProps> = ({
                   }}
                   className="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#D69E25] via-[#F6E05E] to-[#AB6F10] bg-[length:200%_auto] hover:bg-right text-[#021231] font-black text-xs uppercase tracking-wider shadow-lg shadow-[#D69E25]/30 transition-all hover:scale-[1.01] active:scale-[0.98]"
                 >
-                  {isLoggedIn ? `Acheter cette formation — ${course.price || 0} $US` : "Se connecter pour acheter"}
+                  {isLoggedIn ? `Acheter cette formation — ${formatDisplayPrice(Number(course.price) || 0, money)}` : "Se connecter pour acheter"}
                 </button>
                 <button
                   type="button"

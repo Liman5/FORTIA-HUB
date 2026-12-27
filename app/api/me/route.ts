@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { ownedOrdersWhere } from "@/lib/server/ownership";
 import { getCurrentUser } from "@/lib/services/authSession";
 
 export const dynamic = "force-dynamic";
@@ -34,14 +35,12 @@ export async function GET(request: NextRequest) {
 
     const [orders, notifications, kycSubmissions] = await Promise.all([
       prisma.marketplaceOrder.findMany({
-        where: {
-          OR: [{ buyerUserId: user.id }, { buyerEmail: { equals: user.email, mode: "insensitive" } }],
-        },
+        where: ownedOrdersWhere(user.id,user.email),
         orderBy: { createdAt: "desc" },
       }),
       inbox(),
       prisma.kycSubmission.findMany({
-        where: { OR: [{ applicantId: user.id }, { email: { equals: user.email, mode: "insensitive" } }] },
+        where: { OR: [{ applicantId: user.id }, ...(normalizedEmail ? [{ applicantId: null, email: { equals: normalizedEmail, mode: "insensitive" as const } }] : [])] },
         orderBy: { submittedAt: "desc" },
       }),
     ]);
@@ -60,7 +59,7 @@ export async function GET(request: NextRequest) {
         },
         orders,
         notifications,
-        kycSubmissions,
+        kycSubmissions: kycSubmissions.map(({lockCodeHash,...sub})=>({...sub,isLocked:!!lockCodeHash})),
       },
       (_key, value) => (typeof value === "bigint" ? Number(value.toString()) : value)
     );

@@ -359,10 +359,9 @@ async function handlePost(request: NextRequest) {
         isAdminEmailAllowlisted(normalizedEmail) ||
         (await prisma.adminUser
           .findFirst({
-            where: { email: { equals: normalizedEmail, mode: "insensitive" }, isActive: true },
+            where: { email: { equals: normalizedEmail, mode: "insensitive" } },
             select: { id: true },
-          })
-          .catch(() => null)) !== null;
+          })) !== null;
       if (reservedAdmin) {
         return NextResponse.json(
           {

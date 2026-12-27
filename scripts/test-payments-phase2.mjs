@@ -1,10 +1,11 @@
+import { assertIsolatedTestEnvironment, assertTestServerIsolation } from "./guard-test-environment.mjs";
 // ============================================================
 // FORTIA HUB — TESTS DE LA PHASE 2 (paiements, entitlements,
 // abonnements, remboursements)
 // ------------------------------------------------------------
 // Prérequis :
 //   • serveur démarré : npx next start -p 3100
-//   • .env.local : PAYMENTS_SANDBOX_ENABLED=true,
+//   • variables de test isolées : PAYMENTS_SANDBOX_ENABLED=true,
 //     SANDBOX_WEBHOOK_SECRET=…, JWT_SECRET, DATABASE_URL
 // Le fournisseur « sandbox » ne débite RIEN : les webhooks sont
 // signés HMAC par ce script, comme le ferait le fournisseur.
@@ -13,14 +14,15 @@
 import crypto from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { config } from "dotenv";
+
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { SignJWT } from "jose";
+assertIsolatedTestEnvironment({http:true});
+await assertTestServerIsolation();
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-config({ path: path.join(ROOT, ".env.local") });
-config({ path: path.join(ROOT, ".env") });
+
 
 const BASE_URL = process.env.BASE_URL || "http://localhost:3100";
 const connectionString = process.env.DATABASE_POOL_URL || process.env.DATABASE_URL;

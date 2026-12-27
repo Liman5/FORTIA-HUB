@@ -69,7 +69,7 @@ export function CourseEditorPreview({ courseId }: { courseId: string | null }) {
     if (!file) return;
     setPicked(null); setLocalUrl(""); setDuration(null);
     if (!file.name.toLowerCase().endsWith(".mp4") || file.size < 128 || file.size > COURSE_PREVIEW_MAX_BYTES) {
-      setFeedback({ error: true, message: "Choisissez un MP4 de 20 Mo maximum." }); return;
+      setFeedback({ error: true, message: "Choisissez un MP4 de 30 Mo maximum." }); return;
     }
     setPicked(file); setFeedback(null);
   }
@@ -108,7 +108,7 @@ export function CourseEditorPreview({ courseId }: { courseId: string | null }) {
 
   return <section id="cours-demo" className={styles.editorCard} aria-labelledby={input + "-title"}>
     <div className={styles.heading}><Film aria-hidden="true" />
-      <div><h4 id={input + "-title"}>Démo vidéo facultative</h4><p>Importez un extrait public séparé : MP4 (H.264), 30 secondes et 20 Mo maximum. Vos leçons restent privées.</p></div>
+      <div><h4 id={input + "-title"}>Démo vidéo facultative</h4><p>Importez un extrait public séparé : MP4 (H.264), 30 secondes et 30 Mo maximum. Vos leçons restent privées.</p></div>
     </div>
     {!courseId ? <p className={styles.note}>Enregistrez d’abord la formation, puis revenez à son éditeur pour ajouter un extrait.</p> : <>
       {recordedUrl && <div className={styles.recorded}>

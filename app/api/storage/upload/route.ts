@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { logger } from "@/lib/server/logger";
 import { NextRequest, NextResponse } from "next/server";
 import {
@@ -7,7 +8,7 @@ import {
   R2_BUCKETS,
   type R2BucketName,
 } from "@/lib/services/r2Storage";
-import { getStorageActor, parseStorageKey, canWriteKey } from "@/lib/server/storageAccess";
+import { getStorageActor, parseStorageKey, canWriteKey, scopeUploadEntity } from "@/lib/server/storageAccess";
 import { checkDeclaredType } from "@/lib/server/fileSignatures";
 import { requireAdmin } from "@/lib/server/requireAdmin";
 import { isReadOnlyAdmin } from "@/lib/server/adminRoles";
@@ -129,7 +130,7 @@ export async function POST(req: NextRequest) {
     const formData = await req.formData();
     const file = formData.get("file") as File | null;
     const bucket = (formData.get("bucket") as string) || "";
-    const entityId = (formData.get("entityId") as string) || "";
+    const entityId = scopeUploadEntity(actor, bucket, String(formData.get("entityId") || ""));
     // Le caractère public est déterminé par le DOSSIER, jamais par le client.
     const requestedPublic = (formData.get("isPublic") as string) === "true";
 
@@ -161,6 +162,7 @@ export async function POST(req: NextRequest) {
         { status: 503 }
       );
     }
+    if (file.size <= 0) return NextResponse.json({ error: "Fichier vide" }, { status: 400 });
     if (file.size > MAX_FILE_SIZE) {
       return NextResponse.json(
         {
@@ -201,8 +203,7 @@ export async function POST(req: NextRequest) {
 
     // Nom de fichier sécurisé avec timestamp pour éviter les collisions
     const safeName = sanitizeFileName(file.name);
-    const timestamp = Date.now();
-    const fileName = `${timestamp}-${safeName}`;
+    const fileName = `${randomUUID()}-${safeName}`;
 
     // ====== AUTORISATION (droits sur la ressource ciblée) ======
     const parsed = parseStorageKey(`${validatedBucket}/${entityId}/${fileName}`);

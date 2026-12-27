@@ -7,7 +7,7 @@ import {
   recordQuizAttempt,
   recordLessonProgress,
 } from "../../lib/modules/academy/progress";
-import { createInstructorCourseRecord } from "../../lib/modules/academy/courses";
+import { createInstructorCourseRecord, updateCourseRecord } from "../../lib/modules/academy/courses";
 import {
   getLearnLessonKind,
   resolveInitialLesson,
@@ -156,6 +156,8 @@ test("Quiz obligatoire, échec, réussite, limite et quiz facultatif", async (t)
     content: "",
   }));
   stub(t, prisma, "$transaction", async (fn: any) => fn(tx));
+  // This service now reads its pedagogical rules from the server; never call a real database in the unit test.
+  stub(t, prisma.platformConfig, "findUnique", async () => ({ value: { rules: [{ required, tries: 2 }] } }));
   await assert.rejects(recordLessonProgress("u", "c", "l", true), /lecture/);
   const progress = async () =>
     (await computeCourseProgress("u", "c", tx as any)).progressPercent;
@@ -194,11 +196,15 @@ test("Commande mixte simulée, annulation puis rejeu sans réactivation ni doubl
   const order = {
     id: "order",
     buyerUserId: "u",
+    totalMinor: 2000,
     status: "Annule",
+    currency: "USD",
+    platformCommissionUsd: 0,
     items: ["course", "product"].map((itemType) => ({
       itemType,
       resourceId: itemType,
       quantity: 1,
+      totalMinor: 1000,
       metadata: {},
     })),
   };
@@ -206,7 +212,14 @@ test("Commande mixte simulée, annulation puis rejeu sans réactivation ni doubl
   let enrolled = 0,
     sales = 0;
   const tx = {
-    marketplaceOrder: { updateMany: async () => ({ count: 1 }) },
+    $queryRaw: async (sql: TemplateStringsArray, id: string) => {
+      assert.match(sql.join("?"), /marketplace_orders.*FOR UPDATE/);
+      assert.equal(id, order.id);
+      return [{id}];
+    },
+    marketplaceOrder: { findUnique: async () => ({status:order.status}), updateMany: async () => ({ count: 1 }) },
+    paymentTransaction: {findUnique:async()=>({orderId:order.id,userId:"u",status:"Valide",amountMinor:2000,currency:"USD",provider:"sandbox",gatewayResponse:{fortiaPaymentMode:"sandbox"}})},
+    platformConfig: {findUnique:async()=>null},
     product: { update: async () => sales++ },
     courseEnrollment: { upsert: async () => enrolled++ },
     entitlement: {
@@ -227,7 +240,7 @@ test("Commande mixte simulée, annulation puis rejeu sans réactivation ni doubl
   await assert.rejects(markOrderPaid("order"), /clôturée/);
   assert.equal(rights.size, 0);
   order.status = "En_attente_API";
-  await assert.rejects(markOrderPaid("order"), /stop-before-notifications/);
+  await assert.rejects(markOrderPaid("order",{paymentId:"test-payment",provider:"sandbox"}), /stop-before-notifications/);
   assert.equal(rights.size, 2);
   order.status = "Paye";
   await markOrderPaid("order");
@@ -281,4 +294,30 @@ test("Attestation bloquée avant complétion et après désactivation", async (t
   assert.equal(await eligible(), true);
   certificate = false;
   assert.equal(await eligible(), false);
+});
+
+test("Les leçons déjà accessibles à un apprenant restent dans la formation", async (t) => {
+  let deletes = 0;
+  const tx = {
+    course: { update: async () => ({ id: "c" }) },
+    courseChapter: {
+      findMany: async () => [{ id: "m", lessons: [{ id: "remove" }, { id: "keep" }] }],
+      update: async () => ({ id: "m" }),
+      deleteMany: async () => {},
+    },
+    courseLesson: {
+      update: async () => ({ id: "keep" }),
+      deleteMany: async () => { deletes++; },
+    },
+    courseLessonProgress: { count: async () => 0 },
+    courseEnrollment: { count: async () => 1 },
+    entitlement: { count: async () => 0 },
+  };
+  await assert.rejects(
+    updateCourseRecord("c", {
+      chapters: [{ id: "m", title: "Module", lessons: [{ id: "keep", title: "Leçon" }] }],
+    }, { isAdmin: false }, tx as any),
+    /ne peut être supprimée/,
+  );
+  assert.equal(deletes, 0);
 });

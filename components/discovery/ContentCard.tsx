@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ArrowUpRight, BookOpen, FileDown, Play, Star } from "lucide-react";
 import type { ExplorerItem } from "@/lib/data/explorer";
 import { formatPricePair, type MoneyConfig } from "@/lib/data/currency";
+import { useDisplayCurrency } from "@/lib/store/useDisplayCurrency";
 import { FavoriteButton } from "@/components/ui/FavoriteButton";
 import { ContentCover } from "./ContentCover";
 import styles from "./content-card.module.css";
@@ -29,10 +30,12 @@ function DiscoveryProductCard(props: CardProps) {
 function CardLayout({ item, money, variant = "standard", mark, icon: Icon }: CardProps & {
   mark: string; icon: typeof BookOpen;
 }) {
+  const { currency } = useDisplayCurrency();
+  const displayMoney = { ...money, displayCurrency: currency };
   const course = item.kind === "course";
-  const price = formatPricePair(item.price, money);
+  const price = formatPricePair(item.price, displayMoney);
   const promotion = !item.isFree && item.originalPrice && item.originalPrice > item.price
-    ? formatPricePair(item.originalPrice, money)
+    ? formatPricePair(item.originalPrice, displayMoney)
     : null;
   const hasRating = item.reviewsCount > 0 && item.rating > 0 && item.rating <= 5;
   const rating = hasRating ? new Intl.NumberFormat("fr", { maximumFractionDigits: 1, minimumFractionDigits: 1 }).format(item.rating) : null;

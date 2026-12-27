@@ -3,14 +3,13 @@
 // ------------------------------------------------------------
 // • Nettoyage des fichiers R2 « orphelins » : envoyés sur le stockage
 //   mais jamais enregistrés en base (formulaire abandonné, erreur réseau…).
-//   Règle : JAMAIS avant 24 h, et mode simulation par défaut.
+//   Règle : audit non destructif, au-delà de 24 h. Aucun effacement par heuristique.
 // • Purge des compteurs de limitation de débit expirés
 //   (`rate_limit_counters`) pour éviter une croissance illimitée.
 // ============================================================
 
 import { prisma } from "@/lib/prisma";
-import { deleteFromR2 } from "@/lib/services/r2Storage";
-import { markStorageObjectDeleted } from "@/lib/server/storageInventory";
+import { requiresRetentionAudit } from "@/lib/data/storageRetention";
 
 /** Âge minimal avant toute suppression réelle (garde-fou absolu). */
 export const MIN_AGE_HOURS = 24;
@@ -97,6 +96,7 @@ export async function collectReferencedKeys(): Promise<{
 
 export interface StorageCleanupReport {
   dryRun: boolean;
+  deletionBlocked: boolean;
   minAgeHours: number;
   scannedObjects: number;
   referencedKeys: number;
@@ -116,15 +116,19 @@ export function clampMinAgeHours(value: number | undefined): number {
 }
 
 /**
- * Détecte (et supprime si `dryRun === false`) les fichiers R2 sans référence
- * en base, plus anciens que `minAgeHours`.
+ * Détecte des candidats R2 sans référence visible et plus anciens que
+ * `minAgeHours`. Toute demande de suppression physique reste bloquée tant
+ * qu’un index de référence exhaustif n’est pas disponible.
  */
 export async function cleanupStorage(options: {
   dryRun: boolean;
   minAgeHours: number;
 }): Promise<StorageCleanupReport> {
   const startedAt = Date.now();
-  const dryRun = options.dryRun !== false;
+  // A heuristic scan can miss JSON, archives, capped columns and failed queries.
+  // Negative evidence is never sufficient for irreversible deletion. Report only.
+  const deletionBlocked = options.dryRun === false;
+  const dryRun = true;
   const minAgeHours = clampMinAgeHours(options.minAgeHours);
   const cutoff = new Date(Date.now() - minAgeHours * 60 * 60 * 1000);
 
@@ -140,6 +144,7 @@ export async function cleanupStorage(options: {
   } catch {
     return {
       dryRun,
+      deletionBlocked,
       minAgeHours,
       scannedObjects: 0,
       referencedKeys: 0,
@@ -155,6 +160,7 @@ export async function cleanupStorage(options: {
   if (candidates.length === 0) {
     return {
       dryRun,
+      deletionBlocked,
       minAgeHours,
       scannedObjects: 0,
       referencedKeys: 0,
@@ -171,25 +177,18 @@ export async function cleanupStorage(options: {
   const { keys: referenced, scannedColumns } = await collectReferencedKeys();
 
   // 3. Orphelins = ni dans la base, ni trop récents.
-  const orphans = candidates.filter((item) => !referenced.has(normalizeStorageKey(item.key)));
+  // Legacy lessons, private drafts and retained versions require a separate reference audit.
+  const orphans = candidates.filter(item => {
+    const key = normalizeStorageKey(item.key);
+    return key && !requiresRetentionAudit(key.split("/")[0]) && !referenced.has(key);
+  });
 
-  let deletedCount = 0;
-  let errorCount = 0;
-
-  if (!dryRun) {
-    for (const orphan of orphans) {
-      try {
-        await deleteFromR2(orphan.key);
-        await markStorageObjectDeleted(orphan.key);
-        deletedCount += 1;
-      } catch {
-        errorCount += 1;
-      }
-    }
-  }
+  const deletedCount = 0;
+  const errorCount = 0;
 
   return {
     dryRun,
+    deletionBlocked,
     minAgeHours,
     scannedObjects: candidates.length,
     referencedKeys: referenced.size,

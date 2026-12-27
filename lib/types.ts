@@ -533,6 +533,9 @@ export interface MarketplaceOrder {
   storeName: string;
   productId?: string;
   productTitle: string;
+  /** Exact provider settlement amount (minor units) when available, independent of the user's display preference. */
+  currency?: string;
+  totalMinor?: number;
   amountUsd: number;
   platformCommissionUsd: number; // e.g., 10%
   /** Type de vente, pour l'application du taux de commission du bon domaine. */

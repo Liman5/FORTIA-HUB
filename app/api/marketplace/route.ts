@@ -1,3 +1,5 @@
+import { visibleProductsWhere } from "@/lib/server/ownership";
+import { canWriteDomain } from "@/lib/shared/adminRoles";
 import { NextRequest } from "next/server";
 import { jsonSafe } from "@/lib/server/json";
 import { prisma } from "@/lib/prisma";
@@ -30,7 +32,7 @@ export async function GET(req: NextRequest) {
   // de session) : le contenu est alors identique pour tous, et c'est la route
   // la plus appelée au démarrage. Un membre connecté n'est jamais servi
   // depuis ce cache (il peut voir des brouillons de son propre espace).
-  const hasSession = Boolean(req.cookies.get("fh_session")?.value);
+  const hasSession = Boolean(req.cookies.get("fh_session")?.value || req.headers.get("Authorization"));
   const cached = hasSession ? null : readResponseCache(cacheKey);
   if (cached) {
     return new Response(cached, {
@@ -56,8 +58,8 @@ export async function GET(req: NextRequest) {
     const isAnonymous = !viewer && !admin;
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const where: any = {};
-    if (isAnonymous) where.isPublished = true;
+    const canManage = !!admin && canWriteDomain(admin.role,"content");
+    const where: any = { AND: [visibleProductsWhere(viewer?.id,viewer?.email,canManage)] };
     if (storeId) where.storeId = storeId;
     if (type) where.type = type;
     if (q) {
@@ -83,12 +85,12 @@ export async function GET(req: NextRequest) {
 
     // Les coordonnées de retrait (Wave / OM / IBAN / USDT) ne sortent JAMAIS ici
     const publicStores = projectMarketplaceStores(stores, {
-      id: viewer?.id, email: viewer?.email, isAdmin: !!admin,
+      id: viewer?.id, email: viewer?.email, isAdmin: canManage,
     });
 
     const safeProducts = toPublicProducts(products as Record<string, any>[], {
       viewerId: viewer?.id,
-      isAdmin: !!admin,
+      isAdmin: canManage,
     });
 
     const response = jsonSafe({
@@ -105,7 +107,7 @@ export async function GET(req: NextRequest) {
 
     // Mise en cache réservée aux visiteurs anonymes (jamais pour un membre).
     const body = await response.text();
-    if (isAnonymous) writeResponseCache(cacheKey, body);
+    if (!hasSession) writeResponseCache(cacheKey, body);
 
     return new Response(body, {
       headers: { "Content-Type": "application/json", "X-Cache": isAnonymous ? "MISS" : "BYPASS" },

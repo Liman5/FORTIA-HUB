@@ -1,0 +1,64 @@
+name: FORTIA Android
+on:
+  workflow_dispatch:
+    inputs:
+      bundle:
+        description: Générer aussi un AAB signé
+        type: boolean
+        default: false
+  release:
+    types: [published]
+  pull_request:
+    paths: ['mobile/**', '.github/workflows/fortia-android.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      DATABASE_URL: postgresql://test:test@localhost:5432/fortia_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - run: npm ci && npx cap sync android
+        working-directory: mobile
+      - run: bash gradlew :app:testDebugUnitTest :app:assembleDebug
+        working-directory: mobile/android
+      - if: github.event_name == 'workflow_dispatch' && inputs.bundle && github.ref == 'refs/heads/main'
+        working-directory: mobile/android
+        env:
+          STORE_BASE64: ${{ secrets.FORTIA_KEYSTORE_BASE64 }}
+          FORTIA_STORE_PASSWORD: ${{ secrets.FORTIA_STORE_PASSWORD }}
+          FORTIA_KEY_ALIAS: ${{ secrets.FORTIA_KEY_ALIAS }}
+          FORTIA_KEY_PASSWORD: ${{ secrets.FORTIA_KEY_PASSWORD }}
+        run: |
+          set -eu
+          export FORTIA_KEYSTORE="$RUNNER_TEMP/fortia.jks"
+          trap 'rm -f "$FORTIA_KEYSTORE"' EXIT
+          test -n "$STORE_BASE64"
+          printf '%s' "$STORE_BASE64" | base64 --decode > "$FORTIA_KEYSTORE"
+          bash gradlew --no-daemon :app:bundleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fortia-android-${{ github.sha }}
+          path: |
+            mobile/android/app/build/outputs/apk/debug/*.apk
+            mobile/android/app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
+          retention-days: 7

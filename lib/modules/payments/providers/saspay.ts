@@ -18,7 +18,7 @@
 // ============================================================
 
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import { currencyExponent, fromMinorUnits, normalizeCurrency, toMinorUnits } from "../money";
+import { currencyExponent, fromMinorUnits, normalizeCurrency, strictCurrency, strictMinorFromMajor } from "../money";
 import {
   PaymentError,
   type CreateCheckoutInput,
@@ -191,6 +191,11 @@ export async function fetchSaspayCheckoutSession(
   }
 }
 
+/** The retrieved provider session must be the locally created session, with its exact metadata and requested amount. */
+export function verifiedSaspaySession(session:SaspayCheckoutSession, payment:{id:string;providerRef:string|null;amountMinor:number;currency:string}): boolean {
+  const currency=strictCurrency(session.currency);
+  return !!payment.providerRef && session.id===payment.providerRef && String(session.metadata.paymentId||"")===payment.id && !!currency && currency===strictCurrency(payment.currency) && strictMinorFromMajor(session.amount,currency)===payment.amountMinor && (session.status.toUpperCase()==="PAID"||session.transactionStatus.toUpperCase()==="SUCCESS");
+}
 export const saspayProvider: PaymentProvider = {
   code: "saspay",
   label: "Mobile Money / Carte (SasPay)",
@@ -301,8 +306,8 @@ export const saspayProvider: PaymentProvider = {
         : {}
     ) as Record<string, unknown>;
 
-    const currency = data.currency ? normalizeCurrency(String(data.currency)) : undefined;
-    const amountMinor = currency ? toMinorUnits(data.amount, currency) : undefined;
+    const currency = strictCurrency(data.currency) || undefined;
+    const amountMinor = strictMinorFromMajor(data.amount,currency);
     const metadata = (
       data.metadata && typeof data.metadata === "object"
         ? data.metadata

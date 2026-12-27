@@ -7,8 +7,8 @@
 // automatiquement par Vercel Cron) ou `x-cron-secret: <CRON_SECRET>`.
 // Sans `CRON_SECRET` configuré, la route refuse tout (503).
 //
-// MODE SIMULATION PAR DÉFAUT : rien n'est supprimé tant que `apply=1`
-// (ou `dryRun=0`) n'est pas demandé explicitement.
+// STOCKAGE : audit non destructif. Même `apply=1` ne peut pas autoriser
+// un effacement tant que les références historiques ne sont pas prouvées.
 // ============================================================
 
 import { NextRequest, NextResponse } from "next/server";
@@ -51,10 +51,12 @@ async function runMaintenance(req: NextRequest) {
   }
 
   const params = req.nextUrl.searchParams;
-  // Simulation active par défaut : seule une demande explicite supprime.
+  // L'option explicite est conservée pour signaler un effacement bloqué.
   const apply = params.get("apply") === "1" || params.get("dryRun") === "0";
   const minAgeHours = Number(params.get("minAgeHours") || MIN_AGE_HOURS);
 
+  const {releaseDue}=await import("@/lib/modules/academy/revenue");
+  if(!params.has("dryRun"))await releaseDue();
   const storage = await cleanupStorage({ dryRun: !apply, minAgeHours });
   const rateLimitDeleted = await purgeRateLimitCounters();
   // Abonnements et droits temporaires arrivés à échéance (toujours appliqué :
@@ -65,7 +67,9 @@ async function runMaintenance(req: NextRequest) {
 
   return NextResponse.json({
     success: true,
-    mode: apply ? "suppression" : "simulation",
+    mode: storage.dryRun ? "simulation" : "suppression",
+    storageDeletionBlocked: storage.deletionBlocked,
+    ...(storage.deletionBlocked ? { storageNotice: "Suppression physique suspendue : les références historiques doivent être vérifiées." } : {}),
     storage,
     rateLimitDeleted,
     payments,

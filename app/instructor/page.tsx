@@ -1,15 +1,6 @@
-import { AppShell } from "@/components/layout/AppShell";
-import { InstructorPage } from "@/components/pages/InstructorPage";
-
-export const metadata = {
-  title: "Espace Formateur | FORTIA HUB",
-  description: "Gérez votre centre de formation, vos cours et votre stockage vidéo.",
-};
-
-export default function Page() {
-  return (
-    <AppShell>
-      <InstructorPage />
-    </AppShell>
-  );
+import {redirect} from "next/navigation";
+export default async function Page({searchParams}:{searchParams:Promise<{tab?:string}>}){
+const {tab}=await searchParams;
+if(tab==="earnings")redirect("/professional/wallet");
+redirect("/professional?tab="+(tab&&["drafts","students","storage"].includes(tab)?tab:"courses"))
 }

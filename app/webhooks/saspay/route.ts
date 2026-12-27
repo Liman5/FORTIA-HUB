@@ -21,10 +21,11 @@ import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { paymentErrorResponse } from "@/lib/modules/payments/http";
-import { sameAmount, normalizeCurrency, toMinorUnits } from "@/lib/modules/payments/money";
+import { strictCurrency } from "@/lib/modules/payments/money";
 import { findPaymentByProviderRef } from "@/lib/modules/payments/payments";
 import { getPaymentProvider } from "@/lib/modules/payments/providers";
-import { fetchSaspayCheckoutStatus } from "@/lib/modules/payments/providers/saspay";
+import { fetchSaspayCheckoutStatus, fetchSaspayCheckoutSession, verifiedSaspaySession } from "@/lib/modules/payments/providers/saspay";
+import { PaymentError } from "@/lib/modules/payments/types";
 import type { ParsedProviderEvent } from "@/lib/modules/payments/types";
 import { handlePaymentWebhook } from "@/lib/modules/payments/webhooks";
 import { logger } from "@/lib/server/logger";
@@ -119,8 +120,8 @@ async function resolvePayment(event: ParsedProviderEvent): Promise<PaymentCandid
     if (
       event.amountMinor !== undefined &&
       event.currency &&
-      normalizeCurrency(event.currency) === normalizeCurrency(candidate.currency) &&
-      !sameAmount(event.amountMinor, event.currency, candidate.amountMinor, candidate.currency)
+      strictCurrency(event.currency) === strictCurrency(candidate.currency) &&
+      event.amountMinor !== candidate.amountMinor
     ) {
       continue;
     }
@@ -133,25 +134,6 @@ async function resolvePayment(event: ParsedProviderEvent): Promise<PaymentCandid
 
   return undefined;
 }
-
-/**
- * La session SasPay a-t-elle bien été créée par le serveur pour CE paiement,
- * au montant et à la devise de la commande ? (preuve locale, non falsifiable :
- * `gatewayResponse` est écrit par notre serveur, la metadata est signée).
- */
-function sessionMatchesPayment(payment: PaymentCandidate): boolean {
-  const gateway = (payment.gatewayResponse || {}) as Record<string, unknown>;
-  const metadata = (
-    gateway.metadata && typeof gateway.metadata === "object" ? gateway.metadata : {}
-  ) as Record<string, unknown>;
-
-  if (String(metadata.paymentId || "") !== payment.id) return false;
-  if (normalizeCurrency(String(gateway.currency || "")) !== normalizeCurrency(payment.currency)) {
-    return false;
-  }
-  return toMinorUnits(gateway.amount, payment.currency) === payment.amountMinor;
-}
-
 
 /**
  * POST /webhooks/saspay
@@ -225,24 +207,31 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const payment = await resolvePayment(event);
-    const sessionVerified = payment ? sessionMatchesPayment(payment) : false;
-
-    if (payment && !sessionVerified) {
-      logger.warn("saspay.webhook.session_mismatch", {
-        paymentId: payment.id,
-        eventCurrency: event.currency || null,
-        eventAmountMinor: event.amountMinor ?? null,
-      });
+    const payment=await resolvePayment(event);
+    let sessionVerified=false;let canonical=event;
+    if(event.type==="payment_succeeded" || event.type==="payment_failed"){
+      if(!payment?.providerRef)throw new PaymentError(409,"PAYMENT_REFERENCE_MISMATCH","Session SasPay introuvable.");
+      const raw=dataOf(event);
+      const refs=new Set([event.providerRef,String(raw.reference||""),String(raw.id||"")].filter(Boolean));
+      if(event.type==="payment_succeeded"){
+        const session=await fetchSaspayCheckoutSession(payment.providerRef);
+        if(!session||!verifiedSaspaySession(session,payment))throw new PaymentError(409,"PAYMENT_SESSION_UNVERIFIED","Montant, identité ou statut de la session SasPay non vérifié.");
+        // Bind the signed webhook to the transaction of this exact verified session, not just metadata from the body.
+        let associated=!!session.transactionReference&&refs.has(session.transactionReference);
+        if(!associated){const status=await fetchSaspayCheckoutStatus(payment.providerRef);associated=!!status&&[status.transactionId,status.transactionReference].some(ref=>!!ref&&refs.has(ref))&&(status.status.toUpperCase()==="PAID"||status.transactionStatus.toUpperCase()==="SUCCESS");}
+        if(!associated)throw new PaymentError(409,"PAYMENT_REFERENCE_MISMATCH","Transaction SasPay non associée à la session.");
+        const eventCurrency=strictCurrency(event.currency);const eventAmount=event.amountMinor;
+        if(!eventCurrency||!Number.isSafeInteger(eventAmount)||Number(eventAmount)<=0||(eventCurrency===strictCurrency(payment.currency)&&eventAmount!==payment.amountMinor))throw new PaymentError(409,"AMOUNT_MISMATCH","Montant reçu SasPay incohérent.");
+        sessionVerified=true;
+        canonical={...event,providerRef:payment.providerRef,paymentId:payment.id,amountMinor:payment.amountMinor,currency:payment.currency,metadata:{...event.metadata,verifiedProviderCharged:{amountMinor:eventAmount,currency:eventCurrency}}};
+      }else{
+        const status=await fetchSaspayCheckoutStatus(payment.providerRef);
+        if(!status||![status.transactionId,status.transactionReference].some(ref=>!!ref&&refs.has(ref)))throw new PaymentError(409,"PAYMENT_REFERENCE_MISMATCH","Échec SasPay non associé à la session.");
+        if(status.status.toUpperCase()==="PAID"||status.transactionStatus.toUpperCase()==="SUCCESS")canonical={...event,type:"ignored"};
+        else canonical={...event,providerRef:payment.providerRef,paymentId:payment.id};
+      }
     }
-
-    const result = await handlePaymentWebhook(PROVIDER_CODE, rawBody, req.headers, {
-      event,
-      paymentId: payment?.id,
-      // SasPay convertit la devise (USD → XOF) : le montant débité n'est plus
-      // comparable à la commande. On a vérifié la session ci-dessus.
-      skipAmountCheck: sessionVerified,
-    });
+    const result=await handlePaymentWebhook(PROVIDER_CODE,rawBody,req.headers,{event:canonical,paymentId:payment?.id});
 
     logger.info("saspay.webhook.accepted", {
       eventId: event.eventId,

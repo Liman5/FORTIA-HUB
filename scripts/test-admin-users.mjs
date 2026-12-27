@@ -1,14 +1,17 @@
+import { assertIsolatedTestEnvironment, assertTestServerIsolation } from "./guard-test-environment.mjs";
 // Tests HTTP réels de la gestion centralisée des utilisateurs.
-// Prérequis : serveur `next start -p 3100` + .env.local.
+// Prérequis : serveur `next start -p 3100` + variables de test isolées.
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { config } from "dotenv";
+
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { SignJWT } from "jose";
+assertIsolatedTestEnvironment({http:true});
+await assertTestServerIsolation();
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-config({ path: path.join(ROOT, ".env.local") });
+
 const BASE = process.env.BASE_URL || "http://localhost:3100";
 const SECRET = process.env.JWT_SECRET || "";
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_POOL_URL || process.env.DATABASE_URL }) });

@@ -158,6 +158,7 @@ function waitForPrompt(timeoutMs: number): Promise<boolean> {
 async function ensureServiceWorker(): Promise<ServiceWorkerRegistration | null> {
   if (typeof window === "undefined" || !("serviceWorker" in navigator)) return null;
   try {
+    if(navigator.userAgent.includes("FortiaAndroid/"))return null;
     const existing = await navigator.serviceWorker.getRegistration();
     if (existing) return existing;
     return await navigator.serviceWorker.register("/sw.js");

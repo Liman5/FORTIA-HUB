@@ -8,7 +8,8 @@ import type { ServicePackage } from "@/lib/types";
 import { FortiaArtwork } from "@/components/discovery/FortiaArtwork";
 import { IbxLightbox } from "@/components/ui/IbxLightbox";
 import { useAppStore } from "@/lib/store/AppStore";
-import { formatPricePair, resolveMoneyConfig } from "@/lib/data/currency";
+import { formatPricePair } from "@/lib/data/currency";
+import { useDisplayMoneyConfig } from "@/lib/store/useDisplayCurrency";
 import styles from "./services-agency.module.css";
 
 interface ServicesAgencyProps {
@@ -117,7 +118,7 @@ function ServiceCover({ service, image }: { service: ServicePackage; image?: str
 
 export function ServicesAgency({ services = [] }: ServicesAgencyProps) {
   const { siteContent } = useAppStore();
-  const money = resolveMoneyConfig(siteContent);
+  const money = useDisplayMoneyConfig(siteContent);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
   const [gallery, setGallery] = useState<{ images: string[]; index: number; title: string } | null>(null);

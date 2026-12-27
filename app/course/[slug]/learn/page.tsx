@@ -34,7 +34,7 @@ export default async function Page({
 
   const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(slug);
   const course = await prisma.course.findFirst({
-    where: { isPublished: true, moderationStatus:"ok", ...(uuid ? { OR: [{ slug }, { id: slug }] } : { slug }) },
+    where: { moderationStatus:"ok", ...(uuid ? { OR: [{ slug }, { id: slug }] } : { slug }) },
     select: { id: true,image:true, title: true, slug: true, categoryLabel: true, instructorId:true,instructorName: true, price: true, isPublished: true },
   });
   if (!course) notFound();
@@ -74,7 +74,10 @@ export default async function Page({
   ]);
 
   const [policy,summary]=await Promise.all([readPolicy(course.id),computeCourseProgress(viewer.id,course.id)]);
-  const serialized: LearnCourse = {policy,cover:course.image,
+  const prefix="academy:position:"+viewer.id+":"+course.id+":";
+ const positions=Object.fromEntries((await prisma.platformConfig.findMany({where:{key:{startsWith:prefix}}})).map(r=>[r.key.slice(prefix.length),r.value])) as NonNullable<LearnCourse["positions"]>;
+ const last=Object.keys(positions).sort((a,b)=>positions[b].at-positions[a].at)[0];
+ const serialized: LearnCourse = {positions,last,policy,cover:course.image,
     id: course.id, slug: course.slug, title: course.title, category: course.categoryLabel, instructor: publicCatalogueName([course.instructorName], "Équipe pédagogique"),
     chapters: chapters.map((chapter) => ({
       id: chapter.id, title: chapter.title,
@@ -84,7 +87,7 @@ export default async function Page({
           id: lesson.id, title: lesson.title, duration: lesson.duration, kind,
           content: kind === "article" ? lesson.content || (!/^(?:https?:|course-media)/.test(lesson.videoUrl)?lesson.videoUrl:"") : "",
           hasMedia: (kind === "audio" || kind === "video" || kind === "pdf") && Boolean(lesson.videoUrl.trim()),
-          videoProtected: kind === "video" && lesson.videoProtected,
+          videoProtected: ["video", "audio", "pdf"].includes(kind) && lesson.videoProtected,
         };
       }),
     })),

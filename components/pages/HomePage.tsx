@@ -9,7 +9,8 @@ import { useCatalog, useMarketplace } from "@/lib/store/domains/contexts";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { buildCategoryOptions, sortByPopularity } from "@/lib/data/courseCategories";
 import { buildProductCategories, NON_DIGITAL_TYPES } from "@/lib/data/productCategories";
-import { formatPricePair, resolveMoneyConfig, type MoneyConfig } from "@/lib/data/currency";
+import { formatPricePair, type MoneyConfig } from "@/lib/data/currency";
+import { useDisplayMoneyConfig } from "@/lib/store/useDisplayCurrency";
 import { ContentCard } from "@/components/discovery/ContentCard";
 import { FortiaArtwork } from "@/components/discovery/FortiaArtwork";
 import { storeHref } from "@/lib/data/storeSlug";
@@ -254,7 +255,7 @@ export function HomePage() {
   const { marketplaceProducts, freelances, stores } = useMarketplace();
   const { courses, trainingCenters, courseCategories } = useCatalog();
   const { platformLoaded, siteBanners, siteContent } = useAppStore();
-  const money = useMemo(() => resolveMoneyConfig(siteContent), [siteContent]);
+  const money = useDisplayMoneyConfig(siteContent);
   const banners = useMemo(() => prepareHomeBanners(siteBanners), [siteBanners]);
   const publishedCourses = useMemo(() => (courses || []).filter((course) => (course as { isPublished?: boolean }).isPublished !== false), [courses]);
   const products = useMemo(() => (marketplaceProducts || []).filter((product) => product?.isPublished && product.isApproved !== false && !NON_DIGITAL_TYPES.includes(String(product.type))), [marketplaceProducts]);

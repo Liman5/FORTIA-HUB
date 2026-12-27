@@ -30,6 +30,8 @@ import { AdminQuotesTab } from './admin/tabs/AdminQuotesTab';
 import { AdminCoursesTab } from './admin/courses/AdminCoursesTab';
 import { AdminProductsTab } from './admin/products/AdminProductsTab';
 import { AdminFeesTab } from './admin/fees/AdminFeesTab';
+import { ProfessionalAdmin } from "./professional/ProfessionalAdmin";
+import { SandboxFinanceAdmin } from "./professional/SandboxFinanceAdmin";
 import { AdminInstructorsTab } from './admin/instructors/AdminInstructorsTab';
 import { AdminMarketplaceTab } from './admin/marketplace/AdminMarketplaceTab';
 import { AdminSiteContentTab } from './admin/content/AdminSiteContentTab';
@@ -39,6 +41,9 @@ import { enhanceTitle, enhanceDescription, enhanceFeatures } from '../utils/aiEn
 import { getSignedUrl } from '../lib/services/clientUpload';
 import { apiWritePlatform } from '../lib/services/platformWrite';
 import { useAppStore } from '@/lib/store/AppStore';
+import { summarizeAdminFinancials } from '@/lib/data/adminFinancialStats';
+import { formatDisplayUsd } from '@/lib/data/currency';
+import { useDisplayMoneyConfig } from '@/lib/store/useDisplayCurrency';
 import { useCatalog } from '@/lib/store/domains/contexts';
 import { SuccessConfirmationModal } from './SuccessConfirmationModal';
 import { 
@@ -260,24 +265,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   // Calculate Marketplace metrics - Memoized for performance
-  const totalMarketplaceVolumeUsd = useMemo(() => {
-    // Volume réel : somme des commandes + revenu des boutiques (pas de valeur factice)
-    // Les montants renvoyés par l'API sont des Decimal sérialisés en CHAÎNE :
-    // sans Number(), `sum + "25"` produisait « 02525… » (chiffres irréels).
-    return (marketplaceOrders || []).reduce(
-      (sum, o) => sum + (Number(o?.amountUsd) || 0),
-      0
-    );
-  }, [marketplaceOrders]);
-
-  /** Commissions RÉELLEMENT prélevées (champ enregistré sur chaque commande). */
-  const totalPlatformCommissionsUsd = useMemo(() => {
-    return (marketplaceOrders || []).reduce(
-      (sum, o) => sum + (Number(o?.platformCommissionUsd) || 0),
-      0
-    );
-  }, [marketplaceOrders]);
-
+  const adminFinancial = useMemo(() => summarizeAdminFinancials(marketplaceOrders || []), [marketplaceOrders]);
+  const totalMarketplaceVolumeUsd = adminFinancial.grossUsd;
+  const totalPlatformCommissionsUsd = adminFinancial.feeUsd;
+  const adminMoney = useDisplayMoneyConfig(siteContent);
   // Helpers de statut — accepte les deux formes (espace/accents = client, underscore = Supabase/Prisma)
   const isPending = (s?: string) => s === 'En attente' || s === 'En_attente';
   const isApproved = (s?: string) => s === 'Approuvé' || s === 'Approuve';
@@ -530,7 +521,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <span className="text-xs font-semibold">Chiffre d'Affaires</span>
               <DollarSign className="w-4 h-4 text-[#D69E25]" />
             </div>
-            <p className="text-2xl font-black text-[#D69E25]">${totalMarketplaceVolumeUsd.toLocaleString('en-US')}</p>
+            <p className="text-2xl font-black text-[#D69E25]">{formatDisplayUsd(totalMarketplaceVolumeUsd,adminMoney)}</p>
             <span className="text-[10px] text-emerald-400 font-bold">Revenus réels marketplace</span>
           </div>
 
@@ -692,10 +683,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               onSubmit={handleSaveSiteContent}
             />
           )}
+          {activeTab === 'marketplace' && <SandboxFinanceAdmin/>}
           {activeTab === 'marketplace' && (
             <AdminMarketplaceTab
               stores={stores}
               payoutRequests={payoutRequests}
+              siteContent={siteContent}
+              financialReviewCount={adminFinancial.review}
               totalMarketplaceVolumeUsd={totalMarketplaceVolumeUsd}
               totalPlatformCommissionsUsd={totalPlatformCommissionsUsd}
               pendingApplicationsCount={pendingApplicationsCount}
@@ -756,6 +750,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           )}
 
           {activeTab === 'quotes' && <AdminQuotesTab serviceQuotes={serviceQuotes} />}
+          {activeTab === 'instructors' && <ProfessionalAdmin/>}
           {activeTab === 'instructors' && (
             <AdminInstructorsTab
               trainingCenters={trainingCenters}

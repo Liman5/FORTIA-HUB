@@ -1,3 +1,4 @@
+import { allowsProductDelivery } from "@/lib/data/privateAttachmentPolicy";
 // ============================================================
 // FORTIA HUB — HANDLER D'ÉCRITURE : MARKETPLACE
 // ------------------------------------------------------------
@@ -52,12 +53,14 @@ export async function handleMarketplaceAction(
         ? uuidOrNull(data.vendorId) || store?.vendorId || undefined
         : requireActorUser(auth).id;
 
-      const id = await createProductRecord({ store, vendorId, data });
+      if(!auth.isAdmin && !allowsProductDelivery(data.downloadUrl,requireActorUser(auth).id))throw new WriteError(403,"Fichier livrable non autorisé : importez votre propre fichier.");
+      const id = await createProductRecord({ store, vendorId, data, isAdmin:auth.isAdmin });
       return NextResponse.json({ success: true, id });
     }
 
     case "update-product": {
-      await assertProductAccess(auth, data.id);
+      const product=await assertProductAccess(auth, data.id);
+      if(!auth.isAdmin && data.downloadUrl!==undefined && !allowsProductDelivery(data.downloadUrl,requireActorUser(auth).id,product.id,product.downloadUrl))throw new WriteError(403,"Fichier livrable non autorisé : importez votre propre fichier.");
       const id = await updateProductRecord(String(data.id), data, {
         isAdmin: auth.isAdmin,
       });

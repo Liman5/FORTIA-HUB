@@ -9,11 +9,13 @@ export function KycDocumentViewer({
   label,
   locked = false,
   onDelete,
+  kycUnlockToken,
 }: {
   url?: string;
   label: string;
   locked?: boolean;
   onDelete?: () => void;
+  kycUnlockToken?: string;
 }) {
   const [signedUrl, setSignedUrl] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(!!url);
@@ -43,7 +45,7 @@ export function KycDocumentViewer({
 
     // Clé R2 privée → URL signée (l'admin est autorisé par son jeton)
     setLoading(true);
-    getSignedUrl(url).then((res) => {
+    getSignedUrl(url, 900, kycUnlockToken).then((res) => {
       if (cancelled) return;
       if (res.success && res.url) {
         setSignedUrl(res.url);
@@ -57,7 +59,7 @@ export function KycDocumentViewer({
     return () => {
       cancelled = true;
     };
-  }, [url, locked]);
+  }, [url, locked, kycUnlockToken]);
 
   const isPdf = /\.pdf(\?|$)/i.test(String(url || "")) || /\.pdf(\?|$)/i.test(String(signedUrl || ""));
 

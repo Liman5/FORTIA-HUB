@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { useTheme } from "@/lib/store/ThemeProvider";
 import { Logo } from "@/components/Logo";
+import { CurrencySelector } from "@/components/ui/CurrencySelector";
 import { Bell, Sun, Moon, LogOut, ShieldCheck, Clock, Wifi } from "lucide-react";
 import { AppNotification } from "@/lib/types";
 
@@ -65,10 +66,10 @@ export function AdminHeader({
 
   return (
     <header className="admin-header-protected sticky top-0 z-40 bg-[#021231]/95 backdrop-blur-md border-b border-[#D69E25]/30 shadow-xl navbar-header">
-      <div className="px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+      <div className="px-2 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-1.5 sm:gap-3">
         {/* Logo + badge admin */}
         <div className="flex items-center gap-3 min-w-0">
-          <Logo variant="light" size="md" />
+          <Logo variant="light" size="md" className="!px-0 max-[360px]:[&_.fortia-logo-sub]:hidden max-[360px]:[&_.fortia-logo-text]:text-sm max-[360px]:gap-1" />
           <span className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 bg-[#D69E25]/15 border border-[#D69E25]/40 rounded-lg">
             <ShieldCheck className="w-3.5 h-3.5 text-[#D69E25]" />
             <span className="text-[10px] font-black text-[#D69E25] uppercase tracking-wider">Admin</span>
@@ -88,9 +89,10 @@ export function AdminHeader({
         </div>
 
         {/* Actions */}
-        <div className="flex items-center gap-1.5 sm:gap-2">
+        <div className="flex items-center gap-1 sm:gap-2">
+          <CurrencySelector compact className="shrink-0" />
           {/* Horloge mobile compacte */}
-          <div className="md:hidden px-2 py-1 bg-[#011D46]/80 border border-[#D69E25]/30 rounded-lg">
+          <div className="hidden sm:block md:hidden px-2 py-1 bg-[#011D46]/80 border border-[#D69E25]/30 rounded-lg">
             <span className="text-[11px] font-black text-white tabular-nums">
               {now
                 ? now.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })
@@ -102,7 +104,7 @@ export function AdminHeader({
           <div className="admin-notif-container relative">
             <button
               onClick={() => setIsNotifOpen(!isNotifOpen)}
-              className="p-2 rounded-xl bg-[#011D46]/80 text-slate-200 hover:text-[#D69E25] border border-[#D69E25]/30 transition shadow"
+              className="p-1.5 sm:p-2 rounded-xl bg-[#011D46]/80 text-slate-200 hover:text-[#D69E25] border border-[#D69E25]/30 transition shadow"
               title="Notifications"
             >
               <Bell className="w-4 h-4" />
@@ -162,7 +164,7 @@ export function AdminHeader({
           {/* Mode nuit / jour */}
           <button
             onClick={toggleTheme}
-            className="p-2 rounded-xl bg-[#011D46]/80 text-slate-200 hover:text-[#D69E25] border border-[#D69E25]/30 transition shadow"
+            className="p-1.5 sm:p-2 rounded-xl bg-[#011D46]/80 text-slate-200 hover:text-[#D69E25] border border-[#D69E25]/30 transition shadow"
             title={isDarkMode ? "Mode Jour" : "Mode Nuit"}
           >
             {isDarkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
@@ -171,7 +173,7 @@ export function AdminHeader({
           {/* Déconnexion */}
           <button
             onClick={onLogout}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-red-500/10 text-red-400 border border-red-500/30 hover:bg-red-500 hover:text-white transition shadow"
+            className="flex items-center gap-1.5 px-2 sm:px-3 py-2 rounded-xl bg-red-500/10 text-red-400 border border-red-500/30 hover:bg-red-500 hover:text-white transition shadow"
             title="Se déconnecter"
           >
             <LogOut className="w-4 h-4" />

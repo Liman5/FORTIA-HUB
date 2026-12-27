@@ -23,6 +23,7 @@ import type {
   UserProfile,
 } from "@/lib/types";
 import { apiWritePlatform } from "@/lib/services/platformWrite";
+import { detachNativePushForLogout } from "@/lib/services/nativePush";
 
 export interface AuthDomainDeps {
   setNotifications: React.Dispatch<React.SetStateAction<AppNotification[]>>;
@@ -364,7 +365,11 @@ export function useAuthDomain({ setNotifications }: AuthDomainDeps) {
     try {
       // Révoque la session JWT côté serveur (cookie HttpOnly) — best-effort :
       // même si la requête échoue, la session locale est nettoyée.
-      fetch("/api/auth/session", { method: "DELETE" }).catch(() => {});
+      const nativePushToken = detachNativePushForLogout();
+      fetch("/api/auth/session", {
+        method: "DELETE",
+        ...(nativePushToken ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nativePushToken }) } : {}),
+      }).catch(() => {});
       localStorage.removeItem("fortia_user_logged_in");
       localStorage.removeItem("fortia_user_profile");
     } catch (e) {}

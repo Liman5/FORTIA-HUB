@@ -7,7 +7,7 @@ export default tseslint.config(
     ignores: [
       ".next/**",
       "node_modules/**",
-      "public/**",
+      "public/**","mobile/android/**",
       "old-src/**",
       "scripts/**",
       "prisma/migrations/**",

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { logger } from "@/lib/server/logger";
 import { NextRequest, NextResponse } from "next/server";
 import {
@@ -13,6 +14,7 @@ import {
   getStorageActor,
   parseStorageKey,
   canWriteKey,
+  scopeUploadEntity,
 } from "@/lib/server/storageAccess";
 import { recordStorageObject } from "@/lib/server/storageInventory";
 
@@ -164,7 +166,7 @@ export async function POST(req: NextRequest) {
     const folder = String(body.folder || R2_BUCKETS.COURSE_MEDIA);
     const fileName = String(body.fileName || "");
     const contentType = String(body.contentType || "").toLowerCase();
-    const entityId = String(body.entityId || "");
+    const entityId = scopeUploadEntity(actor, folder, String(body.entityId || ""));
     const size = Number(body.size || 0);
 
     if (!fileName || !entityId) {
@@ -191,7 +193,7 @@ export async function POST(req: NextRequest) {
     if (!rules) {
       return NextResponse.json({ error: `Dossier '${folder}' non autorisé.` }, { status: 400 });
     }
-    if (size <= 0) {
+    if (!Number.isSafeInteger(size) || size <= 0) {
       return NextResponse.json({ error: "Taille du fichier invalide" }, { status: 400 });
     }
 
@@ -250,7 +252,7 @@ export async function POST(req: NextRequest) {
 
     // Clé stable = mêmes conventions que l'upload classique (timestamp + nom sûr)
     const safeName = sanitizeFileName(fileName);
-    const key = buildR2Key(folder, entityId, `${Date.now()}-${safeName}`);
+    const key = buildR2Key(folder, entityId, `${randomUUID()}-${safeName}`);
 
     // ====== AUTORISATION (droits sur la ressource ciblée) ======
     const parsed = parseStorageKey(key);
@@ -265,7 +267,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const uploadUrl = await getPresignedUploadUrl(key, contentType, 3600);
+    const uploadUrl = await getPresignedUploadUrl(key, contentType, 600, size);
     // Aucune URL publique pour un dossier privé (KYC, livrables, vidéos)
     const publicUrl = isPublicFolder(folder) ? getPublicObjectUrl(key) : "";
 

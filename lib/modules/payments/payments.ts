@@ -9,6 +9,7 @@ import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { fromMinorUnits } from "./money";
 import { getPaymentProvider } from "./providers";
+import { configuredProviderMode, livePaymentsEnabled } from "./providerMode";
 import { PaymentError, type CreateCheckoutResult } from "./types";
 
 const SENSITIVE_KEY = /secret|token|authorization|api[-_]?key|password/i;
@@ -81,6 +82,9 @@ export async function startPayment(input: StartPaymentInput): Promise<StartPayme
     );
   }
 
+  const mode=configuredProviderMode(provider.code);
+  if(mode==="unclassified" || (mode==="live" && !livePaymentsEnabled())) throw new PaymentError(503,"PAYMENT_MODE_NOT_AUTHORIZED","Mode de paiement non autorisé. Le mode réel doit être activé et vérifié explicitement.");
+
   const payment = await prisma.paymentTransaction.create({
     data: {
       orderId: order.id,
@@ -91,7 +95,7 @@ export async function startPayment(input: StartPaymentInput): Promise<StartPayme
       amountMinor: order.totalMinor,
       currency: order.currency,
       status: "En_attente",
-      gatewayResponse: {} as never,
+      gatewayResponse: {fortiaPaymentMode:mode} as never,
     },
   });
 
@@ -132,7 +136,7 @@ export async function startPayment(input: StartPaymentInput): Promise<StartPayme
     data: {
       providerRef: result.providerRef,
       checkoutUrl: result.checkoutUrl,
-      gatewayResponse: sanitizeGatewayPayload(result.raw) as never,
+      gatewayResponse: { ...(sanitizeGatewayPayload(result.raw) as Record<string,unknown>), fortiaPaymentMode:mode } as never,
     },
   });
 

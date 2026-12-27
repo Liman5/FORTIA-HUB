@@ -94,7 +94,7 @@ export async function resolveOrderItems(input: unknown): Promise<ResolvedPricing
     if (type === "course") {
       const id = requireUuid(raw?.id, "Formation");
       const course = await prisma.course.findFirst({
-        where: { id, isPublished: true },
+        where: { id, isPublished: true,moderationStatus:"ok" },
         select: { id: true, title: true, price: true, instructorId: true, centerId: true },
       });
       if (!course) {
@@ -164,6 +164,7 @@ export async function resolveOrderItems(input: unknown): Promise<ResolvedPricing
     if (type === "storage" || type === "feature") {
       const code = String(raw?.planCode || "").trim();
       if (!code) throw new PaymentError(400, "PLAN_REQUIRED", "Tarif requis.");
+      if(type==="storage"&&!/^storage_\d+gb$/.test(code)) throw new PaymentError(400,"STORAGE_PLAN","Offre de stockage non valide.");
       const plan = await prisma.pricePlan.findFirst({
         where: { code, isActive: true },
       });
@@ -182,7 +183,7 @@ export async function resolveOrderItems(input: unknown): Promise<ResolvedPricing
         currency,
         metadata: {
           planCode: plan.code,
-          gb: Number((plan.metadata as { gb?: number })?.gb || 0),
+          gb: type==="storage"?parseInt(plan.code.slice(8)):0,
           centerId: String(raw.centerId || ""),
         },
       });

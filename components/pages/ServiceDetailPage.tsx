@@ -16,6 +16,8 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { useAppStore } from "@/lib/store/AppStore";
+import { useDisplayMoneyConfig } from "@/lib/store/useDisplayCurrency";
+import { formatDisplayUsd } from "@/lib/data/currency";
 import { ServicePackage } from "@/lib/types";
 
 /**
@@ -26,7 +28,8 @@ import { ServicePackage } from "@/lib/types";
  */
 export function ServiceDetailPage() {
   const params = useParams<{ id: string }>();
-  const { services, addToCart } = useAppStore();
+  const { services, addToCart, siteContent } = useAppStore();
+  const money = useDisplayMoneyConfig(siteContent);
   const [active, setActive] = useState(0);
   const [zoom, setZoom] = useState(false);
 
@@ -177,7 +180,7 @@ export function ServiceDetailPage() {
               <div>
                 <p className="text-[10px] uppercase tracking-wide text-slate-400">À partir de</p>
                 <p className="text-xl font-black text-[#D69E25]">
-                  ${Number(service.startingPrice) || 0}
+                  {formatDisplayUsd(Number(service.startingPrice) || 0, money)}
                 </p>
               </div>
               <div className="h-8 w-px bg-white/10" />
@@ -212,7 +215,7 @@ export function ServiceDetailPage() {
                 {(service.options || []).map((opt, i) => (
                   <div key={i} className="flex items-center justify-between gap-2 text-[11px]">
                     <span className="text-slate-300">{opt.name}</span>
-                    <span className="font-black text-[#D69E25]">+${Number(opt.price) || 0}</span>
+                    <span className="font-black text-[#D69E25]">+{formatDisplayUsd(Number(opt.price) || 0, money)}</span>
                   </div>
                 ))}
               </div>

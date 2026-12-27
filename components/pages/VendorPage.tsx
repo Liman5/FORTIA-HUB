@@ -11,6 +11,7 @@ import { VendorDashboard } from "@/components/VendorDashboard";
 import { ReviewsManagerPanel } from "@/components/reviews/ReviewsManagerPanel";
 import { fetchUnreadSummary } from "@/lib/services/messagingClient";
 import { storeHref } from "@/lib/data/storeSlug";
+import { professionalOwnsStore } from "@/lib/data/professional";
 import styles from "@/components/vendor-workspace.module.css";
 
 const subscribeToHydration = () => () => {};
@@ -34,7 +35,7 @@ function VendorGate({
     <div className={`${styles.page} ${styles.gate}`}>
       <section className={styles.gateCard}>
         <span className={styles.gateIcon} aria-hidden="true">{pending ? <Clock3 size={19} /> : <Lock size={19} />}</span>
-        <span className={styles.kicker}>Fortia Hub · Espace vendeur</span>
+        <span className={styles.kicker}>Fortia Hub · Produits numériques</span>
         <h1>{title}</h1>
         <p>{children}</p>
         <button type="button" className={styles.primary} onClick={onAction}>{label}</button>
@@ -43,7 +44,7 @@ function VendorGate({
   );
 }
 
-export function VendorPage() {
+export function VendorPage({section="products",available=0,storeId}:{section?:string;available?:number;storeId?:string}={}) {
   const { isUserLoggedIn, userProfile } = useAuth();
   const { platformLoaded } = useAppStore();
   const { stores, marketplaceProducts, marketplaceOrders, payoutRequests, addProduct, updateProduct, deleteProduct, updateStore, requestPayout } = useMarketplace();
@@ -96,13 +97,9 @@ export function VendorPage() {
   }
 
   // L'espace propriétaire ne retombe jamais sur une boutique consultée.
-  const userEmail = (userProfile?.email || "").trim().toLowerCase();
-  const myStore = userEmail
-    ? stores.find((s) => s.ownerEmail?.trim().toLowerCase() === userEmail && s.status === "active") || null
-    : null;
-  const myPendingStore = userEmail
-    ? stores.find((s) => s.ownerEmail?.trim().toLowerCase() === userEmail && s.status === "pending") || null
-    : null;
+  const identity={id:userProfile?.id||"",email:userProfile?.email||""};
+  const myStore = stores.find((s) => (!storeId || s.id === storeId) && professionalOwnsStore(s,identity) && s.status === "active") || null;
+  const myPendingStore = stores.find((s) => (!storeId||s.id===storeId)&&professionalOwnsStore(s,identity) && s.status === "pending") || null;
 
   if (!myStore && myPendingStore) {
     return (
@@ -124,8 +121,8 @@ export function VendorPage() {
     <div className={styles.page}>
       <div className={styles.container}>
         <div className={styles.spaceBar}>
-          <span className={styles.kicker}>Fortia Hub · Espace vendeur</span>
-          <nav className={styles.topTabs} aria-label="Espace vendeur">
+          <span className={styles.kicker}>Fortia Hub · Produits numériques</span>
+          <nav className={styles.topTabs} aria-label="Produits numériques">
             <button type="button" aria-pressed={spaceTab === "dashboard"} onClick={() => setSpaceTab("dashboard")}>
               <Store size={14} aria-hidden="true" /> Ma boutique
             </button>
@@ -141,16 +138,16 @@ export function VendorPage() {
       </div>
 
       {spaceTab === "dashboard" ? (
-        <VendorDashboard
+        <VendorDashboard section={section} available={available}
           store={myStore}
           products={marketplaceProducts.filter(
-            (p) => p.storeId === myStore.id || p.storeName === myStore.name
+            (p) => p.storeId === myStore.id
           )}
           orders={marketplaceOrders.filter(
-            (o) => o.storeId === myStore.id || o.storeName === myStore.name
+            (o) => o.storeId === myStore.id
           )}
           payoutRequests={payoutRequests.filter(
-            (p) => p.storeId === myStore.id || p.storeName === myStore.name
+            (p) => p.storeId === myStore.id
           )}
           onAddProduct={addProduct}
           onUpdateProduct={updateProduct}

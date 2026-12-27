@@ -85,6 +85,7 @@ export async function fetchPaymentProviders(): Promise<PaymentProvidersResponse>
 
 export async function createCheckout(input: CheckoutRequest): Promise<CheckoutResponse> {
   try {
+    if(typeof navigator!=="undefined"&&navigator.userAgent.includes("FortiaAndroid/"))throw Error("Achats indisponibles sur Android.");
     const response = await fetch("/api/payments/checkout", {
       method: "POST",
       headers: { "Content-Type": "application/json" },

@@ -62,6 +62,12 @@ export async function DELETE(request: NextRequest) {
   try {
     // Notification de sécurité AVANT de révoquer (on a encore l'identité).
     const currentUser = await getCurrentUser(request).catch(() => null);
+    // Only remove this device's token, under the authenticated session identity.
+    const body = await request.json().catch(() => null);
+    const token = typeof body?.nativePushToken === "string" ? body.nativePushToken.trim() : "";
+    if (currentUser?.id && token.length >= 40 && token.length <= 4096) {
+      await prisma.fcmToken.deleteMany({ where: { token, userId: currentUser.id, platform: "android" } }).catch(() => null);
+    }
     await revokeSession(request);
     if (currentUser?.id) {
       await notifyUser(currentUser.id, {

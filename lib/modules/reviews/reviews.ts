@@ -10,6 +10,7 @@
 // ============================================================
 
 import { prisma } from "@/lib/prisma";
+import { ownedProductsWhere } from "@/lib/server/ownership";
 import { AppError } from "@/lib/server/errors";
 import { hasEntitlement } from "@/lib/modules/payments/entitlements";
 import { notifyUser } from "@/lib/services/notifyUser";
@@ -89,13 +90,13 @@ async function loadTarget(type: ReviewTargetType, targetId: string): Promise<Tar
   return {
     id: product.id,
     title: product.title,
-    ownerIds: [product.vendorId, product.store?.vendorId].filter(Boolean) as string[],
-    ownerEmails: [product.store?.ownerEmail].filter(Boolean) as string[],
+    ownerIds: [product.vendorId || product.store?.vendorId].filter(Boolean) as string[],
+    ownerEmails: !product.vendorId && !product.store?.vendorId ? [product.store?.ownerEmail].filter(Boolean) as string[] : [],
   };
 }
 
 export function isTargetOwner(target: TargetInfo, actor: ReviewActor): boolean {
-  if (target.ownerIds.includes(actor.id)) return true;
+  if (target.ownerIds.length) return target.ownerIds.includes(actor.id);
   const email = String(actor.email || "").toLowerCase();
   return !!email && target.ownerEmails.some((entry) => String(entry).toLowerCase() === email);
 }
@@ -555,13 +556,7 @@ export async function listManageableReviews(
   } else {
     const email = String(actor.email || "").toLowerCase();
     const products = await prisma.product.findMany({
-      where: {
-        OR: [
-          { vendorId: actor.id },
-          { store: { vendorId: actor.id } },
-          ...(email ? [{ store: { ownerEmail: email } }] : []),
-        ],
-      },
+      where: ownedProductsWhere(actor.id,email),
       select: { id: true, title: true },
     });
     ids = products.map((row) => row.id);

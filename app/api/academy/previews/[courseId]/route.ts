@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/services/authSession";
 import {
   deleteFromR2, existsInR2, getSignedDownloadUrl, getSizedPrivateUploadUrl,
-  isPrivateBucketConfigured, probePrivatePreviewMedia, readBoundedPrivateObject, uploadToR2,
+  studioHead,isPrivateBucketConfigured, probePrivatePreviewMedia, readBoundedPrivateObject, uploadToR2,
 } from "@/lib/services/r2Storage";
 import { markStorageObjectDeleted, recordStorageObject } from "@/lib/server/storageInventory";
 import { rateLimitPersistent } from "@/lib/server/rateLimit";
@@ -47,7 +47,9 @@ export async function GET(request: NextRequest, context: Context) {
       if (!isPrivateBucketConfigured()) return mediaNotReady();
     } else if (!canShowPublicPreview(course) || !isPrivateBucketConfigured()) return missing();
 
-    const key = previewMediaKey(courseId);
+    const version=await prisma.platformConfig.findUnique({where:{key:"academy:demo:"+courseId}});
+ if(version){const key=String(version.value);if(!key||!key.startsWith("course-media/"))return missing();await studioHead(key);return reply({url:await getSignedDownloadUrl(key,600,{contentType:"video/mp4",disposition:"inline"})})}
+ const key = previewMediaKey(courseId);
     if (!await probePrivatePreviewMedia(key)) return missing();
     const url = await getSignedDownloadUrl(key, 600, { contentType: "video/mp4", disposition: "inline" });
     return reply({ url });
@@ -80,7 +82,7 @@ export async function POST(request: NextRequest, context: Context) {
     }
     if (action === "prepare") {
       if (typeof size !== "number" || !Number.isSafeInteger(size) || size < 128 || size > COURSE_PREVIEW_MAX_BYTES) {
-        return reply({ error: "Choisissez un fichier MP4 de 20 Mo maximum." }, 400);
+        return reply({ error: "Choisissez un fichier MP4 de 30 Mo maximum." }, 400);
       }
       const uploadTicket = randomUUID();
       const key = previewUploadKey(courseId, uploadTicket);
@@ -100,7 +102,7 @@ export async function POST(request: NextRequest, context: Context) {
     if (!await existsInR2(key)) return reply({ error: "Le fichier n’a pas été reçu." }, 404);
     try {
       const bytes = await readBoundedPrivateObject(key, COURSE_PREVIEW_MAX_BYTES, request.signal);
-      if (!bytes) return reply({ error: "Le fichier est vide ou dépasse 20 Mo." }, 422);
+      if (!bytes) return reply({ error: "Le fichier est vide ou dépasse 30 Mo." }, 422);
       let seconds: number;
       try { ({ seconds } = validateMp4Preview(bytes)); }
       catch (error) { return reply({ error: error instanceof Error ? error.message : "MP4 non valide." }, 422); }

@@ -1,6 +1,6 @@
 import { logger } from "@/lib/server/logger";
 import { NextRequest, NextResponse } from "next/server";
-import { getSignedDownloadUrl, existsInR2, isPrivateKey } from "@/lib/services/r2Storage";
+import { getSignedDownloadUrl, existsInR2, isPrivateKey, isPrivateBucketConfigured } from "@/lib/services/r2Storage";
 import {
   getStorageActor,
   parseStorageKey,
@@ -11,7 +11,7 @@ import {
 export const dynamic = "force-dynamic";
 
 /** Durée maximale d'une URL signée pour un fichier PRIVÉ (6 h). */
-const MAX_PRIVATE_TTL = 6 * 60 * 60;
+const MAX_PRIVATE_TTL = 15 * 60;
 /** Durée maximale pour une image publique (24 h). */
 const MAX_PUBLIC_TTL = 24 * 60 * 60;
 
@@ -46,6 +46,7 @@ export async function POST(req: NextRequest) {
 
     // ====== AUTORISATION ======
     if (isPrivate) {
+      if (!isPrivateBucketConfigured()) return NextResponse.json({error:"Stockage privé indisponible."},{status:503});
       const actor = await getStorageActor(req);
       if (!actor) {
         // Contenu GRATUIT : le livrable d'un produit publié à 0 est ouvert.
@@ -57,7 +58,7 @@ export async function POST(req: NextRequest) {
           );
         }
       } else {
-        const allowed = await canReadPrivateKey(actor, parsed);
+        const allowed = await canReadPrivateKey(actor, parsed, body?.kycUnlockToken);
         if (!allowed) {
           return NextResponse.json(
             { error: "Vous n'avez pas accès à ce fichier." },
@@ -69,7 +70,7 @@ export async function POST(req: NextRequest) {
 
     const maxTtl = isPrivate ? MAX_PRIVATE_TTL : MAX_PUBLIC_TTL;
     const expiresIn = Math.min(
-      Math.max(Number(body?.expiresInSeconds) || (isPrivate ? 3600 : 7200), 60),
+      Math.max(Number(body?.expiresInSeconds) || (isPrivate ? MAX_PRIVATE_TTL : 7200), 60),
       maxTtl
     );
 
@@ -94,7 +95,7 @@ export async function POST(req: NextRequest) {
       url: signedUrl,
       expiresIn,
       private: isPrivate,
-    });
+    },{headers:{"Cache-Control":"private,no-store"}});
   } catch (error: any) {
     logger.error("storage_signed_url_failed", { message: (error as Error)?.message });
     console.error("[R2 Signed URL] Erreur:", error);

@@ -1,4 +1,6 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import {readPolicy} from "@/lib/modules/academy/pedagogy";
+import {rateLimitPersistent} from "@/lib/server/rateLimit";
+import { scryptSync,createHash, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getLearnLessonKind, toSafeYoutubeEmbed } from "@/components/learning/learningModel";
 import { prisma } from "@/lib/prisma";
@@ -21,7 +23,7 @@ async function resolveLessonMedia(req: NextRequest, offline: boolean) {
   const lessonId = req.nextUrl.pathname.split("/").filter(Boolean).at(-1) || "";
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(lessonId)) throw notFoundError("Leçon introuvable.");
   const lesson = await prisma.courseLesson.findFirst({
-    where: { id: lessonId, chapter: { course: { isPublished: true } } },
+    where: { id: lessonId, chapter: { course: { moderationStatus:"ok" } } },
     select: {
       type: true, content: true, videoUrl: true, videoProtected: true, videoCodeHash: true,
       chapter: { select: { course: { select: { id: true, title: true, categoryLabel: true, price: true, isPublished: true, instructorId: true, centerId: true, center: { select: { ownerId: true } } } } } },
@@ -38,16 +40,18 @@ async function resolveLessonMedia(req: NextRequest, offline: boolean) {
   const youtube = kind === "video" ? toSafeYoutubeEmbed(reference) : null;
   if (offline) {
     await enforceRateLimit("academyProgress", req, user.id);
-    if (kind !== "video" || youtube) throw forbiddenError("Ce support ne peut pas être copié hors connexion.");
+    if ((await readPolicy(courseId)).offline===false || youtube) throw forbiddenError("Ce support ne peut pas être copié hors connexion.");
     if (lesson.videoProtected) {
       const body = await req.json().catch(() => null);
       const code = typeof body?.code === "string" ? body.code.trim() : "";
       if (!code || code.length > 200) throw new AppError(400, "OFFLINE_CODE_REQUIRED", "Saisissez le code fourni par le formateur.");
-      const expected = lesson.videoCodeHash.trim();
+      if(await rateLimitPersistent("academy:offline:"+user.id+":"+courseId,10,60000))throw new AppError(429,"LIMIT","Réessayez dans une minute.");
+ const hash=lesson.videoCodeHash.trim();const [,salt,stored]=hash.split(":");
+ const expected=hash.startsWith("s1:")?stored:hash;
       if (!/^[a-f0-9]{64}$/i.test(expected)) {
         throw forbiddenError("La copie hors connexion n’est pas configurée pour cette vidéo.");
       }
-      const digest = createHash("sha256").update(code).digest();
+      const digest = hash.startsWith("s1:")?scryptSync(code,salt,32):createHash("sha256").update(code).digest();
       if (!timingSafeEqual(digest, Buffer.from(expected, "hex"))) {
         throw forbiddenError("Le code fourni ne permet pas cette copie.");
       }
@@ -82,7 +86,7 @@ async function resolveLessonMedia(req: NextRequest, offline: boolean) {
       if (error instanceof AppError) throw error;
       throw new AppError(503, "LESSON_MEDIA_UNREACHABLE", "Le stockage de la leçon ne répond pas pour le moment.");
     }
-    return NextResponse.json({ success: true, url, kind, offline: kind === "video", expiresIn: 3600 }, { headers: noStore });
+    return NextResponse.json({ success: true, url, kind, offline: (await readPolicy(courseId)).offline!==false, expiresIn: 3600 }, { headers: noStore });
   }
   // Older public media links remain readable; no untrusted URL is fetched on the server.
   if (external && Number(course.price)===0 && isDirectExternalSupport(external, kind, parsed?.folder)) {

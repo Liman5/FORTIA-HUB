@@ -24,7 +24,8 @@ import {
 import { IbxLightbox } from "@/components/ui/IbxLightbox";
 import { FavoriteButton } from "@/components/ui/FavoriteButton";
 import { buildProductCategories, matchesProductCategory } from "@/lib/data/productCategories";
-import { formatFcfa, formatPricePair, resolveMoneyConfig } from "@/lib/data/currency";
+import { formatDisplayPrice, formatPricePair } from "@/lib/data/currency";
+import { useDisplayMoneyConfig } from "@/lib/store/useDisplayCurrency";
 import { useAppStore } from "@/lib/store/AppStore";
 
 interface DigitalShopProps {
@@ -75,7 +76,7 @@ export const DigitalShop: React.FC<DigitalShopProps> = ({
   onResetFilters,
 }) => {
   const { siteContent } = useAppStore();
-  const money = useMemo(() => resolveMoneyConfig(siteContent), [siteContent]);
+  const money = useDisplayMoneyConfig(siteContent);
 
   const [visibleCount, setVisibleCount] = useState(12);
   const [selectedFilter, setSelectedFilter] = useState<string>(initialFilter || "all");
@@ -438,7 +439,7 @@ export const DigitalShop: React.FC<DigitalShopProps> = ({
                       <div className={styles.footer}>
                         <p className={styles.price}>
                           {pricePair ? pricePair.primary : "Prix sur la fiche"}
-                          {isSale && <del>{formatFcfa(originalPrice, money.rate)}</del>}
+                          {isSale && <del>{formatDisplayPrice(originalPrice, money)}</del>}
                           {pricePair?.secondary && <small>{pricePair.secondary}</small>}
                         </p>
                         <div className={styles.actions}>

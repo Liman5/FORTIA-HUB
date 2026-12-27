@@ -1,3 +1,5 @@
+import { projectKycSubmission } from "@/lib/data/kycProjection";
+import { normalizeAdminRole } from "@/lib/shared/adminRoles";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin, unauthorizedResponse } from "@/lib/server/requireAdmin";
@@ -37,6 +39,10 @@ export async function GET(req: NextRequest) {
     return unauthorizedResponse("Accès réservé à l'administration.");
   }
 
+  const role = normalizeAdminRole(admin.role);
+  const all = role === "superadmin" || role === "general";
+  const finance = all || role === "financier";
+  const kyc = all || role === "kyc";
   try {
     const [
       marketplaceOrders,
@@ -61,7 +67,7 @@ export async function GET(req: NextRequest) {
       blogCategories,
       certificates,
     ] = await Promise.all([
-      prisma.marketplaceOrder.findMany({ orderBy: { createdAt: "desc" } }),
+      prisma.marketplaceOrder.findMany({ orderBy: { createdAt: "desc" }, include: { items: { select: { id: true, itemType: true, totalMinor: true, quantity: true } }, refunds: { select: { status: true } } } }),
       prisma.payoutRequest.findMany({ orderBy: { requestedAt: "desc" } }),
       prisma.kycSubmission.findMany({ orderBy: { submittedAt: "desc" } }),
       prisma.postPurchaseSupport.findMany({ orderBy: { submittedAt: "desc" } }),
@@ -70,7 +76,7 @@ export async function GET(req: NextRequest) {
       prisma.instructorCommission.findMany({ orderBy: { createdAt: "desc" } }),
       prisma.instructorStoragePurchase.findMany({ orderBy: { createdAt: "desc" } }),
       prisma.platformConfig.findMany({
-        where: { NOT: [{key:{startsWith:"academy:"}},{ key: { startsWith: "campaign-counts:" } }, { key: "campaigns:v2" }] },
+        where: { key: { in: ["public:seasonal-campaign"] } },
       }),
       prisma.store.findMany({ orderBy: { createdAt: "desc" } }),
       prisma.course.findMany({
@@ -110,32 +116,29 @@ export async function GET(req: NextRequest) {
         success: true,
         admin: { id: admin.id, email: admin.email, role: admin.role },
         data: {
-          marketplaceOrders,
-          payoutRequests,
+          marketplaceOrders: finance ? marketplaceOrders : [],
+          payoutRequests: finance ? payoutRequests : [],
           // 🔐 Le hash du code de verrouillage KYC ne quitte JAMAIS le serveur.
-          kycSubmissions: kycSubmissions.map((sub) => {
-            const { lockCodeHash, ...rest } = sub as typeof sub & { lockCodeHash?: string };
-            return { ...rest, isLocked: !!lockCodeHash };
-          }),
-          postPurchaseSupport,
-          vendorApplications,
-          serviceQuotes,
-          instructorCommissions,
-          instructorStoragePurchases,
-          platformConfig,
+          kycSubmissions: (kyc ? kycSubmissions : []).map(sub=>projectKycSubmission(sub)),
+          postPurchaseSupport: all ? postPurchaseSupport : [],
+          vendorApplications: all ? vendorApplications : [],
+          serviceQuotes: all ? serviceQuotes : [],
+          instructorCommissions: finance ? instructorCommissions : [],
+          instructorStoragePurchases: finance ? instructorStoragePurchases : [],
+          platformConfig: all ? platformConfig : [],
           // Les coordonnées de paiement sont légitimes ici (administration)
-          stores,
-          courses,
-          courseCategories,
-          trainingCenters,
-          products,
-          users,
-          servicePackages,
-          freelances,
-          enterprises,
-          blogPosts,
-          blogCategories,
-          certificates,
+          stores: all ? stores : [],
+          courses: all ? courses : [],
+          courseCategories: all ? courseCategories : [],
+          trainingCenters: all ? trainingCenters : [],
+          products: all ? products : [],
+          users: all ? users : [],
+          servicePackages: all ? servicePackages : [],
+          freelances: all ? freelances : [],
+          enterprises: all ? enterprises : [],
+          blogPosts: all ? blogPosts : [],
+          blogCategories: all ? blogCategories : [],
+          certificates: all ? certificates : [],
         },
       },
       (_key, value) => (typeof value === "bigint" ? Number(value.toString()) : value)

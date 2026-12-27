@@ -41,10 +41,12 @@ import {
   Sun,
 } from 'lucide-react';
 import { registerFcmToken, unregisterFcmToken, getFcmLastError } from '@/lib/services/fcmClient';
+import { nativePermissionEvent } from "@/lib/services/nativePush";
 import { MemberArt } from '@/components/member/MemberArt';
 import m from '@/components/member/MemberExperience.module.css';
 import { ProfilePersonalCard } from '@/components/member/ProfilePersonalCard';
 import { useTheme } from '../lib/store/ThemeProvider';
+import { CurrencySelector } from "@/components/ui/CurrencySelector";
 
 interface MemberSettingsProps {
   user: UserProfile;
@@ -82,7 +84,10 @@ export function MemberSettings({ user, onLogout, editProfile = false, orders = [
 
   React.useEffect(() => {
     setNotifSettings(getNotifSettings());
-    setNotifPermission(getNotificationPermission());
+    const update = () => setNotifPermission(getNotificationPermission());
+    update();
+    window.addEventListener(nativePermissionEvent, update);
+    return () => window.removeEventListener(nativePermissionEvent, update);
   }, []);
 
   // ===== Push : appareils abonnés + test d'envoi (diagnostic) =====
@@ -606,6 +611,7 @@ export function MemberSettings({ user, onLogout, editProfile = false, orders = [
 
           <aside className={m.accountSide} aria-label="Préférences et autres paramètres">
             <section className={m.surface} aria-label="Préférences">
+              <CurrencySelector className="block p-3 mb-2" />
               <button type="button" className={m.settingsLink} onClick={toggleTheme}><span className={m.iconBox}>{isDarkMode ? <Moon className={m.icon} /> : <Sun className={m.icon} />}</span>
                 <span><strong>Préférence de thème</strong><small>{isDarkMode ? "Sombre · Passer au thème clair" : "Clair · Passer au thème sombre"}</small></span>
               </button>

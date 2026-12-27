@@ -344,9 +344,8 @@ export function useMarketplaceDomain({ userProfile, onSaved }: MarketplaceDomain
     apiWritePlatform("reject-vendor-app", { id });
   }, []);
 
-  const requestPayout = useCallback((payout: PayoutRequest) => {
-    setPayoutRequests((prev) => [payout, ...prev]);
-    apiWritePlatform("submit-payout", {
+  const requestPayout = useCallback(async (payout: PayoutRequest) => {
+    const result=await apiWritePlatform("submit-payout", {
       storeId: payout.storeId,
       storeName: payout.storeName,
       vendorName: payout.vendorName,
@@ -355,12 +354,16 @@ export function useMarketplaceDomain({ userProfile, onSaved }: MarketplaceDomain
       payoutMethod: payout.payoutMethod,
       accountDetails: payout.accountDetails,
     });
+    if(result.success&&result.id)setPayoutRequests(prev=>[{...payout,id:result.id!},...prev]);return result;
   }, []);
 
-  const approvePayout = useCallback((id: string) => {
+  const approvePayout = useCallback(async (id: string) => {
+    const proof=window.prompt("Numéro de référence du versement déjà effectué (aucun transfert automatique) :");
+    if(!proof?.trim())return;
+    const result=await apiWritePlatform("approve-payout",{id,transactionHashOrRef:proof.trim()});if(!result.success){alert(result.error||"Retrait non approuvé.");return}
     const payout = payoutRequests.find((p) => p.id === id);
     setPayoutRequests((prev) =>
-      prev.map((p) => (p.id === id ? { ...p, status: "Payé" } : p))
+      prev.map((p) => (p.id === id ? { ...p, status: "Payé", transactionHashOrRef:proof.trim() } : p))
     );
     if (payout?.storeId) {
       const amount = payout.amountUsd || 0;
@@ -377,7 +380,7 @@ export function useMarketplaceDomain({ userProfile, onSaved }: MarketplaceDomain
           : prev
       );
     }
-    apiWritePlatform("approve-payout", { id });
+
   }, [payoutRequests]);
 
   const addSupportSubmission = useCallback((submission: PostPurchaseSupportSubmission) => {

@@ -4,6 +4,9 @@ import React, { useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Search, Download, ArrowRight } from "lucide-react";
 import { useMarketplace } from "@/lib/store/domains/contexts";
+import { useAppStore } from "@/lib/store/AppStore";
+import { useDisplayMoneyConfig } from "@/lib/store/useDisplayCurrency";
+import { formatDisplayPrice } from "@/lib/data/currency";
 import { REFERENCE_PRODUCT_CATEGORIES } from "@/components/CategorySelect";
 
 const RESOURCE_TYPES = ["ebook", "canva_template", "ai_prompts", "business_plan", "whitepaper", "contract", "pitch_deck", "premium_pack", "template_excel", "notion", "audio", "photo_pack", "preset", "plugin", "mockup"];
@@ -12,6 +15,8 @@ export function ResourcesCatalog() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { marketplaceProducts } = useMarketplace();
+  const {siteContent} = useAppStore();
+  const money = useDisplayMoneyConfig(siteContent);
   const [query, setQuery] = useState("");
   const type = searchParams?.get("type") || "all";
 
@@ -60,7 +65,7 @@ export function ResourcesCatalog() {
               <div className="space-y-1.5 p-4">
                 <span className="ibx-fg line-clamp-1 text-sm font-bold">{product.title}</span>
                 <span className="ibx-fg-muted line-clamp-2 text-[11px]">{product.description}</span>
-                <span className="ibx-fg flex items-center justify-between pt-1 text-xs font-black"><span>{product.price > 0 ? `${product.price} $` : "Gratuit"}</span><span className="ibx-fg-subtle text-[10px]">{product.typeLabel}</span></span>
+                <span className="ibx-fg flex items-center justify-between pt-1 text-xs font-black"><span>{product.price == null ? "Prix non renseigné" : formatDisplayPrice(Number(product.price), money)}</span><span className="ibx-fg-subtle text-[10px]">{product.typeLabel}</span></span>
               </div>
             </button>
           ))}

@@ -442,6 +442,7 @@ export function AdminModernPage() {
           {/* Rendu du module actif */}
           {activeModule === "stats" ? (
             <AdminStatsModule
+              siteContent={siteContent}
               courses={courses}
               digitalProducts={marketplaceProducts as any}
               serviceQuotes={serviceQuotes}

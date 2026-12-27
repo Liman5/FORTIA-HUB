@@ -17,14 +17,22 @@ function get(key: string) {
     return 0;
   }
 }
-function save(key: string, value: number) {
+const lastSync=new Map<string,number>();
+ function sync(key:string,position:number,watched:number,force=false){
+ const [prefix,owner,course,lesson]=key.split(":");if(!lesson||prefix!=="fortia_learn_last")return;
+ const at=Date.now();save(key+":at",at);
+ if(!navigator.onLine||!force&&at-(lastSync.get(key)||0)<20000)return;
+ lastSync.set(key,at);
+ void fetch("/api/academy/library",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({state:"position",owner,course,lesson,position,watched}),keepalive:true}).catch(()=>{})
+ }
+ function save(key: string, value: number) {
   try {
     localStorage.setItem(key, String(value));
   } catch {
     /* optional */
   }
 }
-export function Playback({
+export function Playback({threshold=90,
   src,
   name,
   storage,
@@ -32,7 +40,7 @@ export function Playback({
   cover,
   finish,
   error,
-}: Reader & { audio: boolean; cover: string }) {
+}: Reader & { threshold?:number;audio: boolean; cover: string }) {
   const ref = useRef<HTMLMediaElement | null>(null);
   const [rate, speed] = useState(1);
   const Tag = audio ? "audio" : "video";
@@ -66,7 +74,7 @@ export function Playback({
         src={src}
         aria-label={name}
         onError={error}
-        onLoadedMetadata={(e) => {
+        onPause={e=>sync(storage,e.currentTarget.currentTime,watched.current,true)} onLoadedMetadata={(e) => {
           const el = e.currentTarget;
           const t = get(storage);
           if (t > 0 && t < el.duration - 1) el.currentTime = t;
@@ -84,9 +92,9 @@ export function Playback({
           previous.current = t;
           if (!el.seeking && diff > 0 && diff < 3)
             watched.current = Math.min(d, watched.current + diff);
-          save(storage, t);
+          save(storage,t);sync(storage,t,watched.current,el.ended);
           save(storage + ":watched", watched.current);
-          if (watched.current >= d * 0.9 && t >= d * 0.9) finish(t, d);
+          if (watched.current >= d * threshold/100 && t >= d * threshold/100) finish(t, d);
         }}
       />
       <div className={s.controls}>
@@ -175,7 +183,7 @@ export function PdfReader({ src, name, storage, finish, error }: Reader) {
         stop = () => render.cancel();
         await render.promise;
         if (cancelled) return;
-        save(storage, page);
+        save(storage,page);sync(storage,page,0,true);
         timer = setTimeout(() => {
           const reached = get(storage + ":pages");
           if (page <= reached + 1)

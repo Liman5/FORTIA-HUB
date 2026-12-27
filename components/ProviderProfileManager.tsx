@@ -1,5 +1,8 @@
 "use client";
 
+import { useDisplayMoneyConfig } from "@/lib/store/useDisplayCurrency";
+import { formatDisplayUsd } from "@/lib/data/currency";
+import { useAppStore } from "@/lib/store/AppStore";
 import React, { useState } from "react";
 import {
   FreelanceProfile,
@@ -42,6 +45,8 @@ export const ProviderProfileManager: React.FC<ProviderProfileManagerProps> = ({
   enterprise,
   onSaved,
 }) => {
+  const {siteContent} = useAppStore();
+  const money = useDisplayMoneyConfig(siteContent);
   const isFreelance = !!freelance;
   const [saved, setSaved] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -542,7 +547,7 @@ export const ProviderProfileManager: React.FC<ProviderProfileManagerProps> = ({
                 {svc.description && <p className="text-[11px] text-slate-400 leading-relaxed">{svc.description}</p>}
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-[#D69E25] font-black">
-                    À partir de {Number(svc.startingPrice) || 0}$
+                    À partir de {formatDisplayUsd(Number(svc.startingPrice) || 0, money)}
                   </span>
                   {isFreelance && svc.deliveryDays && (
                     <span className="flex items-center gap-1 text-slate-400">

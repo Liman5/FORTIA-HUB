@@ -1,8 +1,10 @@
 import { NextRequest } from "next/server";
 import { jsonSafe } from "@/lib/server/json";
+import {normalize} from "@/lib/data/studio";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/services/authSession";
 import { requireAdmin } from "@/lib/server/requireAdmin";
+import { canWriteDomain } from "@/lib/server/adminRoles";
 import { readResponseCache, writeResponseCache } from "@/lib/server/responseCache";
 
 export const dynamic = "force-dynamic";
@@ -115,11 +117,12 @@ export async function GET(req: NextRequest) {
 
     // Brouillons : uniquement pour un utilisateur authentifié ou un admin
 
-    let owner:string|undefined;
+    let owner:string|undefined, canManage=false;
     if (includeUnpublished) {
       const [user, admin] = await Promise.all([getCurrentUser(req), requireAdmin(req)]);
-      if(!admin&&user)owner=user.id;
-      if (!user && !admin) {
+      canManage=!!admin&&canWriteDomain(admin.role,"content");
+      if(!canManage&&user)owner=user.id;
+      if (!user && !canManage) {
         return jsonSafe(
           { error: "Session requise pour consulter les formations non publiées." },
           { status: 401 }
@@ -134,8 +137,16 @@ export async function GET(req: NextRequest) {
     if (view === "mises-en-avant") where.isFeatured = true;
     if (center) where.centerId = center;
     if (codes.length > 0) where.category = { code: { in: codes } };
-    if (q) {
+    const sub=params.get("subcategory");
+ const matches:string[]=[];
+ if(q||sub){const policies=await prisma.platformConfig.findMany({where:{key:{startsWith:"academy:policy:"}}});for(const row of policies){
+ const category=normalize((row.value as {subcategory?:string}).subcategory||"");if(!category)continue;
+ if(sub?category===normalize(sub):category.includes(normalize(q)))matches.push(row.key.slice("academy:policy:".length))
+ }}
+ if(sub)where.id={in:matches};
+ if (q) {
       where.OR = [
+        ...(!sub?[{id:{in:matches}}]:[]),
         { title: { contains: q, mode: "insensitive" } },
         { description: { contains: q, mode: "insensitive" } },
         { instructorName: { contains: q, mode: "insensitive" } },
@@ -159,7 +170,7 @@ export async function GET(req: NextRequest) {
         .findMany({ orderBy: { displayOrder: "asc" } })
         .catch(() => [] as never[]),
       prisma.trainingCenter
-        .findMany({ orderBy: { createdAt: "desc" } })
+        .findMany({ where:canManage?{}:owner?{OR:[{status:"active"},{ownerId:owner}]}:{status:"active"},orderBy: { createdAt: "desc" } })
         .catch(() => [] as never[]),
     ]);
 
@@ -170,7 +181,7 @@ export async function GET(req: NextRequest) {
       data: {
         courses,
         courseCategories,
-        trainingCenters,
+        trainingCenters:trainingCenters.map(c=>canManage||!!owner&&c.ownerId===owner?c:{id:c.id,centerName:c.centerName,slug:c.slug,description:c.description,logo:c.logo,banner:c.banner,status:c.status,isVerified:c.isVerified}),
         total,
         page,
         limit,

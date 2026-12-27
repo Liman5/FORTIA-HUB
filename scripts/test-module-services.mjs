@@ -1,12 +1,15 @@
+import { assertIsolatedTestEnvironment, assertTestServerIsolation } from "./guard-test-environment.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { config } from "dotenv";
+
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { SignJWT } from "jose";
+assertIsolatedTestEnvironment({http:true});
+await assertTestServerIsolation();
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-config({ path: path.join(ROOT, ".env.local") });
+
 const BASE_URL = process.env.BASE_URL || "http://localhost:3100";
 const connectionString = process.env.DATABASE_POOL_URL || process.env.DATABASE_URL;
 const JWT_SECRET = process.env.JWT_SECRET || "";

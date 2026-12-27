@@ -659,12 +659,19 @@
   background: #051a31;
   padding-top: 1px;
   width: 100%;
+  min-width: 0;
+  margin-inline: auto;
 }
 .playback video {
   position: static;
-  aspect-ratio: 16/9;
   display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16/9;
   max-height: 65dvh;
+  margin-inline: auto;
+  object-fit: contain;
+  object-position: center;
 }
 .playback audio {
   width: 96%;
@@ -732,6 +739,10 @@
     padding-top: 0;
   }
   .media {
+    /* The workspace retains its padding for text and controls. Bleed the
+       player through that padding on BOTH sides, not just the left. */
+    width: calc(100% + 1.1rem);
+    max-width: none;
     margin-inline: -0.55rem;
     border-radius: 0;
   }

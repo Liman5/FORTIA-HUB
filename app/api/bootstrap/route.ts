@@ -1,3 +1,5 @@
+import { visibleProductsWhere, visibleCoursesWhere } from "@/lib/server/ownership";
+import { canWriteDomain } from "@/lib/shared/adminRoles";
 import { NextRequest } from "next/server";
 import { jsonSafe } from "@/lib/server/json";
 import { prisma } from "@/lib/prisma";
@@ -50,6 +52,9 @@ export async function GET(req: NextRequest) {
       requireAdmin(req).catch(() => null),
     ]) : [null, null];
     const isAnonymous = !viewer && !admin;
+    const canManage = !!admin && canWriteDomain(admin.role,"content");
+    const productWhere=visibleProductsWhere(viewer?.id,viewer?.email,canManage);
+    const courseWhere=visibleCoursesWhere(viewer?.id,canManage);
 
     const [
       courses,
@@ -72,20 +77,20 @@ export async function GET(req: NextRequest) {
       seasonalCampaign,
     ] = await Promise.all([
       prisma.course.findMany({
-        where: isAnonymous ? ({ isPublished: true } as any) : undefined,
+        where: courseWhere,
         orderBy: [{ createdAt: "desc" }] as any,
         take: 24,
       }).catch(() => [] as never[]),
       prisma.courseCategory.findMany().catch(() => [] as never[]),
-      prisma.trainingCenter.findMany().catch(() => [] as never[]),
-      prisma.course.count(isAnonymous ? ({ where: { isPublished: true } as any } as any) : undefined).catch(() => 0),
+      prisma.trainingCenter.findMany({where:canManage?{}:viewer?{OR:[{status:"active"},{ownerId:viewer.id}]}:{status:"active"}}).catch(() => [] as never[]),
+      prisma.course.count({where:courseWhere}).catch(() => 0),
       prisma.store.findMany({ orderBy: { createdAt: "desc" }, include: { vendor: { select: { isActive: true, accountStatus: true } } } }).catch(() => [] as never[]),
       prisma.product.findMany({
-        where: isAnonymous ? ({ isPublished: true } as any) : undefined,
+        where: productWhere,
         orderBy: { createdAt: "desc" } as any,
         take: 60,
       }).catch(() => [] as never[]),
-      prisma.product.count(isAnonymous ? ({ where: { isPublished: true } as any } as any) : undefined).catch(() => 0),
+      prisma.product.count({where:productWhere}).catch(() => 0),
       prisma.servicePackage.findMany({ include: { options: true } as any }).catch(() => [] as never[]),
       prisma.freelanceProfile.findMany({ where: publicFreelanceScope, include: { services: { where: { isActive: true } }, portfolio: true } }).catch(() => [] as never[]),
       prisma.enterpriseProfile.findMany({ include: { team: true, portfolio: true, services: true } as any }).catch(() => [] as never[]),
@@ -109,11 +114,11 @@ export async function GET(req: NextRequest) {
 
     // Les coordonnées de retrait ne sortent JAMAIS de l'API publique.
     const publicStores = projectMarketplaceStores(stores, {
-      id: viewer?.id, email: viewer?.email, isAdmin: !!admin,
+      id: viewer?.id, email: viewer?.email, isAdmin: canManage,
     });
     const safeProducts = toPublicProducts(products as Record<string, any>[], {
       viewerId: viewer?.id,
-      isAdmin: !!admin,
+      isAdmin: canManage,
     });
 
     const response = jsonSafe({
@@ -121,7 +126,7 @@ export async function GET(req: NextRequest) {
       data: {
         courses,
         courseCategories,
-        trainingCenters,
+        trainingCenters:trainingCenters.map(c=>canManage||c.ownerId===viewer?.id?c:{id:c.id,centerName:c.centerName,slug:c.slug,description:c.description,logo:c.logo,banner:c.banner,status:c.status,isVerified:c.isVerified}),
         catalogTotal: courseTotal,
         catalogHasMore: (courses as any[]).length < courseTotal,
         stores: publicStores,

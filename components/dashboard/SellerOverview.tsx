@@ -11,7 +11,8 @@ import {
   BarChart3,
 } from "lucide-react";
 import { useAppStore } from "@/lib/store/AppStore";
-import { resolveMoneyConfig, formatFcfa } from "@/lib/data/currency";
+import { formatDisplayUsd } from "@/lib/data/currency";
+import { useDisplayMoneyConfig } from "@/lib/store/useDisplayCurrency";
 import type { SellerOverview as SellerOverviewData } from "@/lib/data/analyticsTypes";
 import { KpiCard } from "./KpiCard";
 import { TrendChart } from "./TrendChart";
@@ -21,7 +22,7 @@ type Metric = "revenue" | "orders" | "views";
 /** Vue d'ensemble vendeur / formateur : chiffres réels de l'API analytics. */
 export function SellerOverview({ role }: { role: "vendor" | "instructor" }) {
   const { siteContent } = useAppStore();
-  const money = useMemo(() => resolveMoneyConfig(siteContent), [siteContent]);
+  const money = useDisplayMoneyConfig(siteContent);
   const [data, setData] = useState<SellerOverviewData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -58,7 +59,7 @@ export function SellerOverview({ role }: { role: "vendor" | "instructor" }) {
   }, [data, metric]);
 
   const formatValue = (value: number) =>
-    metric === "revenue" ? formatFcfa(value * money.rate, 0) : String(Math.round(value));
+    metric === "revenue" ? formatDisplayUsd(value, money) : String(Math.round(value));
 
   if (loading) {
     return (
@@ -93,14 +94,14 @@ export function SellerOverview({ role }: { role: "vendor" | "instructor" }) {
       <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
         <KpiCard
           label="Chiffre d'affaires"
-          value={formatFcfa(data.kpis.revenue * money.rate, 0)}
+          value={formatDisplayUsd(data.kpis.revenue, money)}
           hint={`${data.kpis.orders} commande${data.kpis.orders > 1 ? "s" : ""} payée${data.kpis.orders > 1 ? "s" : ""}`}
           icon={Wallet}
           tone="success"
         />
         <KpiCard
           label={isVendor ? "Vos gains" : "Revenus nets"}
-          value={formatFcfa(data.kpis.earnings * money.rate, 0)}
+          value={formatDisplayUsd(data.kpis.earnings, money)}
           hint="Après commission plateforme"
           icon={TrendingUp}
           tone="accent"
@@ -251,7 +252,7 @@ export function SellerOverview({ role }: { role: "vendor" | "instructor" }) {
                     {isVendor && <td className="py-1.5 text-right">{item.carts}</td>}
                     <td className="py-1.5 text-right font-bold">{item.sales}</td>
                     <td className="py-1.5 text-right font-bold" style={{ color: "var(--ibx-accent-strong)" }}>
-                      {formatFcfa(item.revenue * money.rate, 0)}
+                      {formatDisplayUsd(item.revenue, money)}
                     </td>
                   </tr>
                 ))}
@@ -285,7 +286,7 @@ export function SellerOverview({ role }: { role: "vendor" | "instructor" }) {
                 <span className="flex shrink-0 items-center gap-2">
                   <span className="ibx-badge !text-[9px]">{order.status}</span>
                   <span className="text-[10.5px] font-bold" style={{ color: "var(--ibx-accent-strong)" }}>
-                    {formatFcfa(order.amount * money.rate, 0)}
+                    {formatDisplayUsd(order.amount, money)}
                   </span>
                 </span>
               </div>

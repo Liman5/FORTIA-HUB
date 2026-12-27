@@ -20,6 +20,8 @@ const PATH_TO_TAB: Record<string, string> = {
   "/landing": "landing",
   "/academy": "academy",
   "/marketplace": "marketplace",
+  "/professional":"member",
+  "/professional/wallet":"member",
   "/vendor": "vendor",
   "/vendorstore": "vendorstore",
   "/enterprises": "enterprises",
@@ -45,7 +47,7 @@ const TAB_TO_PATH: Record<string, string> = {
   home: "/home",
   academy: "/academy",
   marketplace: "/marketplace",
-  vendor: "/vendor",
+  vendor: "/professional?tab=products",
   vendorstore: "/vendorstore",
   enterprises: "/enterprises",
   services: "/services",
@@ -61,7 +63,7 @@ const TAB_TO_PATH: Record<string, string> = {
   admin: "/admin",
   showcase: "/showcase",
   "store-view": "/store-view",
-  instructor: "/instructor",
+  instructor: "/professional?tab=courses",
 };
 
 export function ActiveSectionProvider({ children }: { children: React.ReactNode }) {

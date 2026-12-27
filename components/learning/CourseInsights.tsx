@@ -1,5 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
+import { useAppStore } from "@/lib/store/AppStore";
+import { useDisplayMoneyConfig } from "@/lib/store/useDisplayCurrency";
+import { formatDisplayUsd } from "@/lib/data/currency";
 type Summary = {
   reviews: number;
   rating: number;
@@ -16,6 +19,8 @@ export function CourseInsights({
 }: {
   courses: { id: string; title: string }[];
 }) {
+  const {siteContent} = useAppStore();
+  const money = useDisplayMoneyConfig(siteContent);
   const [id, pick] = useState(""),
     [page, go] = useState(0),
     [data, set] = useState<Summary | null>(),
@@ -72,7 +77,7 @@ export function CourseInsights({
       ) : data ? (
         <>
           <p className="text-amber-300">
-            {data.count} inscriptions · {data.revenue.toFixed(2)} USD de
+            {data.count} inscriptions · {formatDisplayUsd(data.revenue, money)} de
             commissions · {data.reviews} avis{" "}
             {data.reviews > 0 && "(" + data.rating + "/5)"}
           </p>

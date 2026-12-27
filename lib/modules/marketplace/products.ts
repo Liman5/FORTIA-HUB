@@ -16,6 +16,7 @@ export type ProductWriteData = Record<string, any>;
 export interface CreateProductInput {
   store: ProductStoreRef | null;
   vendorId?: string;
+  isAdmin?: boolean;
   data: ProductWriteData;
 }
 
@@ -43,8 +44,8 @@ export async function createProductRecord(input: CreateProductInput): Promise<st
       features: data.features || [],
       downloadUrl: data.downloadUrl || "#",
       isPublished: data.isPublished ?? true,
-      isApproved: data.isApproved ?? true,
-      isPopular: data.isPopular ?? false,
+      isApproved: input.isAdmin === true && (data.isApproved ?? true) === true,
+      isPopular: input.isAdmin === true && data.isPopular === true,
       rating: 5.0,
       reviewsCount: 0,
       salesCount: 0,

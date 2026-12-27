@@ -1,10 +1,11 @@
+import { assertIsolatedTestEnvironment, assertTestServerIsolation } from "./guard-test-environment.mjs";
 // Test la persistance réelle d'un service agence en base via Prisma
-import { config } from "dotenv";
+
 import path from "path";
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
-
-config({ path: path.resolve(process.cwd(), ".env.local") });
+assertIsolatedTestEnvironment({http:true});
+await assertTestServerIsolation();
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) {

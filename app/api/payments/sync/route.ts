@@ -3,9 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/services/authSession";
 import { getOrderById, getOrderForUser } from "@/lib/modules/payments/orders";
 import { verifyReturnToken } from "@/lib/modules/payments/returnToken";
-import { normalizeCurrency, toMinorUnits } from "@/lib/modules/payments/money";
 import { getPaymentProvider } from "@/lib/modules/payments/providers";
-import { fetchSaspayCheckoutSession } from "@/lib/modules/payments/providers/saspay";
+import { fetchSaspayCheckoutSession, verifiedSaspaySession } from "@/lib/modules/payments/providers/saspay";
 import type { ParsedProviderEvent } from "@/lib/modules/payments/types";
 import { handlePaymentWebhook } from "@/lib/modules/payments/webhooks";
 import { syncPaymentSchema } from "@/lib/validation";
@@ -74,24 +73,16 @@ export const POST = withApiRoute(async (req: NextRequest) => {
     const session = await fetchSaspayCheckoutSession(sessionId);
     if (!session) continue;
 
-    // La session doit correspondre EXACTEMENT à ce paiement et à ce prix.
-    if (String(session.metadata.paymentId || "") !== payment.id) continue;
-    if (normalizeCurrency(session.currency) !== normalizeCurrency(payment.currency)) continue;
-    if (toMinorUnits(session.amount, payment.currency) !== payment.amountMinor) continue;
-
-    const paid =
-      session.status.toUpperCase() === "PAID" ||
-      session.transactionStatus.toUpperCase() === "SUCCESS";
-    if (!paid) continue;
+    if(!verifiedSaspaySession(session,payment))continue;
 
     const event: ParsedProviderEvent = {
       eventId: `checkout-session:${session.id}:success`,
       type: "payment_succeeded",
-      providerRef: session.transactionReference || session.id,
-      amountMinor: undefined,
+      providerRef: session.id,
+      amountMinor: payment.amountMinor,
       currency: payment.currency,
       paymentId: payment.id,
-      metadata: session.metadata,
+      metadata: {...session.metadata, providerChargeConfirmed:false},
       raw: { source: "checkout-session-sync", session },
     };
 
@@ -99,7 +90,6 @@ export const POST = withApiRoute(async (req: NextRequest) => {
       await handlePaymentWebhook("saspay", "", new Headers(), {
         event,
         paymentId: payment.id,
-        skipAmountCheck: true,
       });
       synced += 1;
     } catch (error) {

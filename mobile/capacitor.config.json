@@ -1,0 +1,24 @@
+{
+  "appId": "com.fortiahub.app",
+  "appName": "FORTIA HUB",
+  "webDir": "www",
+  "appendUserAgent": " FortiaAndroid/1",
+  "backgroundColor": "#061e41",
+  "server": {
+    "url": "https://www.fortiahub.com",
+    "cleartext": false,
+    "errorPath": "offline.html"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false
+  },
+  "plugins": {
+    "PushNotifications": {
+      "presentationOptions": [
+        "alert",
+        "sound"
+      ]
+    }
+  }
+}

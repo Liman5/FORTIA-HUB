@@ -1,4 +1,4 @@
-export const COURSE_PREVIEW_MAX_BYTES = 20 * 1024 * 1024;
+export const COURSE_PREVIEW_MAX_BYTES = 30 * 1024 * 1024;
 export const COURSE_PREVIEW_MAX_SECONDS = 30;
 export const COURSE_PREVIEW_STAGING = "course-preview-staging";
 export const COURSE_PREVIEW_MEDIA = "course-previews";

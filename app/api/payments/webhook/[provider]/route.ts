@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { handlePaymentWebhook } from "@/lib/modules/payments/webhooks";
+import { POST as verifySaspayWebhook } from "@/app/webhooks/saspay/route";
 import { paymentErrorResponse } from "@/lib/modules/payments/http";
 
 export const dynamic = "force-dynamic";
@@ -16,6 +17,7 @@ export async function POST(
 ) {
   try {
     const { provider } = await params;
+    if(provider.toLowerCase()==="saspay")return verifySaspayWebhook(req);
     const rawBody = await req.text();
     const result = await handlePaymentWebhook(provider, rawBody, req.headers);
     return NextResponse.json(

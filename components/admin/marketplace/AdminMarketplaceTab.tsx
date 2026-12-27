@@ -4,12 +4,16 @@ import React from "react";
 import { Store, ArrowUpRight, Trash2, CheckCircle2 } from "lucide-react";
 import { CommissionRatesPanel } from "@/components/admin/CommissionRatesPanel";
 import type { VendorStore, PayoutRequest } from "@/lib/types";
+import { formatDisplayUsd } from "@/lib/data/currency";
+import { useDisplayMoneyConfig } from "@/lib/store/useDisplayCurrency";
 
 export function AdminMarketplaceTab({
-  stores, payoutRequests, totalMarketplaceVolumeUsd, totalPlatformCommissionsUsd,
+  siteContent, financialReviewCount, stores, payoutRequests, totalMarketplaceVolumeUsd, totalPlatformCommissionsUsd,
   pendingApplicationsCount, pendingPayoutsCount, isPaid, isPending,
   onApprovePayout, onApproveStore, onSuspendStore, onDeleteStore,
 }: {
+  siteContent?: {fcfaRate?:number|string|null; showUsdSecondary?:boolean|null};
+  financialReviewCount?:number;
   stores: VendorStore[];
   payoutRequests: PayoutRequest[];
   totalMarketplaceVolumeUsd: number;
@@ -23,18 +27,20 @@ export function AdminMarketplaceTab({
   onSuspendStore?: (id: string) => void;
   onDeleteStore?: (id: string) => void;
 }) {
+  const money = useDisplayMoneyConfig(siteContent);
+  const fmt=(usd:number)=>formatDisplayUsd(Number(usd)||0,money);
   return (
     <div className="p-6 space-y-8">
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-[#021231] p-4 rounded-2xl border border-slate-800 space-y-1">
-          <span className="text-[10px] text-slate-400 font-bold uppercase">Volume Total Marketplace</span>
-          <p className="text-2xl font-black text-white">${totalMarketplaceVolumeUsd.toLocaleString("en-US")}</p>
-          <span className="text-[10px] text-emerald-400">≈ {Math.round(totalMarketplaceVolumeUsd * 600).toLocaleString("en-US")} FCFA</span>
+          <span className="text-[10px] text-slate-400 font-bold uppercase">Volume payé enregistré</span>
+          <p className="text-2xl font-black text-white">{fmt(totalMarketplaceVolumeUsd)}</p>
+          <span className="text-[10px] text-emerald-400">{financialReviewCount||0} commande(s) à rapprocher</span>
         </div>
         <div className="bg-[#021231] p-4 rounded-2xl border border-[#D69E25]/40 space-y-1">
-          <span className="text-[10px] text-slate-400 font-bold uppercase">Commissions encaissées</span>
-          <p className="text-2xl font-black text-[#D69E25]">${totalPlatformCommissionsUsd.toLocaleString("en-US")}</p>
-          <span className="text-[10px] text-[#D69E25] font-bold">Revenu Net FORTIA HUB</span>
+          <span className="text-[10px] text-slate-400 font-bold uppercase">Commissions enregistrées</span>
+          <p className="text-2xl font-black text-[#D69E25]">{fmt(totalPlatformCommissionsUsd)}</p>
+          <span className="text-[10px] text-[#D69E25] font-bold">Hors lignes à rapprocher</span>
         </div>
         <div className="bg-[#021231] p-4 rounded-2xl border border-slate-800 space-y-1">
           <span className="text-[10px] text-slate-400 font-bold uppercase">Boutiques Actives</span>
@@ -59,7 +65,7 @@ export function AdminMarketplaceTab({
           <table className="w-full text-left text-xs text-slate-300">
             <thead className="bg-[#021231] text-slate-400 uppercase text-[10px]">
               <tr><th className="p-3">Boutique</th><th className="p-3">Propriétaire</th><th className="p-3">Ventes Cumulées</th>
-                <th className="p-3">Revenu Brut</th><th className="p-3">Statut</th><th className="p-3">Actions Admin</th></tr>
+                <th className="p-3">Solde historique enregistré</th><th className="p-3">Statut</th><th className="p-3">Actions Admin</th></tr>
             </thead>
             <tbody className="divide-y divide-slate-800">
               {stores.map((st) => (
@@ -70,7 +76,7 @@ export function AdminMarketplaceTab({
                   </td>
                   <td className="p-3"><p className="font-semibold text-slate-200">{st.ownerName}</p><p className="text-[10px] text-slate-400">{st.ownerEmail}</p></td>
                   <td className="p-3 font-bold text-white">{st.salesCount} ventes</td>
-                  <td className="p-3 font-bold text-[#D69E25]">${st.totalRevenueUsd}</td>
+                  <td className="p-3 font-bold text-[#D69E25]">{fmt(st.totalRevenueUsd)}</td>
                   <td className="p-3">
                     <span className={`px-2.5 py-0.5 rounded text-[10px] font-bold ${st.status === "active" ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30" : "bg-red-500/20 text-red-400 border border-red-500/30"}`}>
                       {st.status === "active" ? "Actif / Validé" : "Suspendu"}

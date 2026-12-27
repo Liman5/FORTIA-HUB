@@ -5,6 +5,7 @@ import type { Course, TrainingCenter, InstructorCommission, InstructorStoragePur
 import { AdminInstructorsPanel } from "@/components/AdminInstructorsPanel";
 import { apiWritePlatform } from "@/lib/services/platformWrite";
 
+import AcademySettings from "@/components/learning/AcademySettings";
 export function AdminInstructorsTab({
   trainingCenters,
   courses,
@@ -30,7 +31,7 @@ export function AdminInstructorsTab({
 }) {
   return (
     <div className="p-6 space-y-6">
-      <AdminInstructorsPanel
+      <AcademySettings/><AdminInstructorsPanel
         trainingCenters={trainingCenters}
         courses={courses}
         commissions={instructorCommissions}

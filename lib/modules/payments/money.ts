@@ -21,6 +21,17 @@ const CURRENCY_EXPONENTS: Record<string, number> = {
 
 export const DEFAULT_CURRENCY = "USD";
 
+/** Strict currency for provider settlement: no USD fallback for unknown/missing input. */
+export function strictCurrency(value: unknown): string | null {
+  const code=typeof value === "string" ? value.trim().toUpperCase() : "";
+  return Object.hasOwn(CURRENCY_EXPONENTS,code)?code:null;
+}
+export function strictMinorFromMajor(value:unknown,currency:unknown):number|undefined {
+  const code=strictCurrency(currency); if(!code || (typeof value!=="number"&&typeof value!=="string") || String(value).trim()==="")return undefined;
+  const number=Number(value);const scaled=number*10**CURRENCY_EXPONENTS[code];const minor=Math.round(scaled);
+  return Number.isFinite(number)&&number>0&&Number.isSafeInteger(minor)&&minor>0&&Math.abs(minor-scaled)<1e-6?minor:undefined;
+}
+
 export function normalizeCurrency(currency?: string | null): string {
   const code = String(currency || DEFAULT_CURRENCY).trim().toUpperCase();
   return CURRENCY_EXPONENTS[code] !== undefined ? code : DEFAULT_CURRENCY;

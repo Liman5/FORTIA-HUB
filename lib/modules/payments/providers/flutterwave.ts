@@ -4,7 +4,7 @@
 // ============================================================
 
 import { timingSafeEqual } from "node:crypto";
-import { fromMinorUnits, toMinorUnits } from "../money";
+import { fromMinorUnits, strictCurrency, strictMinorFromMajor } from "../money";
 import {
   PaymentError,
   type CreateCheckoutInput,
@@ -94,10 +94,12 @@ export const flutterwaveProvider: PaymentProvider = {
     const data = event?.data || {};
     const transactionId = String(data.id || "");
     const txRef = String(data.tx_ref || "");
-    const eventId = `${String(event?.event || "event")}:${transactionId || txRef}`;
+    const eventId = `${String(event?.event || "event")}:${transactionId || txRef}:${String(data.status||"").toLowerCase()}`;
     const metadata = (data.meta || {}) as Record<string, unknown>;
-    const paymentId =
-      typeof metadata.paymentId === "string" ? metadata.paymentId : txRef || undefined;
+    const paymentId = txRef || undefined;
+    if (typeof metadata.paymentId === "string" && metadata.paymentId !== txRef) {
+      throw new PaymentError(409, "PAYMENT_REFERENCE_MISMATCH", "Référence Flutterwave incohérente.");
+    }
 
     if (String(event?.event || "") === "charge.completed") {
       if (String(data.status || "").toLowerCase() !== "successful") {
@@ -119,13 +121,14 @@ export const flutterwaveProvider: PaymentProvider = {
       if (!verified?.ok || !verifiedData || verifiedData.status !== "successful") {
         throw new PaymentError(502, "PROVIDER_VERIFY_FAILED", "Transaction Flutterwave non vérifiée.");
       }
+      if(!transactionId || !txRef || String(verifiedData.id||"")!==transactionId || String(verifiedData.tx_ref||"")!==txRef) throw new PaymentError(409,"PAYMENT_REFERENCE_MISMATCH","Transaction Flutterwave vérifiée incohérente.");
       return {
         eventId,
         type: "payment_succeeded",
-        providerRef: String(verifiedData.tx_ref || txRef),
+        providerRef: txRef,
         paymentId,
-        amountMinor: toMinorUnits(verifiedData.amount, verifiedData.currency),
-        currency: String(verifiedData.currency || "").toUpperCase() || undefined,
+        amountMinor: strictMinorFromMajor(verifiedData.amount,verifiedData.currency),
+        currency: strictCurrency(verifiedData.currency)||undefined,
         metadata: { ...metadata, transactionId },
         raw: event,
       };

@@ -6,6 +6,7 @@ import { Bell, BellRing, CheckCheck, ChevronRight, MessageCircle, Trash2 } from 
 import type { AppNotification } from "../types";
 import { getNotificationPermission, requestNotificationPermission } from "@/lib/services/appNotifications";
 import { connectPushDevice } from "@/lib/services/pushDevice";
+import { nativePermissionEvent } from "@/lib/services/nativePush";
 import styles from "./NotificationCenter.module.css";
 
 const notificationDate = new Intl.DateTimeFormat("fr-FR", {
@@ -36,7 +37,8 @@ export function NotificationCenter({ notifications, onMarkAsRead, onMarkAllAsRea
     const update = () => setPermission(getNotificationPermission());
     update();
     window.addEventListener("focus", update);
-    return () => window.removeEventListener("focus", update);
+    window.addEventListener(nativePermissionEvent, update);
+    return () => { window.removeEventListener("focus", update); window.removeEventListener(nativePermissionEvent, update); };
   }, []);
   const unread = notifications.filter((item) => item.isGlobal === false && !item.read);
   const visible = filter === "unread" ? unread : notifications;

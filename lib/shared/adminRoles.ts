@@ -44,7 +44,8 @@ export function normalizeAdminRole(role?: unknown): AdminRoleKey {
     return "kyc";
   }
   // `admin`, `general`, `admingeneral`, inconnu → administrateur général
-  return "general";
+  if (["admin", "general", "admingeneral", "administrateurgeneral"].includes(value)) return "general";
+  return "superviseur";
 }
 
 export function isSuperAdmin(role?: unknown): boolean {
@@ -72,7 +73,7 @@ export function adminWriteDomains(role?: unknown): AdminDomain[] | null {
     case "kyc":
       return ["kyc"];
     default:
-      return null;
+      return [];
   }
 }
 

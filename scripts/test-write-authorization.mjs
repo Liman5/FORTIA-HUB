@@ -1,3 +1,4 @@
+import { assertIsolatedTestEnvironment, assertTestServerIsolation } from "./guard-test-environment.mjs";
 // ============================================================
 // FORTIA HUB — Tests de la Phase 1A (autorisation des écritures)
 // ------------------------------------------------------------
@@ -25,6 +26,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+assertIsolatedTestEnvironment({database:false});
+await assertTestServerIsolation();
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BASE_URL = process.env.BASE_URL || "http://localhost:3100";
 const PUBLIC_ACTIONS = ["submit-quote", "submit-vendor-app", "submit-support", "order-service"];

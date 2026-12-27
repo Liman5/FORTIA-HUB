@@ -4,7 +4,8 @@ import React, { useEffect, useMemo, useState } from "react";
 import { X, Loader2, Eye, MousePointerClick, ShoppingCart, Wallet } from "lucide-react";
 import type { ProductAnalytics } from "@/lib/data/analyticsTypes";
 import { useAppStore } from "@/lib/store/AppStore";
-import { resolveMoneyConfig, formatFcfa } from "@/lib/data/currency";
+import { formatDisplayUsd } from "@/lib/data/currency";
+import { useDisplayMoneyConfig } from "@/lib/store/useDisplayCurrency";
 import { TrendChart } from "./TrendChart";
 import { KpiCard } from "./KpiCard";
 
@@ -22,7 +23,7 @@ export function ProductAnalyticsModal({
   onClose: () => void;
 }) {
   const { siteContent } = useAppStore();
-  const money = useMemo(() => resolveMoneyConfig(siteContent), [siteContent]);
+  const money = useDisplayMoneyConfig(siteContent);
   const [data, setData] = useState<ProductAnalytics | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -96,7 +97,7 @@ export function ProductAnalyticsModal({
               <KpiCard
                 label="Ventes"
                 value={String(data.totals.sales)}
-                hint={formatFcfa(data.totals.revenue * money.rate, 0)}
+                hint={formatDisplayUsd(data.totals.revenue, money)}
                 icon={Wallet}
                 tone="success"
               />
@@ -145,7 +146,7 @@ export function ProductAnalyticsModal({
                       <span className="flex shrink-0 items-center gap-1.5">
                         <span className="ibx-badge !text-[8.5px]">{order.status}</span>
                         <span className="text-[10px] font-bold" style={{ color: "var(--ibx-accent-strong)" }}>
-                          {formatFcfa(order.amount * money.rate, 0)}
+                          {formatDisplayUsd(order.amount, money)}
                         </span>
                       </span>
                     </div>

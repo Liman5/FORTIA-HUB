@@ -4,6 +4,9 @@ import assert from "node:assert/strict";
 import {
   DEFAULT_CFA_RATE,
   formatFcfa,
+  formatDisplayUsd,
+  formatDisplayXof,
+  formatDisplayPrice,
   formatGatewayAmount,
   formatPricePair,
   resolveMoneyConfig,
@@ -55,4 +58,20 @@ test("aucun équivalent USD sur un produit gratuit", () => {
 test("le montant fournisseur distingue le XOF entier et les centimes USD", () => {
   assert.equal(norm(formatGatewayAmount(1250, "XOF")), "1 250 FCFA");
   assert.match(norm(formatGatewayAmount(1250, "USD")), /^12,50 /);
+});
+
+test("une préférence USD ne modifie pas le prix source ni ne produit de deuxième conversion", () => {
+  const usd = { rate: 625, showSecondaryUsd: true, displayCurrency: "USD" as const };
+  const xof = { ...usd, displayCurrency: "XOF" as const };
+  const original = 2_400.25;
+  assert.equal(norm(formatDisplayUsd(original, xof)), "1 500 156 FCFA");
+  assert.equal(norm(formatDisplayUsd(original, usd)), "2 400,25 USD");
+  assert.equal(formatDisplayUsd(0, xof), "0 FCFA");
+  assert.equal(norm(formatDisplayUsd(-2, xof)), "-1 250 FCFA");
+  assert.equal(norm(formatDisplayXof(1_500_000, xof)), "1 500 000 FCFA");
+  assert.equal(norm(formatDisplayXof(1_500_000, usd)), "2 400,00 USD");
+  assert.equal(formatDisplayPrice(0, usd), "Gratuit");
+  assert.deepEqual(formatPricePair(original, usd), { primary: formatDisplayUsd(original, usd) });
+  assert.equal(norm(formatGatewayAmount(1_500_000, "XOF")), "1 500 000 FCFA");
+  assert.equal(original, 2_400.25);
 });

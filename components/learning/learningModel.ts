@@ -27,7 +27,7 @@ export interface LearnQuizResult {
   percent: number;
   passed: boolean;
 }
-export interface LearnCourse {
+export interface LearnCourse {last?:string;positions?:Record<string,{at:number;position:number;watched:number}>;
   policy: import("@/lib/data/pedagogy").Pedagogy;
   cover: string;
   id: string;

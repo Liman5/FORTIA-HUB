@@ -108,6 +108,8 @@ export const writeActionSchemas: Record<string, z.ZodTypeAny> = {
     })
     .passthrough(),
 
+  "approve-payout": z.object({id:uuidSchema,transactionHashOrRef:z.string().trim().min(6).max(200)}).strict(),
+
   "submit-payout": z
     .object({
       amountUsd: moneyAmountSchema.refine((value) => value > 0, "Montant requis."),

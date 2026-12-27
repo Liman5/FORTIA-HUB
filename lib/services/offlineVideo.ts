@@ -6,10 +6,10 @@
 // sinon la clé dérive du compte apprenant. Jamais de vidéo en clair sur disque.
 
 const DB_NAME = "fortia-offline-videos";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_NAME = "lessons";
 
-export interface OfflineVideoRecord {
+export interface OfflineVideoRecord {chunks?:number;received?:number;source?:string;title?:string;courseTitle?:string;
   key: string;
   userId: string;
   courseId: string;
@@ -24,7 +24,7 @@ export interface OfflineVideoRecord {
   savedAt: number;
 }
 
-export interface OfflineVideoInput {
+export interface OfflineVideoInput {signal?:AbortSignal;title?:string;courseTitle?:string;
   userId: string;
   courseId: string;
   lessonId: string;
@@ -43,7 +43,7 @@ function openDatabase(): Promise<IDBDatabase> {
   dbPromise = new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = () => {
-      const db = req.result;
+      const db = req.result;if(!db.objectStoreNames.contains("chunks"))db.createObjectStore("chunks");
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         const store = db.createObjectStore(STORE_NAME, { keyPath: "key" });
         store.createIndex("userId", "userId", { unique: false });
@@ -129,39 +129,45 @@ export async function saveLessonOffline(input: OfflineVideoInput): Promise<boole
   }
 
   const secret = input.videoProtected ? input.code!.trim() : accountSecret(input.userId);
-  const salt = crypto.getRandomValues(new Uint8Array(16));
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-
-  const res = await fetch(input.videoUrl);
-  if (!res.ok) throw new Error("Impossible de télécharger la vidéo (réseau ou droits).");
-  const blob = await res.blob();
-  const raw = new Uint8Array(await blob.arrayBuffer());
-
-  const key = await deriveKey(secret, salt);
-  const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, raw);
-
-  const db = await openDatabase();
-  const tx = db.transaction(STORE_NAME, "readwrite");
-  const record: OfflineVideoRecord = {
-    key: buildKey(input.userId, input.courseId, input.lessonId),
-    userId: input.userId,
-    courseId: input.courseId,
-    lessonId: input.lessonId,
-    videoUrl: input.videoUrl,
-    contentType: blob.type || "video/mp4",
-    videoProtected: input.videoProtected,
-    salt: bytesToB64(salt),
-    iv: bytesToB64(iv),
-    data: ciphertext,
-    size: blob.size,
-    savedAt: Date.now(),
-  };
-  await idbRequest(tx.objectStore(STORE_NAME).put(record));
-  await new Promise<void>((resolve, reject) => {
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error || new Error("Erreur IndexedDB"));
-  });
-  if (input.onProgress) input.onProgress(100);
+  const db=await openDatabase();
+ const id=buildKey(input.userId,input.courseId,input.lessonId);
+ const path=new URL(input.videoUrl).pathname;
+ const previous=await idbRequest<OfflineVideoRecord|undefined>(db.transaction(STORE_NAME).objectStore(STORE_NAME).get(id));
+ let rec=previous?.source===path&&previous.videoProtected===input.videoProtected&&previous.received!==undefined&&previous.received<previous.size?previous:undefined;
+ const response=await fetch(input.videoUrl,{signal:input.signal,headers:rec?.received?{Range:"bytes="+rec.received+"-"}:{}});
+ if(!response.ok||!response.body)throw Error("Téléchargement indisponible.");
+ if(response.status!==206)rec=undefined;
+ if(response.status===206&&!rec)throw Error("Réponse partielle non attendue.");
+ const total=Number(response.headers.get("Content-Length"))+(rec?.received||0);
+ if(!Number.isSafeInteger(total)||total<=0||rec&&total!==rec.size)throw Error("Taille non vérifiable. Retirez la copie puis réessayez.");
+ const available=await navigator.storage?.estimate?.();
+ if(available?.quota&&total-(rec?.received||0)>available.quota-(available.usage||0))throw Error("Stockage local insuffisant.");
+ if(!rec){
+ if(previous)await deleteLessonOffline(input.userId,input.courseId,input.lessonId);
+ rec={key:id,source:path,userId:input.userId,courseId:input.courseId,lessonId:input.lessonId,title:input.title,courseTitle:input.courseTitle,videoUrl:"",contentType:response.headers.get("Content-Type")||"video/mp4",videoProtected:input.videoProtected,salt:bytesToB64(crypto.getRandomValues(new Uint8Array(16))),iv:"",data:new ArrayBuffer(0),size:total,savedAt:Date.now(),chunks:0,received:0}
+ }
+ const key=await deriveKey(secret,b64ToBytes(rec.salt));
+ const reader=response.body.getReader();
+ let pending:Uint8Array<ArrayBuffer>[]=[];let bytes=0;
+ try{
+ while(true){
+ input.signal?.throwIfAborted();const part=await reader.read();input.signal?.throwIfAborted();
+ if(part.value){const copy=new Uint8Array(part.value);pending.push(copy);bytes+=copy.byteLength}
+ if(bytes>=2097152||bytes&&part.done){
+ input.signal?.throwIfAborted();const index=rec.chunks||0,iv=crypto.getRandomValues(new Uint8Array(12));
+ const encrypted=await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:new TextEncoder().encode(id+":"+index)},key,await new Blob(pending).arrayBuffer());
+ input.signal?.throwIfAborted();rec.chunks=index+1;rec.received=(rec.received||0)+bytes;rec.savedAt=Date.now();
+ if(rec.received>total)throw Error("Taille incohérente.");
+ const tx=db.transaction([STORE_NAME,"chunks"],"readwrite");
+ tx.objectStore("chunks").put({iv,encrypted},[id,index]);tx.objectStore(STORE_NAME).put(rec);
+ await new Promise<void>((resolve,reject)=>{tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error)});
+ pending=[];bytes=0;input.onProgress?.(Math.round(rec.received*100/total))
+ }
+ if(part.done)break;
+ }
+ }finally{if(input.signal?.aborted)await reader.cancel().catch(()=>{});reader.releaseLock()}
+ if(rec.received!==total)throw Error("Transfert interrompu. Relancez pour reprendre.");
+ input.onProgress?.(100);
   return true;
 }
 
@@ -172,7 +178,7 @@ export async function isLessonOffline(userId: string, courseId: string, lessonId
   const rec = await idbRequest(
     db.transaction(STORE_NAME, "readonly").objectStore(STORE_NAME).get(buildKey(userId, courseId, lessonId))
   ).catch(() => null);
-  return !!rec;
+  return !!rec&&(!rec.chunks||rec.received===rec.size);
 }
 
 export interface LoadedOfflineVideo {
@@ -201,7 +207,16 @@ export async function loadOfflineVideoUrl(
 
   const secret = rec.videoProtected ? code || "" : accountSecret(rec.userId);
   const key = await deriveKey(secret, b64ToBytes(rec.salt));
-  let plain: ArrayBuffer;
+ if(rec.chunks){
+ if(rec.received!==rec.size)throw Error("Transfert incomplet. Reprenez depuis la leçon.");
+ const chunks:ArrayBuffer[]=[];
+ for(let i=0;i<rec.chunks;i++){
+ const part=await idbRequest(db.transaction("chunks").objectStore("chunks").get([rec.key,i]));
+ try{chunks.push(await crypto.subtle.decrypt({name:"AES-GCM",iv:part.iv,additionalData:new TextEncoder().encode(rec.key+":"+i)},key,part.encrypted))}catch{throw Error("Code incorrect ou copie endommagée.")}
+ }
+ const url=URL.createObjectURL(new Blob(chunks,{type:rec.contentType}));return {url,revoke:()=>URL.revokeObjectURL(url)}
+ }
+ let plain: ArrayBuffer;
   try {
     plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64ToBytes(rec.iv) }, key, rec.data);
   } catch {
@@ -217,7 +232,20 @@ export async function deleteLessonOffline(userId: string, courseId: string, less
   if (typeof indexedDB === "undefined") return;
   const db = await openDatabase().catch(() => null);
   if (!db) return;
-  const tx = db.transaction(STORE_NAME, "readwrite");
+  const tx = db.transaction([STORE_NAME,"chunks"], "readwrite");
+ const id=buildKey(userId,courseId,lessonId);tx.objectStore("chunks").delete(IDBKeyRange.bound([id,0],[id,Number.MAX_SAFE_INTEGER]));
   await idbRequest(tx.objectStore(STORE_NAME).delete(buildKey(userId, courseId, lessonId)));
 }
 
+
+export async function listOffline(owner:string,course?:string){
+ const db=await openDatabase();
+ const index=db.transaction(STORE_NAME,"readonly").objectStore(STORE_NAME).index("userId");
+ return new Promise<Omit<OfflineVideoRecord,"data">[]>((resolve,reject)=>{
+ const rows:Omit<OfflineVideoRecord,"data">[]=[];
+ const request=index.openCursor(IDBKeyRange.only(owner));
+ request.onsuccess=()=>{const cursor=request.result;if(!cursor){resolve(rows);return}
+ const {data,...row}=cursor.value as OfflineVideoRecord;if(!course||course===row.courseId)rows.push(row);cursor.continue()};
+ request.onerror=()=>reject(request.error)
+ })
+}

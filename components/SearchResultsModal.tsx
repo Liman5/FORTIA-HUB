@@ -29,6 +29,9 @@ import {
   CornerDownLeft,
 } from "lucide-react";
 import { courseDetailHref } from "@/lib/data/courseLearnLink";
+import { useAppStore } from "@/lib/store/AppStore";
+import { useDisplayMoneyConfig } from "@/lib/store/useDisplayCurrency";
+import { formatDisplayPrice } from "@/lib/data/currency";
 import { storeHref } from "@/lib/data/storeSlug";
 import { useUi, useAuth, useCatalog, useMarketplace } from "@/lib/store/domains/contexts";
 
@@ -52,6 +55,8 @@ interface SearchResultsModalProps {
 
 export function SearchResultsModal({ onClose, onNavigate }: SearchResultsModalProps) {
   const router = useRouter();
+  const {siteContent} = useAppStore();
+  const money = useDisplayMoneyConfig(siteContent);
   const reduceMotion = useReducedMotion();
   const { searchQuery, setSearchQuery } = useUi();
   const { isAdmin } = useAuth();
@@ -199,7 +204,7 @@ export function SearchResultsModal({ onClose, onNavigate }: SearchResultsModalPr
     { label: "Ma Bibliothèque", subtitle: "Mes formations, achats et attestations", path: "/library" },
     { label: "Mon panier", subtitle: "Finaliser une commande", path: "/cart" },
     { label: "Blog", subtitle: "Conseils et actualités", path: "/blog" },
-    { label: "Espace formateur", subtitle: "Publier et suivre mes formations", path: "/instructor" },
+    { label: "Mon espace professionnel", subtitle: "Vendre des produits et des formations", path: "/professional" },
     { label: "Vérifier une attestation", subtitle: "Authenticité d'un certificat", path: "/verifier" },
   ];
 
@@ -279,7 +284,7 @@ export function SearchResultsModal({ onClose, onNavigate }: SearchResultsModalPr
         groupIcon: Briefcase,
         groupColor: "text-violet-400",
         title: service.title,
-        subtitle: `${service.category || "Prestation"} · à partir de ${service.startingPrice || 0} $`,
+        subtitle: `${service.category || "Prestation"} · à partir de ${formatDisplayPrice(Number(service.startingPrice || 0), money)}`,
         run: () => go("/services"),
       })),
     });

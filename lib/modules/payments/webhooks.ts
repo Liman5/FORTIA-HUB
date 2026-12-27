@@ -8,12 +8,12 @@
 // ============================================================
 
 import { prisma } from "@/lib/prisma";
-import { revokeEntitlementsByOrder, revokeEntitlementsByPayment } from "./entitlements";
-import { sameAmount } from "./money";
+import { finalizeRefund } from "./refunds";
+import { strictCurrency } from "./money";
 import { markOrderFailed, markOrderPaid } from "./orders";
 import { findPaymentByProviderRef, sanitizeGatewayPayload } from "./payments";
 import { getPaymentProvider } from "./providers";
-import { renewSubscription } from "./subscriptions";
+
 import { PaymentError, type ParsedProviderEvent } from "./types";
 
 export interface WebhookResult {
@@ -35,14 +35,7 @@ export interface HandlePaymentWebhookOptions {
   event?: ParsedProviderEvent;
   /** Paiement identifié en amont par une réconciliation fournisseur. */
   paymentId?: string;
-  /**
-   * Le montant a DÉJÀ été vérifié autrement que par une égalité stricte
-   * montant/devise : c'est le cas de SasPay, qui convertit la devise au
-   * moment du paiement (ex. session 25,00 USD → 15 000 XOF débités).
-   * À n'utiliser que si la session fournisseur a été créée par le serveur
-   * pour CE paiement (montant et devise de la session = commande).
-   */
-  skipAmountCheck?: boolean;
+
 }
 
 /**
@@ -93,9 +86,7 @@ export async function handlePaymentWebhook(
   }
 
   try {
-    await processEvent(provider.code, event, {
-      skipAmountCheck: options.skipAmountCheck === true,
-    });
+    await processEvent(provider.code,event);
     await prisma.paymentWebhook.update({
       where: { id: record.id },
       data: { processed: true, processedAt: new Date(), processingError: "" },
@@ -116,23 +107,22 @@ export async function handlePaymentWebhook(
   }
 }
 
-async function processEvent(
-  providerCode: string,
-  event: ParsedProviderEvent,
-  options: { skipAmountCheck: boolean }
-) {
+export function assertPaymentEvent(providerCode:string,event:ParsedProviderEvent,payment:{id:string;provider:string;providerRef:string|null;amountMinor:number;currency:string}) {
+  if(payment.provider!==providerCode || (event.paymentId && event.paymentId!==payment.id))throw new PaymentError(409,"PROVIDER_MISMATCH","Fournisseur ou paiement incohérent.");
+  // Sandbox events are HMAC signed by the test harness; their internal ID is sufficient only for sandbox payments.
+  if(!(providerCode==="sandbox"&&event.paymentId===payment.id&&!event.providerRef) && (!payment.providerRef || !event.providerRef || event.providerRef!==payment.providerRef))throw new PaymentError(409,"PAYMENT_REFERENCE_MISMATCH","Référence fournisseur incohérente.");
+  if(event.type!=="payment_succeeded")return;
+  const currency=strictCurrency(event.currency),expected=strictCurrency(payment.currency);
+  if(!currency||!expected||currency!==expected||!Number.isSafeInteger(event.amountMinor)||Number(event.amountMinor)<=0||event.amountMinor!==payment.amountMinor)throw new PaymentError(409,"AMOUNT_MISMATCH","Montant ou devise du paiement non vérifiés.");
+}
+
+async function processEvent(providerCode:string,event:ParsedProviderEvent) {
   if (event.type === "ignored") return;
 
-  if (event.type === "subscription_renewed") {
-    if (!event.subscriptionId) {
-      throw new PaymentError(400, "INVALID_PAYLOAD", "Renouvellement sans abonnement.");
-    }
-    await renewSubscription(event.subscriptionId, { providerRef: event.providerRef });
-    return;
-  }
+  if(event.type === "subscription_renewed") throw new PaymentError(409,"UNVERIFIED_RENEWAL","Renouvellement automatique sans preuve de paiement non autorisé.");
 
   if (event.type === "refund_succeeded") {
-    await processRefundEvent(event);
+    await processRefundEvent(providerCode, event);
     return;
   }
 
@@ -146,10 +136,12 @@ async function processEvent(
   if (!payment) {
     throw new PaymentError(404, "PAYMENT_NOT_FOUND", "Paiement introuvable pour cet événement.");
   }
-  if (payment.provider !== providerCode) {
-    throw new PaymentError(409, "PROVIDER_MISMATCH", "Fournisseur incohérent.");
-  }
-  if (payment.status === "Valide" || payment.status === "Rembourse") {
+  assertPaymentEvent(providerCode,event,payment);
+  if (payment.status === "Rembourse") return;
+  if (payment.status === "Valide") {
+    // A prior success may have persisted the payment before its order transaction failed.
+    if(event.type === "payment_succeeded" && payment.order && ["En_attente_API","Echoue"].includes(payment.order.status))
+      await markOrderPaid(payment.order.id,{paymentId:payment.id,provider:providerCode,eventId:event.eventId});
     return;
   }
   // Un succès fournisseur VÉRIFIÉ reste prioritaire sur un échec antérieur :
@@ -164,25 +156,12 @@ async function processEvent(
   }
 
   if (event.type === "payment_failed") {
-    await prisma.paymentTransaction.update({
-      where: { id: payment.id },
+    const changed=await prisma.paymentTransaction.updateMany({
+      where: { id: payment.id,status:"En_attente" },
       data: { status: "Echoue", failureReason: "Paiement refusé par le fournisseur." },
     });
-    await markOrderFailed(payment.order.id);
+    if(changed.count===1) await markOrderFailed(payment.order.id);
     return;
-  }
-
-  // payment_succeeded : vérifier montant et devise AVANT toute écriture,
-  // sauf si le fournisseur a déjà validé la session côté serveur (SasPay).
-  if (!options.skipAmountCheck && event.amountMinor !== undefined) {
-    const receivedCurrency = event.currency || payment.currency;
-    if (!sameAmount(event.amountMinor, receivedCurrency, payment.amountMinor, payment.currency)) {
-      throw new PaymentError(
-        409,
-        "AMOUNT_MISMATCH",
-        "Le montant ou la devise reçus ne correspondent pas à la commande."
-      );
-    }
   }
 
   const existingResponse = (payment.gatewayResponse || {}) as Record<string, unknown>;
@@ -193,7 +172,7 @@ async function processEvent(
   const confirmed = await prisma.paymentTransaction.updateMany({
     where: {
       id: payment.id,
-      status: revivable ? { in: ["En_attente", "Echoue"] } : "En_attente",
+      status: { in: ["En_attente", "Echoue"] },
     },
     data: {
       status: "Valide",
@@ -205,14 +184,17 @@ async function processEvent(
         ...(paymentIntent ? { paymentIntent } : {}),
         // Montant réellement débité quand le fournisseur convertit la devise
         // (ex. SasPay : 25,00 USD demandés → 15 000 XOF débités).
-        ...(event.currency && event.amountMinor !== undefined
-          ? { providerCharged: { amountMinor: event.amountMinor, currency: event.currency } }
-          : {}),
+        ...(event.metadata?.providerChargeConfirmed===false?{}:event.metadata?.verifiedProviderCharged&&providerCode==="saspay"?{providerCharged:event.metadata.verifiedProviderCharged}:event.currency&&event.amountMinor!==undefined?{providerCharged:{amountMinor:event.amountMinor,currency:event.currency}}:{}),
       } as never,
     },
   });
 
-  if (confirmed.count === 0) return;
+  if(confirmed.count===0){
+    // A simultaneous failure cannot overwrite a verified success. A second success may
+    // still have to complete the order if the first process stopped after its payment update.
+    const fresh=await prisma.paymentTransaction.findUnique({where:{id:payment.id},select:{status:true}});
+    if(fresh?.status!=="Valide")return;
+  }
 
   await markOrderPaid(payment.order.id, {
     paymentId: payment.id,
@@ -221,42 +203,12 @@ async function processEvent(
   });
 }
 
-async function processRefundEvent(event: ParsedProviderEvent) {
+async function processRefundEvent(providerCode: string, event: ParsedProviderEvent) {
   const providerRef = String(event.providerRefundId || event.providerRef || "");
-  const refund = providerRef
-    ? await prisma.refund.findFirst({
-        where: { providerRef },
-        include: { payment: true },
-      })
-    : null;
-
-  if (!refund) return;
-  if (refund.status === "succeeded") return;
-
-  await prisma.refund.update({
-    where: { id: refund.id },
-    data: { status: "succeeded", processedAt: new Date() },
-  });
-
-  if (!refund.paymentId || !refund.payment) return;
-
-  const refunded = await prisma.refund.aggregate({
-    where: { paymentId: refund.paymentId, status: "succeeded" },
-    _sum: { amountMinor: true },
-  });
-  const totalRefunded = Number(refunded._sum.amountMinor || 0);
-
-  if (totalRefunded >= refund.payment.amountMinor) {
-    await prisma.paymentTransaction.update({
-      where: { id: refund.paymentId },
-      data: { status: "Rembourse" },
-    });
-    await prisma.marketplaceOrder.update({
-      where: { id: refund.orderId },
-      data: { status: "Rembourse" },
-    });
-    await revokeEntitlementsByPayment(refund.paymentId);
-    await revokeEntitlementsByOrder(refund.orderId);
-  }
+  if(!providerRef) return;
+  const refunds=await prisma.refund.findMany({where:{provider:providerCode,providerRef},select:{id:true,amountMinor:true,currency:true},take:2});
+  if(refunds.length!==1)throw new PaymentError(409,"REFUND_REFERENCE_MISMATCH","Référence de remboursement non rapprochée.");
+  const refund=refunds[0];
+  if(!strictCurrency(event.currency)||strictCurrency(event.currency)!==strictCurrency(refund.currency)||!Number.isSafeInteger(event.amountMinor)||event.amountMinor!==refund.amountMinor||Number(event.amountMinor)<=0)throw new PaymentError(409,"REFUND_AMOUNT_MISMATCH","Montant du remboursement non vérifié.");
+  await finalizeRefund(refund.id,true,providerRef);
 }
-

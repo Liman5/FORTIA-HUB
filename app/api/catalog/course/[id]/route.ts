@@ -1,8 +1,10 @@
 import { NextRequest } from "next/server";
 import { jsonSafe } from "@/lib/server/json";
+import {assertCourseAccess} from "@/lib/modules/academy/progress";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/services/authSession";
 import { requireAdmin } from "@/lib/server/requireAdmin";
+import { canWriteDomain } from "@/lib/server/adminRoles";
 import {readPolicy} from "@/lib/modules/academy/pedagogy";
 
 
@@ -51,15 +53,16 @@ export async function GET(
       getCurrentUser(req).catch(() => null),
       requireAdmin(req).catch(() => null),
     ]);
-    const canEdit = Boolean(admin) || Boolean(viewer && viewer.id === course.instructorId);
+    const canEdit = !!admin && canWriteDomain(admin.role,"content") || Boolean(viewer && viewer.id === course.instructorId);
 
     // Une formation non publiée n'existe pas pour un visiteur / un autre membre.
-    if ((!course.isPublished||course.moderationStatus!=="ok") && !canEdit) {
+    if (!canEdit&&(course.moderationStatus!=="ok"||!course.isPublished&&(!viewer||!await assertCourseAccess(viewer.id,course.id).catch(()=>null)))) {
       return jsonSafe({ error: "Formation introuvable." }, { status: 404 });
     }
 
     const policy=await readPolicy(course.id);
     const hasCourseAccess=canEdit;
+    const hasQuizAccess=canEdit||!!(viewer&&await assertCourseAccess(viewer.id,course.id).catch(()=>null));
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const c: any = course;
     let learningOutcomes: unknown[] = [];
@@ -71,7 +74,7 @@ export async function GET(
     }
 
     const data = {
-      id: c.id, pedagogy:policy,
+      id: c.id, version:c.updatedAt, pedagogy:policy,
       title: c.title,
       slug: c.slug,
       instructorId: c.instructorId || "",
@@ -112,10 +115,11 @@ export async function GET(
           videoUrl: hasCourseAccess ? lesson.videoUrl || "" : "",
           content: hasCourseAccess ? lesson.content || "" : "",
           videoProtected: hasCourseAccess ? lesson.videoProtected || false : false,
-          videoCodeHash: hasCourseAccess ? lesson.videoCodeHash || undefined : undefined,
+          // Offline PIN hashes never leave the server.
         })),
       })),
-      quiz: (c.quizzes || []).map((quiz: any,index:number) => ({
+      quizCount: (c.quizzes || []).length,
+      quiz: (hasQuizAccess?c.quizzes||[]:[]).map((quiz: any,index:number) => ({
         id: quiz.id,
         question: quiz.question,
         explanation:canEdit?quiz.explanation:"",

@@ -4,6 +4,11 @@
 // restent centralisées dans /api/platform/write.
 // ============================================================
 
+import { payoutGuard } from "@/lib/modules/professional/payout";
+import { livePaymentsEnabled } from "@/lib/modules/payments/providerMode";
+import { createHash } from "node:crypto";
+import { money } from "@/lib/modules/professional/ledger";
+import { resolveMoneyConfig } from "@/lib/data/currency";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
@@ -47,49 +52,28 @@ export async function handleFinanceAction(
       }
 
     case "submit-payout": {
+        if(!livePaymentsEnabled())throw new WriteError(409,"Retraits réels désactivés. Utilisez le laboratoire de test.");
         // Le vendeur ne peut demander un retrait que sur SA boutique.
         const store = await requireStoreAccess(auth, data.storeId);
-        const amountUsd = Math.max(0, Number(data.amountUsd) || 0);
-        if (amountUsd <= 0) {
-          throw new WriteError(400, "Montant de retrait invalide.");
-        }
-
-        // Solde disponible = chiffre d'affaires moins retraits en attente.
-        const [storeBalance, pending] = await Promise.all([
-          prisma.store.findUnique({
-            where: { id: store.id },
-            select: { totalRevenueUsd: true },
-          }),
-          prisma.payoutRequest.aggregate({
-            where: { storeId: store.id, status: "En_attente" },
-            _sum: { amountUsd: true },
-          }),
-        ]);
-        const revenue = Number(storeBalance?.totalRevenueUsd || 0);
-        const alreadyRequested = Number(pending._sum.amountUsd || 0);
-        const available = Math.max(0, revenue - alreadyRequested);
-        if (amountUsd > available) {
-          throw new WriteError(
-            409,
-            `Montant supérieur au solde disponible (${available.toFixed(2)} $).`
-          );
-        }
-        const created = await prisma.payoutRequest.create({
-          data: {
-            storeId: store.id,
-            storeName: store.name,
-            vendorName: auth.user?.name || data.vendorName || "",
-            amountUsd,
-            amountFcfa: Math.round(amountUsd * 600),
-            payoutMethod: data.payoutMethod || "",
-            accountDetails: data.accountDetails || "",
-            status: "En_attente",
-          } as any,
+        const amountUsd=Number(data.amountUsd);
+        if(!Number.isSafeInteger(money(amountUsd))||money(amountUsd)/100!==amountUsd||amountUsd<20)throw new WriteError(400,"Minimum de retrait de 20 USD, au centime près.");
+        if(!auth.isAdmin&&(!auth.user||auth.user.kycStatus!=="approuve"||store.vendorId&&store.vendorId!==auth.user.id))throw new WriteError(403,"Vérification du compte requise.");
+        const created=await prisma.$transaction(async tx=>{
+          const balance=await payoutGuard(tx,store.id,true);
+          if(balance.reconciliationRequired)throw new WriteError(409,"Retenues à rapprocher avant retrait.");
+          if(money(amountUsd)>balance.available)throw new WriteError(409,"Solde retirable prouvé insuffisant. L’historique non rapproché reste conservé.");
+          const duplicate=await tx.payoutRequest.findFirst({where:{storeId:store.id,amountUsd,payoutMethod:data.payoutMethod,accountDetails:data.accountDetails,requestedAt:{gte:new Date(Date.now()-60000)}}});
+          if(duplicate)throw new WriteError(409,"Ce retrait a déjà été demandé.");
+          const rate=resolveMoneyConfig(await tx.siteContent.findFirst({select:{fcfaRate:true}})).rate;
+          return tx.payoutRequest.create({data:{storeId:store.id,storeName:store.name,vendorName:auth.user?.name||data.vendorName||"",amountUsd,amountFcfa:Math.round(amountUsd*rate),payoutMethod:data.payoutMethod||"",accountDetails:data.accountDetails||"",status:"En_attente"}});
         });
         return NextResponse.json({ success: true, id: created.id });
       }
 
     case "approve-payout": {
+        if(!livePaymentsEnabled())throw new WriteError(409,"Retraits réels désactivés. Utilisez le laboratoire de test.");
+        const proof=typeof data.transactionHashOrRef==="string"?data.transactionHashOrRef.trim():"";
+        if(proof.length<6||proof.length>200)throw new WriteError(400,"Référence du versement effectué requise. Aucune transaction n’est déclenchée automatiquement.");
         const payout = await prisma.payoutRequest.findUnique({ where: { id: data.id } });
         if (!payout) {
           return NextResponse.json({ error: "Demande de retrait introuvable" }, { status: 404 });
@@ -102,10 +86,18 @@ export async function handleFinanceAction(
         }
 
         await prisma.$transaction(async (tx) => {
+          if(!payout.storeId)throw new WriteError(409,"Boutique introuvable.");
+          const balance=await payoutGuard(tx,payout.storeId,true);
+          if(!balance.active||balance.reconciliationRequired||balance.outstanding>balance.free||money(payout.amountUsd)<=0)throw new WriteError(409,"Retrait bloqué. Vérifiez le solde et les remboursements.");
+          // A single real transfer reference cannot mark two payouts as paid, even across stores.
+          const proofKey="academy:pro:payout-ref:"+createHash("sha256").update(proof.toLowerCase()).digest("hex");
+          if(await tx.payoutRequest.findFirst({where:{id:{not:payout.id},transactionHashOrRef:{equals:proof,mode:"insensitive"}}}))throw new WriteError(409,"Référence de versement déjà utilisée.");
+          if(await tx.platformConfig.findUnique({where:{key:proofKey}}))throw new WriteError(409,"Référence de versement déjà utilisée.");
+          await tx.platformConfig.create({data:{key:proofKey,value:{payoutId:payout.id,storeId:payout.storeId}}});
           // Transition atomique : une seconde approbation simultanée échoue.
           const approved = await tx.payoutRequest.updateMany({
             where: { id: payout.id, status: "En_attente" },
-            data: { status: "Paye" } as any,
+            data: { status: "Paye",transactionHashOrRef:proof } as any,
           });
           if (approved.count === 0) {
             throw new WriteError(409, "Cette demande de retrait a déjà été traitée.");
