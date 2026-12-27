@@ -33,7 +33,6 @@ import {
   ExternalLink, 
   Zap, 
   DollarSign, 
-  Sparkles 
 } from 'lucide-react';
 import { SiteContent } from '../types';
 

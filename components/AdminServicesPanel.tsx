@@ -12,7 +12,6 @@ import {
   Check,
   Eye,
   Palette,
-  Sparkles,
   X,
   Save,
   Briefcase,
@@ -360,7 +359,6 @@ export const AdminServicesPanel: React.FC<AdminServicesPanelProps> = ({
         >
           <div className="flex items-center justify-between border-b border-slate-700 pb-4">
             <h4 className="text-white font-black text-sm flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-[#D69E25]" />
               <span>{editingId ? "Modifier le Service" : "Créer un Nouveau Service"}</span>
             </h4>
             <span className="text-[10px] text-slate-400 bg-[#021231] px-2 py-1 rounded-full border border-slate-700">

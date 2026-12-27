@@ -1,6 +1,6 @@
 import { cache } from "react";
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, BookOpen, FileDown, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, FileDown } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { CampaignArtwork } from "@/components/campaign/CampaignArtwork";
 import { campaignLook, campaignTarget } from "@/components/campaign/campaignPresentation";
@@ -80,7 +80,7 @@ export default async function Page() {
           {enabled && offer ? (
             <div className={styles.hero} data-campaign-theme={campaign.event}>
               <div className={styles.heroCopy}>
-                <p className={styles.eyebrow}><Sparkles size={15} aria-hidden="true" /> {look.label}</p>
+                <p className={styles.eyebrow}>{look.label}</p>
                 <h1 id="campaign-title">{campaign.title || look.title}</h1>
                 <p className={styles.description}>{look.detail}</p>
                 {offer.title && <p className={styles.offer}><OfferIcon size={18} aria-hidden="true" /><span>{offer.title}</span></p>}
@@ -93,7 +93,6 @@ export default async function Page() {
             </div>
           ) : (
             <div className={styles.inactive}>
-              <Sparkles size={27} aria-hidden="true" />
               <h1 id="campaign-title">Aucune campagne en cours</h1>
               <p>Les formations et les produits numériques restent accessibles.</p>
               <Link href="/academy" className={styles.primary}>Explorer les formations <ArrowRight size={17} aria-hidden="true" /></Link>

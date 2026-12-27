@@ -10,7 +10,6 @@ import {
   Mail,
   MessageCircle,
   ShoppingCart,
-  Sparkles,
   X,
   ChevronLeft,
   ChevronRight,
@@ -57,7 +56,6 @@ export function ServiceDetailPage() {
     return (
       <div className="bg-[#021231] text-white min-h-screen px-4 py-16">
         <div className="max-w-2xl mx-auto text-center space-y-4">
-          <Sparkles className="w-10 h-10 text-[#D69E25] mx-auto" />
           <h1 className="text-xl font-black">Service introuvable</h1>
           <p className="text-sm text-slate-400">
             Ce service n'est plus disponible ou son adresse a changé.

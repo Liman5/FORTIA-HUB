@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import type { NextRequest } from "next/server";
 import { ArrowLeft, ShieldCheck } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
-import { MemberArt } from "@/components/member/MemberArt";
+import { Atelier } from "@/components/Atelier";
 import { FreelanceWorkspace } from "@/components/freelance/FreelanceWorkspace";
 import styles from "@/components/freelance/FreelanceWorkspace.module.css";
 import { canManageFreelance, isPublicFreelance, type FreelanceWorkspaceData } from "@/lib/data/freelanceWorkspace";
@@ -59,7 +59,7 @@ export default async function Page() {
         <header className={styles.hero}>
           <div><p className={styles.eyebrow}>Espace professionnel</p><h1>Espace freelance</h1>
             <p>Présentez votre expertise et gérez vos prestations depuis un même espace.</p></div>
-          <MemberArt motif="account" className={styles.illustration} />
+          <div className={styles.illustration}><Atelier motif="freelance" width={180}/></div>
         </header>
         {data ? <FreelanceWorkspace key={viewer.id + ":" + (data.id || "new")} initial={data} /> :
           <section className={styles.panel}><div className={styles.panelHead}>

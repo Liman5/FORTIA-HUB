@@ -37,16 +37,9 @@
 .dialog .artwork img { object-position: 65% center; }
 .srOnly { position: absolute; width: 1px; height: 1px; margin: -1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
 .effects {
-  position: absolute; inset: 0 0 auto; height: 6px; pointer-events: none; overflow: hidden; z-index: 0;
+  position: absolute; inset: 0 0 auto; height: 2px; background:var(--season); pointer-events: none; overflow: hidden; z-index: 0;
   --season: #f6db9b;
 }
-.effects i { position: absolute; top: 1px; left: 9%; width: 3px; height: 3px; border-radius: 50%; background: var(--season); opacity: .66; animation: glint 4.5s ease-in-out infinite both; }
-.effects i:nth-child(2) { left: 26%; animation-delay: -.7s; }
-.effects i:nth-child(3) { left: 44%; animation-delay: -3.6s; }
-.effects i:nth-child(4) { left: 62%; animation-delay: -1.3s; }
-.effects i:nth-child(5) { left: 77%; animation-delay: -2.8s; }
-.effects i:nth-child(6) { left: 92%; animation-delay: -1.7s; }
-@keyframes glint { 0%, 100% {opacity:.4;transform:translateY(0)} 50% {opacity:.85;transform:translateY(2px)} }
 .page :is(a,button):focus-visible, .dialog :is(a,button):focus-visible { outline: 2px solid #e7a631; outline-offset: 3px; }
 @media (max-width: 680px) {
  .hero { grid-template-columns: 1fr; min-height: 0; }
@@ -57,6 +50,5 @@
  .dialog .artworkVector { width: 160px; }
 }
 @media (prefers-reduced-motion: reduce) {
- .effects i { animation: none; }
  .primary, .secondary { transition: none; }
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { X, Copy, Check, Download, QrCode, Sparkles } from "lucide-react";
+import { X, Copy, Check, Download, QrCode } from "lucide-react";
 import { encodeQrCode, qrCodeToSvg } from "@/lib/utils/qrCode";
 
 interface StoreQrCodeProps {
@@ -82,7 +82,7 @@ export function StoreQrCode({ storeName, path, onClose }: StoreQrCodeProps) {
         <div className="flex items-start justify-between gap-3 border-b border-slate-800 px-4 py-3">
           <div className="min-w-0">
             <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-[#D69E25]">
-              <Sparkles className="h-3 w-3" /> Partage hors ligne
+              Partage hors ligne
             </p>
             <h2 className="truncate text-base font-black">QR code · {storeName}</h2>
           </div>

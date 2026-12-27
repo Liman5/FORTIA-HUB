@@ -57,7 +57,7 @@ export const VendorApplicationModal: React.FC<VendorApplicationModalProps> = ({
 
     setLoading(true);
 
-    // ✨ Ne PAS ré-inscrire un utilisateur connecté : on utilise directement ses infos de session
+    // Ne PAS ré-inscrire un utilisateur connecté : on utilise directement ses infos de session
     // et on enregistre UNIQUEMENT la candidature vendeur dans Supabase.
     const application: VendorApplication = {
       id: `app-${Date.now()}`,

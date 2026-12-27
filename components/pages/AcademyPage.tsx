@@ -9,7 +9,6 @@ import { CourseCatalog } from "@/components/CourseCatalog";
 import type { CourseCatalogFilters } from "@/components/CourseCatalog";
 import {
   ArrowRight,
-  Sparkles,
   ShieldCheck,
   MonitorPlay,
   FileCheck2,
@@ -143,7 +142,6 @@ export function AcademyPage() {
       {/* --------------------------- AVANTAGES --------------------------- */}
       <section className="ibx-container py-8 sm:py-10">
         <div className="mb-3 flex items-center gap-2">
-          <Sparkles className="h-4 w-4" aria-hidden="true" style={{ color: "var(--ibx-accent-strong)" }} />
           <h2 className="ibx-h2">Pourquoi apprendre ici</h2>
         </div>
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">

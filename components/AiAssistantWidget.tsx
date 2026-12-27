@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import styles from "./AiAssistant.module.css";
-import { ArrowUpRight, BookOpen, Briefcase, Copy, GraduationCap, RotateCcw, Send, ShoppingBag, Sparkles } from "lucide-react";
+import { ArrowUpRight, BookOpen, Briefcase, Copy, GraduationCap, RotateCcw, Send, ShoppingBag, MessageCircle } from "lucide-react";
 
 type Line = { role: "user" | "assistant"; text: string };
 const presets = [
@@ -71,7 +71,7 @@ export function AiAssistantWidget({ setActiveTab }: { setActiveTab?: (tab: strin
       <section className={`${styles.palette} ${styles.shell} overflow-hidden rounded-3xl shadow-sm`}>
         <header className={`${styles.hero} flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6`}>
           <div className="flex min-w-0 items-center gap-3">
-            <span className={`${styles.mark} grid size-11 shrink-0 place-items-center rounded-2xl`}><Sparkles size={21} aria-hidden="true" /></span>
+            <span className={`${styles.mark} grid size-11 shrink-0 place-items-center rounded-2xl`}><MessageCircle size={21} aria-hidden="true" /></span>
             <div>
               <p className={`${styles.pinned} text-xs font-bold uppercase tracking-widest`}>Conseiller numérique</p>
               <h1 id="fortia-ai-title" className="text-xl font-black">Fortia AI</h1>

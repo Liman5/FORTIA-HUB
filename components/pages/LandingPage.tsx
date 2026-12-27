@@ -12,7 +12,6 @@ import {
   Star,
   Rocket,
   ArrowRight,
-  Sparkles,
   Headphones,
   Zap,
   CheckCircle2,
@@ -143,7 +142,6 @@ function TechMarquee() {
             key={`${item}-${i}`}
             className="flex items-center gap-3 text-xs sm:text-sm font-bold text-slate-400 hover:text-[#D69E25] transition-colors px-4"
           >
-            <Sparkles className="w-3.5 h-3.5 text-[#D69E25]/60" />
             <span className="uppercase tracking-widest">{item}</span>
           </div>
         ))}
@@ -366,7 +364,6 @@ export function LandingPage() {
                   transition={{ duration: 2, repeat: Infinity }}
                   className="w-2 h-2 rounded-full bg-[#D69E25]"
                 />
-                <Sparkles className="w-3.5 h-3.5" />
                 <span>{siteContent?.heroBadgeText || "Plateforme Web Premium de Formation & Services Numériques"}</span>
               </motion.div>
 
@@ -557,7 +554,6 @@ export function LandingPage() {
               transition={{ duration: 0.5 }}
               className="inline-flex items-center gap-2 bg-white/5 backdrop-blur-xl border border-[#D69E25]/40 px-4 py-2 rounded-full text-xs font-bold text-[#D69E25] mb-6 shadow-[0_0_20px_rgba(214,158,37,0.1)]"
             >
-              <Sparkles className="w-3.5 h-3.5" />
               <span>Les 3 Piliers de FORTIA HUB</span>
             </motion.div>
             <h2 className="text-3xl sm:text-5xl font-black tracking-tight">

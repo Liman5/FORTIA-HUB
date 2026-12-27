@@ -16,7 +16,6 @@ import {
   Lock,
   X,
   Star,
-  Sparkles,
   BadgeCheck,
   TrendingUp,
   Award,
@@ -124,7 +123,6 @@ export const FreelanceMarketplace: React.FC<FreelanceMarketplaceProps> = ({
                 color: "var(--ibx-success)",
               }}
             >
-              <Sparkles className="h-3 w-3" aria-hidden="true" />
               Freelances
             </span>
             <span className="ibx-small font-semibold">

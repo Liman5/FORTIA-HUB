@@ -9,7 +9,6 @@ export function CampaignArtwork({ event, imageUrl, priority = false }: { event: 
         <circle cx="315" cy="100" r="77" fill="currentColor" opacity=".1"/>
         <circle cx="315" cy="100" r="96" stroke="currentColor" opacity=".24"/>
         <path d="M0 96C104 135 136 56 206 50M311 376C360 349 386 355 420 360" stroke="currentColor" opacity=".22"/>
-        <path d="m77 116 4 10 10 4-10 4-4 10-4-10-10-4 10-4zm273 126 4 12 12 4-12 4-4 12-4-12-12-4 12-4z" fill="currentColor"/>
         {event === "noel" && <>
           <path d="m220 101 9 23 25 1-19 16 6 24-21-13-21 13 6-24-19-16 25-1z" fill="#f8d57e"/>
           <path d="M220 156c-22 48-46 76-72 100h45c-24 34-47 56-77 81h206c-29-26-55-49-78-81h46c-31-25-51-54-70-100Z" fill="#3ba086" stroke="#a1e4ce" strokeWidth="3" strokeLinejoin="round"/>

@@ -4,9 +4,6 @@ export function MemberArt({ motif = "courses", className }: { motif?: Motif; cla
   return (
     <svg aria-hidden="true" focusable="false" viewBox="0 0 174 126" fill="none" className={className}>
       <path d="M37 95 97 66l51 27-62 24z" fill="#5184B3" fillOpacity=".26" />
-      <path d="M27 24h14m-7-7v14m104 35h12m-6-6v12" stroke="#D9A32B" strokeWidth="2" strokeLinecap="round" />
-      <circle cx="120" cy="17" r="3" fill="#E6BB69" />
-      <circle cx="25" cy="82" r="2.5" fill="#80A4C9" />
       {motif === "courses" ? <>
         <path d="m34 72 61-26 40 16-64 27z" fill="#75A0C8" />
         <path d="M34 72v13l37 17V89zm37 17v13l64-26V62z" fill="#1C4B77" />
