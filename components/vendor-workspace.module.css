@@ -209,3 +209,10 @@
 @media(prefers-reduced-motion:reduce) {
   .page :is(a,button,select,input) {transition:none!important;scroll-behavior:auto!important;}
 }
+
+/* Embedded in the single professional workspace, not a second dashboard. */
+.embedded { min-height: 0; }
+.embedded .container { padding-inline: 0; }
+.embeddedWorkspace { padding-bottom: 0; gap: .75rem; }
+.compactTools { display:grid; gap:.5rem; }
+.compactActions { display:flex; flex-wrap:wrap; gap:.4rem; align-items:center; }

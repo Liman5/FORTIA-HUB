@@ -90,7 +90,7 @@ function productTypeForCategory(code: string, label: string): DigitalProductType
 }
 
 interface VendorDashboardProps {
- section?:string;available?:number;
+ section?:string;available?:number;embedded?:boolean;
   store: VendorStore;
   products: MarketplaceProduct[];
   orders: MarketplaceOrder[];
@@ -107,7 +107,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
   store,
   products = [],
   orders = [],
-  payoutRequests = [],section="products",available=0,
+  payoutRequests = [],section="products",available=0,embedded=false,
   onUpdateStore,
   onAddProduct,
   onUpdateProduct,
@@ -117,7 +117,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
 }) => {
   const { siteContent } = useAppStore();
   const money = useDisplayMoneyConfig(siteContent);
-  const [activeTab, setActiveTab] = useState<'analytics' | 'products' | 'orders' | 'settings'> (section==='shop'?'settings':section==='withdraw'?'analytics':'products');
+  const [activeTab, setActiveTab] = useState<'analytics' | 'products' | 'orders' | 'settings'> (section==='shop'?'settings':section==='orders'?'orders':section==='withdraw'?'analytics':'products');
   const [showSuccess, setShowSuccess] = useState(false);
   /* Partage de la boutique publique : lien copié ou feuille de partage native. */
   const [shareNotice, setShareNotice] = useState('');
@@ -465,7 +465,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
   };
 
   return (
-    <div className={`${styles.workspace} fortia-flat`}>
+    <div className={`${styles.workspace} ${embedded ? styles.embeddedWorkspace : ""} fortia-flat`}>
       {/* Analyse produit (fenêtre) */}
       {analyticsProductId && (
         <ProductAnalyticsModal
@@ -481,7 +481,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
           onClose={() => setShowQr(false)}
         />
       )}
-      <div className={styles.container}>
+      {!embedded && <div className={styles.container}>
         <header className={styles.hero}>
           {store.banner && <img src={store.banner} alt="" className={styles.heroBanner} />}
           <div className={styles.heroIdentity}>
@@ -555,11 +555,30 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
             </button>
           ))}
         </nav>
-      </div>
-
+      </div>}
+      {embedded && activeTab === "products" && <div className={styles.compactTools}>
+        <strong>{store.name}</strong>
+        <div className={styles.compactActions}>
+          <button type="button" className={styles.button} onClick={onViewPublicStore}><ExternalLink size={14} /> Vitrine</button>
+          <button type="button" className={styles.button} onClick={handleShareStore}><Share2 size={14} /> Partager</button>
+          <button type="button" className={styles.button} onClick={() => setShowQr(true)}><QrCode size={14} /> QR</button>
+          <button type="button" className={styles.button} onClick={() => setShowRules(true)}><Info size={14} /> Règles</button>
+        </div>
+        {shareNotice && <p className={styles.feedback} role="status">{shareNotice}</p>}
+      </div>}
+      {embedded && activeTab === "settings" && <div className={styles.salesNotice}>
+        <div><strong>{isStoreOpen ? "La boutique accepte les commandes" : "Les ventes sont en pause"}</strong>
+          <p>{isStoreOpen ? "La boutique est ouverte." : "La vitrine reste visible, sans achats."}</p></div>
+        <button type="button" className={styles.button} onClick={handleToggleStoreOpen} aria-pressed={!isStoreOpen}>
+          {isStoreOpen ? "Mettre en pause" : "Rouvrir les ventes"}
+        </button>
+      </div>}
+      {embedded && section === "withdraw" && <div className={styles.compactTools}>
+        <button type="button" className={styles.primary} disabled={netEarningsUsd < 20} onClick={() => setShowPayoutModal(true)}>Demander un retrait</button>
+      </div>}
       <div className={`${styles.container} ${styles.tabPanel}`}>
         {/* TAB 1: ANALYTICS & REVENUE */}
-        {activeTab === 'analytics' && (
+        {!embedded && activeTab === 'analytics' && (
           <div className="space-y-6">
             {/* Vue d'ensemble : chiffres et courbes issus de la base */}
             <SellerOverview role="vendor" />

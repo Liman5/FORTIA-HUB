@@ -1,7 +1,7 @@
 # FORTIA HUB — Android / Capacitor
 
 ## Architecture
-Application Android expérimentale, package `com.fortiahub.app`, version 1.0 (1), Android minimum API 24, cible API 36, Capacitor 8. Le moteur WebView charge exclusivement l'interface Next.js HTTPS de `www.fortiahub.com`. Les pages serveur, cookies d'authentification, API, base de données et commandes restent partagés avec le site, sans export statique ni deuxième base.
+Application Android expérimentale, package `com.fortiahub.app`, version 1.0.1 (2), Android minimum API 24, cible API 36, Capacitor 8. Le moteur WebView charge exclusivement l'interface Next.js HTTPS de `www.fortiahub.com`. Les pages serveur, cookies d'authentification, API, base de données et commandes restent partagés avec le site, sans export statique ni deuxième base.
 
 Le mode distant permet de recevoir les corrections web via Vercel sans reconstruire l'APK, mais **ce n'est pas un système OTA de bundles signés**, ni une application intégralement hors connexion. L'écran hors ligne embarqué ne contient que l'avis et le bouton de reconnexion. Cette approche est prévue pour les tests internes ; une architecture distribuable sur Google Play (interface embarquée/contrôle de conformité, achats numériques, stockage natif) doit être validée avant publication. Les changements natifs, plugins et permissions requièrent une nouvelle compilation. Aucun déploiement Play Store n'est effectué par ces commandes.
 
@@ -28,3 +28,5 @@ Le runtime Android utilise les plugins Capacitor pour le retour système, la dé
 Pour activer FCM natif, enregistrer **l'application Android** `com.fortiahub.app` dans le projet Firebase utilisé par le serveur ; placer le fichier Android `google-services.json` dans `mobile/android/app/` (ignoré par Git), puis reconstruire avec `build.ps1`. Le build sans ce fichier reste utilisable, mais n'annonce pas la prise en charge des notifications natives. La permission Android, les notifications au premier plan/en arrière-plan, les ouvertures à froid, la rotation du jeton et la déconnexion nécessitent une recette sur appareil et une configuration FCM réelle avant validation.
 
 Un test APK doit confirmer le logo et le splash, la connexion, le clavier, les zones de sécurité, les liens, le bouton retour, la lecture vidéo/PDF/audio et la reprise de réseau. Les téléchargements pédagogiques hors connexion avec stockage natif privatif/chiffrement, l'OTA de bundles et une version AAB réellement distribuable sont des étapes distinctes, pas des fonctionnalités validées par le build debug.
+
+La version 1.0.1 réserve les insets système et clavier dans le conteneur natif (un seul gestionnaire), afin que les éléments web fixes ne recouvrent pas les barres Android.

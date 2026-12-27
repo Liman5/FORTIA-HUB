@@ -19,7 +19,7 @@ import { ReviewsManagerPanel } from "@/components/reviews/ReviewsManagerPanel";
 import { fetchUnreadSummary } from "@/lib/services/messagingClient";
 import type { TrainingCenter } from "@/lib/types";
 
-export function InstructorPage() {
+export function InstructorPage({section,embedded=false}:{section?:"lectures"|"drafts"|"students"|"storage"|"settings";embedded?:boolean}={}) {
   const router = useRouter();
   const { isUserLoggedIn, userProfile, sessionChecking } = useAuth();
   const [spaceTab, setSpaceTab] = React.useState<"dashboard" | "reviews">("dashboard");
@@ -27,7 +27,7 @@ export function InstructorPage() {
   // Messages reçus en tant que formateur (badge numéroté sur l'onglet).
   const [chatUnread, setChatUnread] = React.useState(0);
   React.useEffect(() => {
-    if (!isUserLoggedIn) return;
+    if (!isUserLoggedIn || embedded) return;
     let mounted = true;
     const load = async () => {
       const summary = await fetchUnreadSummary();
@@ -41,7 +41,7 @@ export function InstructorPage() {
       mounted = false;
       clearInterval(timer);
     };
-  }, [isUserLoggedIn]);
+  }, [isUserLoggedIn, embedded]);
   const { courses, trainingCenters, instructorStoragePurchases, instructorCenter, createTrainingCenter, addInstructorCourse, updateInstructorCourse, suspendInstructorCourse, deleteInstructorCourse, loadAllCourses } = useCatalog();
   const { platformLoaded, refreshPlatformData } = useAppStore();
 
@@ -52,9 +52,11 @@ export function InstructorPage() {
     if (isUserLoggedIn) {
       // Lecture FORCÉE (sans cache) : les centres mis en cache 5 min réaffichaient
       // l'ancienne photo / le nom précédent après un rechargement.
-      clearCache(["marketplace", "catalog", "site", "services"]);
-      refreshPlatformData(true);
-      loadAllCourses();
+      clearCache(["marketplace", "catalog"]);
+      // Avoid competing catalogue writes: the full owner course list must be loaded last.
+      void refreshPlatformData(true).then(() => {
+        if (!embedded || section === "lectures" || section === "students" || section === "storage") return loadAllCourses();
+      });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isUserLoggedIn]);
@@ -147,19 +149,20 @@ export function InstructorPage() {
 
 
   return (
-    <section className={w.scope}>
+    <section className={`${w.scope} ${embedded ? w.embedded : ""}`}>
       <div className={w.wrap}>
-        <div className={w.headerRow}>
+        {!embedded && <div className={w.headerRow}>
           <Link href="/member" className={w.crumb}><ArrowLeft className={w.icon} />Mon compte</Link>
           {!isUserLoggedIn && <span className={w.eyebrow}>Fortia Hub</span>}
-        </div>
-        {isUserLoggedIn && <nav className={w.nav} aria-label="Navigation professionnelle">
+        </div>}
+        {!embedded && isUserLoggedIn && <nav className={w.nav} aria-label="Navigation professionnelle">
           <button type="button" aria-pressed={spaceTab === "dashboard"} onClick={() => setSpaceTab("dashboard")}><LayoutDashboard className={w.icon} />Studio</button>
           <button type="button" aria-pressed={spaceTab === "reviews"} onClick={() => setSpaceTab("reviews")}><Star className={w.icon} />Avis</button>
           <Link href="/messages"><MessageSquare className={w.icon} />Messages{chatUnread > 0 && <small>{chatUnread > 99 ? "99+" : chatUnread}</small>}</Link>
         </nav>}
-        {spaceTab === "dashboard" || !isUserLoggedIn ? (
+        {embedded || spaceTab === "dashboard" || !isUserLoggedIn ? (
           <InstructorDashboard
+            section={section} embedded={embedded}
             center={myCenter}
             userId={userProfile?.id}
             courses={courses}

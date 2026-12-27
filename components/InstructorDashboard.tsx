@@ -52,6 +52,8 @@ import { apiWritePlatform } from "@/lib/services/platformWrite";
 import { clearCache } from "@/lib/services/api/http";
 
 interface InstructorDashboardProps {
+  embedded?: boolean;
+  section?: "lectures" | "drafts" | "students" | "storage" | "settings";
   center: TrainingCenter | null;
   /** Identifiant du compte connecté : permet de retrouver ses formations même
    *  si aucun centre de formation n'a encore été enregistré. */
@@ -76,7 +78,7 @@ interface InstructorDashboardProps {
 }
 
 export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
-  center: providedCenter,
+  center: providedCenter, section, embedded = false,
   userId,
   courses,
   storagePurchases,
@@ -91,7 +93,8 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
   onPayCenterFee,
   onOpenAuthModal,
 }) => {
-  const [activeTab, setActiveTab] = useState<"overview" | "lectures" | "drafts" | "students" | "earnings" | "storage">("overview");
+  const [localTab, setActiveTab] = useState<"overview" | "lectures" | "drafts" | "students" | "earnings" | "storage" | "settings">("overview");
+  const activeTab = embedded ? (section || "lectures") : localTab;
   const [showCenterSetup, setShowCenterSetup] = useState(false);
   useEffect(() => { if (providedCenter?.id) setShowCenterSetup(false); }, [providedCenter?.id]);
 
@@ -102,7 +105,7 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
  const editCourse=(course:Course)=>window.location.assign("/instructor/studio?course="+course.id);
  const askDeleteCourse=(id:string,title?:string)=>{if(confirm("Retirer « "+title+" » de la vente ? Les acheteurs conservent leur accès."))onSuspendCourse(id)};
  const [storage,loadStorage]=useState<{plans:{gb:number;usd:number}[];reserved:number;inventory:{contentType:string;size:number}[]}>();
- useEffect(()=>{const tab=new URLSearchParams(location.search).get("tab");if(tab==="courses")setActiveTab("lectures");if(tab==="students")setActiveTab("students");if(tab==="storage"||tab==="lectures"||tab==="drafts")setActiveTab(tab)},[]);
+ useEffect(()=>{if(embedded)return;const tab=new URLSearchParams(location.search).get("tab");if(tab==="courses")setActiveTab("lectures");if(tab==="students")setActiveTab("students");if(tab==="storage"||tab==="lectures"||tab==="drafts")setActiveTab(tab)},[embedded]);
 
   // Formations rattachées au compte connecté (même sans centre enregistré)
   const ownedCourses = (courses || []).filter((c) => !!userId && c.instructorId === userId);
@@ -325,7 +328,7 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
   };
   return (
     <div className={w.frame}>
-      <header className={w.studioHero}>
+      {(!embedded || activeTab === "settings") && <header className={embedded ? w.panel : w.studioHero}>
         <div className={w.centerIdentity}>
           <span className={w.picture}>
             {logoPreview || center.logo ? <img src={logoPreview || center.logo} alt="" /> : <GraduationCap size={26} />}
@@ -335,22 +338,22 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
             </button>}
           </span>
           <input ref={logoFileRef} type="file" accept="image/*" className="hidden" onChange={event => handleLogoUpload(event.target.files?.[0])} />
-          <div><span className={w.eyebrow}>Fortia Hub · Espace formateur</span><h1>{center.centerName || "Mon centre de formation"}</h1>
+          <div><span className={w.eyebrow}>Centre de formation</span><h2>{center.centerName || "Mon centre de formation"}</h2>
             <span className={w.heroState} data-status={centerStatus}>{centerStatusText}</span>
             {center.description && <p className="line-clamp-2 mt-2">{center.description}</p>}
           </div>
         </div>
         <div className={w.heroActions}>
-          <button type="button" className={w.primary} onClick={goToCourseForm}><Plus className={w.icon} />Créer une formation</button>
+          {!embedded && <button type="button" className={w.primary} onClick={goToCourseForm}><Plus className={w.icon} />Créer une formation</button>}
           {center.id ? <button type="button" className={w.heroSecondary} onClick={() => {
             setProfileName(center.centerName); setProfileBio(center.description || ""); setIsProfileOpen(true);
           }}><Pencil className={w.icon} />Modifier le centre</button>
             : <button type="button" className={w.heroSecondary} onClick={() => setShowCenterSetup(true)}>Configurer mon centre</button>}
           <button type="button" className={w.heroSecondary} onClick={() => setShowRules(true)}><Info className={w.icon} />Règles de publication</button>
         </div>
-      </header>
+      </header>}
 
-      <nav className={w.nav} aria-label="Outils du formateur">
+      {!embedded && <nav className={w.nav} aria-label="Outils du formateur">
         {([
           ["overview", "Vue d’ensemble", TrendingUp],
           ["lectures", "Formations", BookOpen],
@@ -361,7 +364,11 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
             <Icon className={w.icon} />{label}{key === "lectures" && <span className={w.navCount}>{myCourses.length}</span>}
           </button>
         ))}
-      </nav>
+      </nav>}
+      {embedded && activeTab === "lectures" && <div className={w.headerRow}>
+        <span className={w.muted}>{center.centerName} · {centerStatusText}</span>
+        <button type="button" className={w.secondary} onClick={() => setShowRules(true)}><Info className={w.icon} />Règles de publication</button>
+      </div>}
 
       {canActivateCenter && <div className={w.notice}>
         <div><strong>Activez votre centre</strong><p className={w.muted}>Vérifiez le montant et réglez les frais d’ouverture sur l’écran de paiement.</p></div>
@@ -381,7 +388,10 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
         <section className={w.panel} aria-label="Activité réelle"><SellerOverview role="instructor" /></section>
         <InstructorCourseList {...courseListProps} compact onViewAll={() => setActiveTab("lectures")} />
       </div>}
-      {activeTab === "lectures" && <InstructorCourseList {...courseListProps} />}
+      {activeTab === "lectures" && <>
+        <InstructorCourseList {...courseListProps}/>
+        {embedded && myCourses.length > 0 && <details className={w.panel}><summary className={w.sectionTitle}>Statistiques par formation</summary><CourseInsights courses={myCourses}/></details>}
+      </>}
  {activeTab==="drafts"&&userId&&<DraftList owner={userId}/>}
  {activeTab==="students"&&<CourseInsights courses={myCourses}/>}
  {activeTab==="earnings"&&<a href="/professional/wallet" className={w.primary}>Ouvrir FORTIA WALLET</a>}

@@ -44,7 +44,7 @@ function VendorGate({
   );
 }
 
-export function VendorPage({section="products",available=0,storeId}:{section?:string;available?:number;storeId?:string}={}) {
+export function VendorPage({section="products",available=0,storeId,embedded=false}:{section?:string;available?:number;storeId?:string;embedded?:boolean}={}) {
   const { isUserLoggedIn, userProfile } = useAuth();
   const { platformLoaded } = useAppStore();
   const { stores, marketplaceProducts, marketplaceOrders, payoutRequests, addProduct, updateProduct, deleteProduct, updateStore, requestPayout } = useMarketplace();
@@ -54,7 +54,7 @@ export function VendorPage({section="products",available=0,storeId}:{section?:st
 
   // Messages reçus dans le rôle vendeur : garder le badge et le lien vers /messages.
   React.useEffect(() => {
-    if (!isUserLoggedIn) return;
+    if (!isUserLoggedIn || embedded) return;
     let mounted = true;
     const load = async () => {
       try {
@@ -72,7 +72,7 @@ export function VendorPage({section="products",available=0,storeId}:{section?:st
       mounted = false;
       clearInterval(timer);
     };
-  }, [isUserLoggedIn]);
+  }, [isUserLoggedIn, embedded]);
 
   const { setActiveTab } = useActiveSection();
   const router = useRouter();
@@ -118,8 +118,8 @@ export function VendorPage({section="products",available=0,storeId}:{section?:st
   }
 
   return (
-    <div className={styles.page}>
-      <div className={styles.container}>
+    <div className={`${styles.page} ${embedded ? styles.embedded : ""}`}>
+      {!embedded && <div className={styles.container}>
         <div className={styles.spaceBar}>
           <span className={styles.kicker}>Fortia Hub · Produits numériques</span>
           <nav className={styles.topTabs} aria-label="Produits numériques">
@@ -135,10 +135,10 @@ export function VendorPage({section="products",available=0,storeId}:{section?:st
             </button>
           </nav>
         </div>
-      </div>
+      </div>}
 
-      {spaceTab === "dashboard" ? (
-        <VendorDashboard section={section} available={available}
+      {embedded || spaceTab === "dashboard" ? (
+        <VendorDashboard key={section + myStore.id} embedded={embedded} section={section} available={available}
           store={myStore}
           products={marketplaceProducts.filter(
             (p) => p.storeId === myStore.id

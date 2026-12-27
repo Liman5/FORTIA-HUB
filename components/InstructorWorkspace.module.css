@@ -115,3 +115,10 @@
 .editorGroup button{min-height:38px;padding:.5rem}
 .editorGroup [draggable=true]{border-bottom:1px solid var(--studio-line);padding-block:.55rem;cursor:grab}
 .editorGroup video,.editorGroup iframe{width:100%;max-height:52vh}
+
+.embedded { padding: 0; min-height: 0; background: transparent; }
+.embedded .wrap { gap: .75rem; }
+
+:global(html.light) .embedded .heroState { color:var(--studio-muted); background:var(--studio-soft); border-color:var(--studio-line); }
+:global(html.light) .embedded .heroState[data-status=active] { color:var(--studio-ok); background:#e7f6ed; border-color:#cce7d7; }
+:global(html.light) .embedded .heroSecondary { color:var(--studio-ink); background:var(--studio-soft); border-color:var(--studio-line); }

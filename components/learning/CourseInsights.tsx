@@ -53,11 +53,11 @@ export function CourseInsights({
     go(p);
   }
   return (
-    <section className="bg-[#082142] text-white rounded-2xl p-4 mb-4 space-y-3 text-sm">
+    <section className="ibx-surface rounded-2xl p-4 mb-4 space-y-3 text-sm mt-3">
       <label className="font-bold">
         Suivi des apprenants
         <select
-          className="block w-full mt-2 bg-[#102f56] p-3 rounded-xl"
+          className="block w-full mt-2 ibx-surface-muted p-3 rounded-xl"
           value={id}
           onChange={(e) => {
             pick(e.target.value);

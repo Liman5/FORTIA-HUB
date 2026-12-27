@@ -43,8 +43,8 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="fr">
-      <body className="min-h-screen bg-[#021231] dark font-sans antialiased text-slate-100">
+    <html lang="fr" className="dark" suppressHydrationWarning>
+      <body className="min-h-screen bg-[#021231] font-sans antialiased text-slate-100">
         <ThemeProvider>
           <AppStoreProvider>
             <ActiveSectionProvider><CampaignRuntime>{children}</CampaignRuntime><AndroidRuntime /></ActiveSectionProvider>
