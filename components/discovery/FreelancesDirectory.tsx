@@ -5,7 +5,7 @@ import { isPublicFreelance } from "@/lib/data/freelanceWorkspace";
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Search, BadgeCheck, Star, MapPin } from "lucide-react";
+import { BadgeCheck, Star, MapPin } from "lucide-react";
 import { useMarketplace } from "@/lib/store/domains/contexts";
 import { useAppStore } from "@/lib/store/AppStore";
 import { DirectoryLoading } from "./DirectoryLoading";
@@ -38,8 +38,7 @@ export function FreelancesDirectory() {
           <Link href="/freelances/espace" className="ibx-btn ibx-btn-secondary">Ma fiche freelance</Link>
         </header>
         <label className="relative block max-w-md">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ibx-fg-subtle)]" />
-          <input type="search" aria-label="Rechercher un freelance" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Rechercher une compétence, un nom…" className="ibx-input pl-10" />
+          <input type="search" aria-label="Rechercher un freelance" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Nom, compétence ou ville" className="ibx-input" />
         </label>
         <p className="ibx-fg-muted text-sm" role="status">{profiles.length} profil{profiles.length>1?"s":""}</p>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
