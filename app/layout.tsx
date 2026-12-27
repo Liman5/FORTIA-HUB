@@ -3,6 +3,7 @@ import { AppStoreProvider } from "@/lib/store/AppStore";
 import { ActiveSectionProvider } from "@/lib/store/useActiveSection";
 import { ThemeProvider } from "@/lib/store/ThemeProvider";
 import "./globals.css";
+import "./atelier.css";
 import { CampaignRuntime } from "@/components/campaign/Runtime";
 import { AndroidRuntime } from "@/components/AndroidRuntime";
 
