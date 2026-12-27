@@ -4,7 +4,6 @@ import React, { useMemo, useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useTheme } from "@/lib/store/ThemeProvider";
-import { CurrencySelector } from "@/components/ui/CurrencySelector";
 import styles from "./layout/FortiaNavigation.module.css";
 import { FloatingAiAssistant } from "./FloatingAiAssistant";
 import { HeaderSeason } from "./campaign/Runtime";
@@ -271,7 +270,6 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
             )}
 
-            {!isLandingPage && <CurrencySelector compact className={styles.desktopCurrency} />}
             {/* Theme Toggle */}
             <button
               onClick={toggleTheme}
@@ -340,7 +338,6 @@ export const Navbar: React.FC<NavbarProps> = ({
               />
               {searchQuery && <button type="button" onClick={() => setSearchQuery("")} aria-label="Effacer la recherche"><X size={15} aria-hidden="true" /></button>}
             </div>
-            <CurrencySelector compact />
           </div>
         )}
       </header>

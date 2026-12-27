@@ -5,7 +5,8 @@ export type FortiaMotif =
   | "shop" | "camera" | "project" | "gift" | "pdf" | "slides"
   | "archive" | "headphones" | "template" | "layers" | "document" | "coin";
 
-function normalize(value = "") {
+function normalize(value: unknown) {
+  if (typeof value !== "string") return "";
   return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 }
 

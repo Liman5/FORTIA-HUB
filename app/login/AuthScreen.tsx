@@ -11,7 +11,7 @@ export function AuthScreen({ title, description, step, children, footer }: { tit
       <Link href="/home" className={styles.back}><ArrowLeft aria-hidden="true" size={18} /> Retour à l’accueil</Link>
       <div className={styles.layout}>
         <aside className={styles.brand} aria-label="Fortia Hub">
-          <div className={styles.brandLockup}><img src="/official-logo.png" alt="" width="49" height="49" /><span>FORTIA <b>HUB</b></span></div>
+          <div className={styles.brandLockup}><img src="/pwa-192x192.png" alt="" width={72} height={72} decoding="async" /><span className={styles.brandName}>FORTIA <b>HUB</b><small>Apprendre. Bâtir. Réussir.</small></span></div>
           <div className={styles.brandContent}>
             <strong>Apprendre.<br />Bâtir. Réussir.</strong>
             <p>Vos formations, vos achats et vos espaces professionnels au même endroit.</p>

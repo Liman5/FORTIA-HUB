@@ -254,7 +254,7 @@
     flex-direction: row;
     overflow-x: auto;
     position: static;
-    scrollbar-width: thin;
+    scrollbar-width: none;
   }
   .nav a {
     white-space: nowrap;

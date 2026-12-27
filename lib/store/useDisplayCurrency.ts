@@ -1,15 +1,13 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { resolveMoneyConfig, type DisplayCurrency, type MoneyConfig } from "@/lib/data/currency";
+import { resolveMoneyConfig, normalizeDisplayCurrency, type DisplayCurrency, type MoneyConfig } from "@/lib/data/currency";
 
 const KEY = "fortia_display_currency";
 const EVENT = "fortia:display-currency";
 let fallback: DisplayCurrency = "XOF";
 let storageUnavailable = false;
-export function normalizeDisplayCurrency(value: unknown): DisplayCurrency {
-  return value === "USD" ? "USD" : "XOF";
-}
+export { normalizeDisplayCurrency } from "@/lib/data/currency";
 function read(): DisplayCurrency {
   if (typeof window === "undefined") return "XOF";
   if (storageUnavailable) return fallback;

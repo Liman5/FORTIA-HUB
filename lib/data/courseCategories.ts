@@ -260,7 +260,7 @@ export function getCategoryLabel(
   const found = (dbCategories || []).find(
     (c) => String(c?.code || "") === categoryParam || String(c?.id || "") === categoryParam
   );
-  return found?.label || "Toutes les formations";
+  return typeof found?.label === "string" && found.label.trim() ? found.label : "Toutes les formations";
 }
 
 /** Transforme un libellé en identifiant URL stable (sans accents). */
@@ -311,8 +311,9 @@ export function buildCategoryOptions(
   // Catégories de la base ne correspondant à aucune famille
   (dbCategories || [])
     .filter((cat) => {
-      const code = normalizeText(cat?.code || "");
-      const label = normalizeText(cat?.label || "");
+      if (typeof cat?.code !== "string" || !cat.code.trim()) return false;
+      const code = normalizeText(cat.code);
+      const label = typeof cat.label === "string" ? normalizeText(cat.label) : "";
       if (!code && !label) return false;
       if (code && coveredCodes.has(code)) return false;
       // Doublon d'une famille (même slug, même mots-clés) → on ne l'ajoute pas
@@ -328,7 +329,8 @@ export function buildCategoryOptions(
       const code = normalizeText(cat.code);
       const count = list.filter((course) => getCourseCategoryInfo(course).code === code).length;
       if (count > 0 || selectedId === cat.code) {
-        options.push({ id: String(cat.code), label: cat.label || String(cat.code), count });
+        const label = typeof cat.label === "string" && cat.label.trim() ? cat.label : String(cat.code);
+        options.push({ id: String(cat.code), label, count });
       }
     });
 

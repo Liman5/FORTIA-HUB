@@ -1,11 +1,13 @@
 "use client";
 
+import { requestLogoutConfirmation } from "@/components/layout/LogoutConfirmDialog";
 import Link from "next/link";
 import { ArrowRight, Loader2, Lock } from "lucide-react";
 import { useAppStore } from "@/lib/store/AppStore";
 import { professionalOwnsStore } from "@/lib/data/professional";
 import { useAuth, useCatalog, useMarketplace, useUi } from "@/lib/store/domains/contexts";
 import { useActiveSection } from "@/lib/store/useActiveSection";
+import { CurrencySelector } from "@/components/ui/CurrencySelector";
 import { MemberSettings } from "@/components/MemberDashboard";
 import { MemberOverview } from "@/components/member/MemberOverview";
 import { ProviderProfileManager } from "@/components/ProviderProfileManager";
@@ -18,7 +20,7 @@ const normalized = (value?: string) => (value ?? "").normalize("NFD").replace(/[
 
 export function MemberPage({ view = "overview", editProfile = false }: { view?: "overview" | "settings"; editProfile?: boolean }) {
   const { setKycModalOpen } = useUi();
-  const { isUserLoggedIn, userProfile, sessionChecking, kycSubmissions, myKycSubmissions, myOrders, isAdmin, logoutUser, loginUser } = useAuth();
+  const { isUserLoggedIn, userProfile, sessionChecking, kycSubmissions, myKycSubmissions, myOrders, isAdmin, loginUser } = useAuth();
   const { stores, marketplaceProducts, freelances, enterprises } = useMarketplace();
   const { trainingCenters } = useCatalog();
   const { platformLoaded, refreshPlatformData } = useAppStore();
@@ -32,6 +34,7 @@ export function MemberPage({ view = "overview", editProfile = false }: { view?: 
   if (!isUserLoggedIn || !userProfile) {
     return <div className={styles.scope}><div className={styles.wrap}>
       <header className={styles.hero}><div><span className={styles.eyebrow}>Fortia Hub</span><h1>Mon compte</h1><p>Retrouvez votre profil, vos achats et vos préférences.</p></div><MemberArt motif="account" className={styles.heroArt} /></header>
+      {view === "overview" && <section className={styles.surface}><CurrencySelector className="block p-4" /></section>}
       <section className={styles.surface + " " + styles.empty}>
         <MemberArt motif="account" /><h3>Accéder à mon espace personnel</h3>
         <p className={styles.muted}>Connectez-vous pour retrouver votre bibliothèque, vos messages et vos paramètres.</p>
@@ -61,7 +64,7 @@ export function MemberPage({ view = "overview", editProfile = false }: { view?: 
   const openKyc = () => setKycModalOpen(true);
   if (view === "settings") return <MemberSettings
     user={userProfile} kycStatus={status} editProfile={editProfile} orders={myOrders}
-    onOpenKyc={openKyc} onLogout={logoutUser} onUpdateProfile={updates => loginUser(updates as UserProfile)}
+    onOpenKyc={openKyc} onLogout={requestLogoutConfirmation} onUpdateProfile={updates => loginUser(updates as UserProfile)}
   />;
 
   const ownedCenters = id ? (trainingCenters ?? []).filter(center => center.ownerId === id) : [];

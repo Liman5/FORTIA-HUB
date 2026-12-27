@@ -118,7 +118,7 @@ export function Sidebar({ isOpen, onClose, isUserLoggedIn, onOpenAuthModal }: Si
         </div>
         <footer className={styles.drawerFoot}>
           <div className={styles.footActions}>
-            {!isInstalled && <button type="button" className={styles.secondary} onClick={install}><Download size={16} /> Installer l’app</button>}
+            {!isInstalled && <button type="button" className={styles.secondary} onClick={install}><Download size={16} /> Installer la PWA</button>}
             <button type="button" className={styles.secondary} disabled={updating} onClick={update}><RefreshCw size={15} /> {updating ? "Vérification…" : "Mettre à jour"}</button>
           </div>
           {notice && <p className={styles.drawerNotice} role="status">{notice}</p>}

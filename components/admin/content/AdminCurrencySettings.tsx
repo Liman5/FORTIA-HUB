@@ -70,10 +70,9 @@ export function AdminCurrencySettings() {
           <Coins className="h-5 w-5" />
         </span>
         <div>
-          <h4 className="ibx-h3">Affichage des prix — FCFA principal</h4>
+          <h4 className="ibx-h3">Affichage des prix — FCFA par défaut</h4>
           <p className="ibx-small mt-1 max-w-2xl">
-            Les prix sont enregistrés en USD et toujours affichés en FCFA. L&apos;équivalent USD
-            ci-dessous est facultatif, discret, et n&apos;altère aucune transaction.
+            Le FCFA reste la devise par défaut. Chaque membre peut choisir une autre devise dans son profil. Ce réglage conserve le taux FCFA configuré ; les paiements et montants enregistrés ne sont pas modifiés.
           </p>
         </div>
       </div>

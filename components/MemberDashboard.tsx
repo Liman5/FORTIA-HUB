@@ -46,7 +46,6 @@ import { MemberArt } from '@/components/member/MemberArt';
 import m from '@/components/member/MemberExperience.module.css';
 import { ProfilePersonalCard } from '@/components/member/ProfilePersonalCard';
 import { useTheme } from '../lib/store/ThemeProvider';
-import { CurrencySelector } from "@/components/ui/CurrencySelector";
 
 interface MemberSettingsProps {
   user: UserProfile;
@@ -58,7 +57,6 @@ interface MemberSettingsProps {
   onUpdateProfile?: (updates: Partial<UserProfile>) => void;
 }
 
-import {useDisplayCurrency} from "@/lib/store/useDisplayCurrency";
 export function MemberSettings({ user, onLogout, editProfile = false, orders = [], kycStatus, onOpenKyc, onUpdateProfile }: MemberSettingsProps) {
   const { isDarkMode, toggleTheme } = useTheme();
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
@@ -80,7 +78,6 @@ export function MemberSettings({ user, onLogout, editProfile = false, orders = [
     enabled: true,
     sound: true,
   });
-  const {currency,setCurrency}=useDisplayCurrency();
   const [notifPermission, setNotifPermission] = useState<string>("unsupported");
   const [notifBusy, setNotifBusy] = useState(false);
 
@@ -356,10 +353,9 @@ export function MemberSettings({ user, onLogout, editProfile = false, orders = [
           <Link href="/member" className={m.secondary}><ArrowLeft className={m.icon} />Retour à mon compte</Link>
         </div>
 
-        <details className={m.surface+" "+m.settingsGroup}><summary>Langue et devise<ChevronDown/></summary>
+        <details className={m.surface+" "+m.settingsGroup}><summary>Langue de l’interface<ChevronDown/></summary>
 <div className="flex flex-wrap gap-4 items-center p-4">
 
-<label>Devise <select className={m.secondary} value={currency} onChange={e=>setCurrency(e.target.value==="USD"?"USD":"XOF")}><option value="XOF">FCFA</option><option value="USD">USD</option></select></label>
 <span>Langue de l’interface · Français</span></div></details>
 <div className={m.settingsCards}>
           <div className="space-y-3 ibx-profile-page">
@@ -503,9 +499,9 @@ export function MemberSettings({ user, onLogout, editProfile = false, orders = [
               {!pwaInstalled ? (
                 <div className="flex items-center justify-between gap-3 bg-[#D69E25]/5 p-4 rounded-xl border border-[#D69E25]/30">
                   <div className="min-w-0">
-                    <p className="text-xs font-bold text-[#D69E25]">Application FORTIA HUB</p>
+                    <p className="text-xs font-bold text-[#D69E25]">Application web (PWA)</p>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Téléchargez l'app pour un accès rapide et les notifications système.
+                      Installez le site Fortia Hub sur votre écran d'accueil.
                     </p>
                   </div>
                   <button
@@ -513,7 +509,7 @@ export function MemberSettings({ user, onLogout, editProfile = false, orders = [
                     className="shrink-0 flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-[#D69E25] to-[#AB6F10] text-[#021231] font-black text-xs hover:brightness-110 active:scale-95 transition shadow-md"
                   >
                     <Smartphone className="w-3.5 h-3.5" />
-                    Télécharger
+                    Installer la PWA
                   </button>
                 </div>
               ) : (
@@ -618,7 +614,6 @@ export function MemberSettings({ user, onLogout, editProfile = false, orders = [
 
           <aside className={m.accountSide} aria-label="Préférences et autres paramètres">
             <section className={m.surface} aria-label="Préférences">
-              <CurrencySelector className="block p-3 mb-2" />
               <button type="button" className={m.settingsLink} onClick={toggleTheme}><span className={m.iconBox}>{isDarkMode ? <Moon className={m.icon} /> : <Sun className={m.icon} />}</span>
                 <span><strong>Préférence de thème</strong><small>{isDarkMode ? "Sombre · Passer au thème clair" : "Clair · Passer au thème sombre"}</small></span>
               </button>

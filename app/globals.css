@@ -987,19 +987,15 @@ img {
   animation: shine 1.5s ease infinite;
 }
 
-/* ===== Custom Scrollbar ===== */
-::-webkit-scrollbar {
-  width: 10px;
+/* Hide scrollbar indicators throughout the app; scrolling stays enabled. */
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
-::-webkit-scrollbar-track {
-  background: #011d46;
-}
-::-webkit-scrollbar-thumb {
-  background: linear-gradient(180deg, #d69e25, #ab6f10);
-  border-radius: 5px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: linear-gradient(180deg, #f6e05e, #d69e25);
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 /* ===== Premium Card Hover ===== */

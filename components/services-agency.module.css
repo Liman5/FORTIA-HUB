@@ -196,7 +196,7 @@
   display: flex;
   gap: .42rem;
   overflow-x: auto;
-  scrollbar-width: thin;
+  scrollbar-width: none;
   padding: .12rem .15rem .48rem;
 }
 

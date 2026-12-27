@@ -6,8 +6,8 @@
 .layout{display:grid;grid-template-columns:minmax(15rem, .9fr) minmax(0,1.7fr);align-items:stretch;border:1px solid var(--line);border-radius:1.3rem;overflow:hidden;background:var(--paper);box-shadow:0 18px 50px #0a2d4c13}
 .brand{background:radial-gradient(ellipse at 80% 0%,#2d5690 0,transparent 65%),#0d274c;color:#fff;padding:clamp(1.15rem,3vw,2.4rem);display:flex;flex-direction:column;position:relative;isolation:isolate;overflow:hidden;min-width:0}
 .brand::after{content:"";position:absolute;inset:25% 0 0;z-index:-1;background:repeating-linear-gradient(143deg,transparent 0 21px,#ffffff14 22px 23px);mask-image:linear-gradient(transparent,#000)}
-.brandLockup{display:flex;align-items:center;gap:.65rem;font-size:1.04rem;letter-spacing:.025em;font-weight:900}
-.brandLockup img{width:3.05rem;height:3.05rem;object-fit:contain;border-radius:.68rem;background:#fff}
+.brandLockup{display:flex;align-items:center;gap:.85rem;min-width:0;font-size:clamp(1.08rem,2.3vw,1.4rem);letter-spacing:.025em;font-weight:900;line-height:1.15}
+.brandLockup img{display:block;flex:none;width:4.5rem;height:4.5rem;max-width:none;object-fit:contain;border-radius:1.05rem;box-shadow:0 5px 14px #04172f48}.brandName{min-width:0;overflow-wrap:normal}.brandName small{display:block;font-weight:600;font-size:.72rem;color:#d8e7f6;letter-spacing:.01em;margin-top:.2rem}
 .brandLockup b{color:#f5ca73}
 .brandContent{padding-block:clamp(1.6rem,5vw,4rem)}
 .brandContent strong{font-size:clamp(1.7rem,3.7vw,3rem);line-height:1.04;letter-spacing:-.048em;display:block}
@@ -62,7 +62,7 @@
 .rules li[data-met=true]{color:var(--ok);background:var(--ok-bg)}
 .spinner{animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
-@media(max-width:48rem){.layout{grid-template-columns:minmax(0,1fr);max-width:38rem;margin-inline:auto}.wrap{max-width:38rem}.brand{padding:.8rem 1rem}.brandContent{display:none}.brandLockup img{width:2.35rem;height:2.35rem}}
+@media(max-width:48rem){.layout{grid-template-columns:minmax(0,1fr);max-width:38rem;margin-inline:auto}.wrap{max-width:38rem}.brand{padding:.8rem 1rem}.brandContent{display:none}.brandLockup img{width:3.6rem;height:3.6rem;border-radius:.85rem}.brandLockup{gap:.7rem}.brandName small{font-size:.68rem}}
 @media(max-width:33rem){.fieldGrid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:23rem){.types{grid-template-columns:minmax(0,1fr)}.typeCard{flex-direction:row;min-height:2.75rem;padding-inline-end:1.6rem}.typeCard small{margin:0}.actions{justify-content:flex-start}}
 @media(prefers-reduced-motion:reduce){.spinner{animation:none}}

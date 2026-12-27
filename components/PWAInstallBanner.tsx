@@ -86,7 +86,7 @@ export const PWAInstallBanner: React.FC<PWAInstallBannerProps> = ({ inlineOnly =
         className="flex items-center justify-center gap-2 w-full px-3 py-2.5 rounded-xl bg-gradient-to-r from-[#D69E25] to-[#AB6F10] text-[#021231] font-black text-xs hover:brightness-110 active:scale-95 transition shadow-lg"
       >
         <Download className="w-4 h-4" />
-        Télécharger l'App FORTIA HUB
+        Installer Fortia Hub (PWA)
       </button>
     );
   }
@@ -112,8 +112,8 @@ export const PWAInstallBanner: React.FC<PWAInstallBannerProps> = ({ inlineOnly =
           </div>
 
           <div className="flex-1 min-w-0">
-            <p className="text-xs font-black text-[#D69E25] truncate">Installer FORTIA HUB</p>
-            <p className="text-[10px] text-slate-300 truncate">Accès instantané & hors-ligne</p>
+            <p className="text-xs font-black text-[#D69E25] truncate">Installer la PWA Fortia Hub</p>
+            <p className="text-[10px] text-slate-300 truncate">Application web sur votre écran d'accueil</p>
 
             {showIOSPrompt && isIOS && (
               <p className="text-[10px] text-amber-300 mt-1 flex items-center gap-1 leading-snug">

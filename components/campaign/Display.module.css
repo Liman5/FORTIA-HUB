@@ -128,7 +128,7 @@
   overflow: auto;
   min-height: 0;
   max-width: 620px;
-  scrollbar-width: thin;
+  scrollbar-width: none;
 }
 .copy h2 {
   font-weight: 850;

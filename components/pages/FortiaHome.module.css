@@ -221,8 +221,7 @@
   overflow-x: auto;
   scroll-snap-type: x proximity;
   overscroll-behavior-inline: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--home-border) transparent;
+  scrollbar-width: none;
   padding: .13rem .12rem .45rem;
 }
 .rail > * { flex: 0 0 auto; scroll-snap-align: start; }
@@ -361,7 +360,7 @@
   .shortcutArt { width: 49px; height: 43px; }
 }
 @media (min-width: 820px) {
-  .heroWithBanner { grid-template-columns: minmax(0, 1.13fr) minmax(0, 1fr); }
+  .heroWithBanner { grid-template-columns: minmax(0, 1fr) minmax(0, 1.13fr); }
   .heroWithBanner .intro { grid-template-columns: minmax(0, 1.15fr) minmax(0, .8fr); }
   .heroWithBanner .intro h1 { font-size: clamp(1.75rem, 3vw, 3.1rem); }
   .heroStack:not(.heroWithBanner) .intro { grid-template-columns: minmax(0, 1fr) minmax(0, .6fr); }

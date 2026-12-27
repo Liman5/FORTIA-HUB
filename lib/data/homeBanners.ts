@@ -20,7 +20,7 @@ export function prepareHomeBanners(banners: SiteBanner[] = []): HomeBanner[] {
     .sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0))
     .flatMap((banner) => {
       const image = banner.imageUrl.trim();
-      const link = banner.buttonLink?.trim() ?? "";
+      const link = typeof banner.buttonLink === "string" ? banner.buttonLink.trim() : "";
       let href: string | undefined;
       let external = false;
       if (link.startsWith("/") && !link.startsWith("//") && !link.includes("\\")) {

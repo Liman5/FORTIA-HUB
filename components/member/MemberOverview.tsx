@@ -6,6 +6,7 @@ import { ArrowRight, BriefcaseBusiness, Bell, LifeBuoy, Receipt, Settings, Shiel
 import { useFavorites } from "@/lib/store/favoritesStore";
 import type { MarketplaceOrder, MarketplaceProduct, TrainingCenter, UserProfile, VendorStore } from "@/lib/types";
 import { Atelier } from "../Atelier";
+import { CurrencySelector } from "@/components/ui/CurrencySelector";
 import { ProfileHeader } from "./ProfileHeader";
 import styles from "./MemberExperience.module.css";
 
@@ -74,6 +75,7 @@ export function MemberOverview({ user, kycStatus, badgeType, orders, ownedStore,
         <section className={styles.overviewSection} aria-label="Options du compte">
           
           <div className={styles.surface}>
+            <CurrencySelector className="block p-4 border-b border-current/10" />
           {[
             ...(professional ? [{icon:Wallet,label:"Portefeuille",href:"/professional/wallet"}]:[]),
             ...links

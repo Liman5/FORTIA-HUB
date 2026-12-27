@@ -129,7 +129,7 @@ function ManagedBanners({ slides }: { slides: HomeBanner[] }) {
         }}
         onTouchEnd={onTouchEnd}
       >
-        <AnimatePresence initial={false} mode="sync">
+        <AnimatePresence initial={false} mode="wait">
           <motion.div
             key={slide.id + "|" + slide.image}
             className={styles.bannerSlide}
@@ -257,7 +257,7 @@ export function HomePage() {
   const { platformLoaded, siteBanners, siteContent } = useAppStore();
   const money = useDisplayMoneyConfig(siteContent);
   const banners = useMemo(() => prepareHomeBanners(siteBanners), [siteBanners]);
-  const publishedCourses = useMemo(() => (courses || []).filter((course) => (course as { isPublished?: boolean }).isPublished !== false), [courses]);
+  const publishedCourses = useMemo(() => (courses || []).filter((course) => course && (course as { isPublished?: boolean }).isPublished !== false), [courses]);
   const products = useMemo(() => (marketplaceProducts || []).filter((product) => product?.isPublished && product.isApproved !== false && !NON_DIGITAL_TYPES.includes(String(product.type))), [marketplaceProducts]);
   const popularCourses = useMemo(() => sortByPopularity(publishedCourses).slice(0, 8).map(toCourseItem), [publishedCourses]);
   const shopProducts = useMemo(() => [...products].sort((a, b) => Number(Boolean(b.isPopular)) - Number(Boolean(a.isPopular)) || b.salesCount - a.salesCount || b.rating - a.rating).slice(0, 8).map(toProductItem), [products]);
@@ -267,7 +267,7 @@ export function HomePage() {
   const trainingCategories = useMemo(() => buildCategoryOptions(publishedCourses, courseCategories)
     .filter((category) => category.id !== "all" && category.id !== "gratuit")
     .map((category) => {
-      const record = courseCategories.find((row) => row.code === category.id);
+      const record = (courseCategories || []).find((row) => row?.code === category.id);
       const image = record && ("imageUrl" in record ? record.imageUrl : undefined);
       return { ...category, image: typeof image === "string" && image.trim() ? image : undefined };
     }), [publishedCourses, courseCategories]);
@@ -286,8 +286,8 @@ export function HomePage() {
     <div className={styles.page}>
       <div className={styles.flow}>
         <div className={styles.heroStack + (banners.length ? " " + styles.heroWithBanner : "")}>
-          <HomeIntro />
           {banners.length > 0 && <ManagedBanners slides={banners} />}
+          <HomeIntro />
         </div>
 
         <nav aria-label="Explorer Fortia Hub" className={styles.shortcuts}>

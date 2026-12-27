@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { toProductItem, toCourseItem } from "../../lib/data/explorer";
 import { prepareHomeBanners } from "../../lib/data/homeBanners";
+import { buildCategoryOptions } from "../../lib/data/courseCategories";
 
 const root = process.cwd();
 const read = (file: string) => fs.readFileSync(path.join(root, file), "utf8");
@@ -62,4 +63,31 @@ test("un lien de bannière mal configuré laisse l’image sans navigation", () 
   ]);
   assert.equal(slides.length, 1);
   assert.equal(slides[0].href, undefined);
+});
+
+
+test("malformed category label is not passed as a React child", () => {
+  const rows = [{ code: "astronomie", label: { text: "Astronomie" } }, { code: 42, label: "Invalid" }];
+  const result = buildCategoryOptions([{ id: "c", category: "astronomie", title: "Astronomie" }], rows as unknown as Parameters<typeof buildCategoryOptions>[1]);
+  assert.equal(result.find((category) => category.id === "astronomie")?.label, "astronomie");
+  assert.ok(result.every((category) => typeof category.label === "string"));
+});
+
+test("managed banners precede editorial intro and keep their navigation", () => {
+  const source = read("components/pages/HomePage.tsx");
+  assert.ok(source.indexOf("<ManagedBanners slides={banners}") < source.indexOf("<HomeIntro />"));
+  assert.match(source, /<AnimatePresence initial=\{false\} mode="wait">/);
+  const slides = prepareHomeBanners([{id:"a", title:"Banner", imageUrl:"/banner.jpg", buttonLink: { invalid: true } as unknown as string}]);
+  assert.equal(slides[0].href, undefined);
+});
+
+test("scrollbar visual indicators are hidden while horizontal scrolling survives", () => {
+  const styles = read("app/globals.css");
+  assert.match(styles, /\*\s*\{\s*scrollbar-width: none/);
+  assert.match(styles, /\*::-webkit-scrollbar\s*\{\s*display: none/);
+  const rail = read("components/pages/FortiaHome.module.css");
+  assert.match(rail, /\.rail\s*\{[^}]*overflow-x: auto;[^}]*scrollbar-width: none;/);
+  for (const css of ["components/campaign/Display.module.css", "components/catalogue.module.css", "components/professional/Professional.module.css", "components/services-agency.module.css", "components/vendor-workspace.module.css"]) {
+    assert.doesNotMatch(read(css), /scrollbar-width:\s*thin/);
+  }
 });

@@ -2,7 +2,7 @@
 
 import React, { useMemo } from "react";
 import { summarizeAdminFinancials } from "@/lib/data/adminFinancialStats";
-import { formatDisplayUsd, usdToFcfa } from "@/lib/data/currency";
+import { formatDisplayUsd, convertDisplayUsd, displayCurrencyLabel } from "@/lib/data/currency";
 import { useDisplayMoneyConfig } from "@/lib/store/useDisplayCurrency";
 import { LineChart, BarChart, DonutChart, RadialProgress, Sparkline } from "./AdminCharts";
 import {
@@ -60,8 +60,8 @@ export function AdminStatsModule({
   const financial = useMemo(() => summarizeAdminFinancials(marketplaceOrders), [marketplaceOrders]);
   const totalRevenueUsd=financial.grossUsd, platformCommissions=financial.feeUsd, vendorEarnings=financial.netUsd;
   const display=(usd:number)=>formatDisplayUsd(usd,config);
-  const chartCurrency=config.displayCurrency==='USD'?'USD':'FCFA';
-  const chartAmount=(usd:number)=>chartCurrency==='USD'?usd:usdToFcfa(usd,config.rate);
+  const chartCurrency=displayCurrencyLabel(config);
+  const chartAmount=(usd:number)=>Number(convertDisplayUsd(usd,config).toFixed(chartCurrency==='FCFA'?0:2));
   const totalStudents = useMemo(
     () => courses.reduce((s, c) => s + (Number(c.studentsCount) || 0), 0),
     [courses]

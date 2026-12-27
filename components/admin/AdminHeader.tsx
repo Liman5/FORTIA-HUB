@@ -3,7 +3,6 @@
 import React, { useEffect, useState } from "react";
 import { useTheme } from "@/lib/store/ThemeProvider";
 import { Logo } from "@/components/Logo";
-import { CurrencySelector } from "@/components/ui/CurrencySelector";
 import { Bell, Sun, Moon, LogOut, ShieldCheck, Clock, Wifi } from "lucide-react";
 import { AppNotification } from "@/lib/types";
 
@@ -90,7 +89,6 @@ export function AdminHeader({
 
         {/* Actions */}
         <div className="flex items-center gap-1 sm:gap-2">
-          <CurrencySelector compact className="shrink-0" />
           {/* Horloge mobile compacte */}
           <div className="hidden sm:block md:hidden px-2 py-1 bg-[#011D46]/80 border border-[#D69E25]/30 rounded-lg">
             <span className="text-[11px] font-black text-white tabular-nums">

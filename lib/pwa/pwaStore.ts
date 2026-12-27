@@ -38,12 +38,13 @@ const listeners = new Set<Listener>();
  * Si aucun état n'a changé, on renvoie le même objet (sinon React re-render en
  * boucle → « Maximum update depth exceeded »).
  */
-let currentState: PwaState = {
+const serverState: PwaState = {
   canInstall: false,
   isInstalled: false,
   isStandalone: false,
   isIOS: false,
 };
+let currentState = serverState;
 
 function emit() {
   const next: PwaState = {
@@ -87,7 +88,8 @@ export function initPwaStore() {
   isStandalone =
     window.matchMedia("(display-mode: standalone)").matches ||
     (window.navigator as any).standalone === true ||
-    document.referrer.includes("android-app://");
+    document.referrer.includes("android-app://") ||
+    window.navigator.userAgent.includes("FortiaAndroid/");
 
   // Détection iOS (installation via Safari → bouton Partager)
   const ua = window.navigator.userAgent.toLowerCase();
@@ -232,6 +234,6 @@ export async function getInstallDiagnostics(): Promise<InstallDiagnostics> {
 
 /** Hook React pour lire l'état PWA partagé. */
 export function usePwaInstall(): PwaState {
-  return useSyncExternalStore(subscribePwa, getPwaState, getPwaState);
+  return useSyncExternalStore(subscribePwa, getPwaState, () => serverState);
 }
 

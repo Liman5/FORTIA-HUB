@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 
 import {
   DEFAULT_CFA_RATE,
+  DISPLAY_CURRENCIES,
+  convertDisplayUsd,
+  normalizeDisplayCurrency,
   formatFcfa,
   formatDisplayUsd,
   formatDisplayXof,
@@ -74,4 +77,22 @@ test("une préférence USD ne modifie pas le prix source ni ne produit de deuxi�
   assert.deepEqual(formatPricePair(original, usd), { primary: formatDisplayUsd(original, usd) });
   assert.equal(norm(formatGatewayAmount(1_500_000, "XOF")), "1 500 000 FCFA");
   assert.equal(original, 2_400.25);
+});
+test("les sept devises de profil sont valides, dont NGN",()=>{
+  assert.deepEqual(DISPLAY_CURRENCIES.map(c=>c.code),["XOF","USD","EUR","NGN","GBP","CAD","CNY"]);
+  for(const c of DISPLAY_CURRENCIES)assert.equal(normalizeDisplayCurrency(c.code),c.code);
+  for(const invalid of [null,undefined,"","DOGE","NGN<script>",{}])assert.equal(normalizeDisplayCurrency(invalid),"XOF");
+});
+test("les taux datés sont seulement des approximations affichées",()=>{
+  const base={rate:625,showSecondaryUsd:true};
+  for(const c of ["EUR","GBP","CAD","CNY","NGN"] as const){
+    const config={...base,displayCurrency:c};
+    assert.ok(Number.isFinite(convertDisplayUsd(25,config)));
+    assert.match(formatDisplayUsd(25,config),new RegExp("^≈ .* "+c+"$"));
+    assert.equal(formatDisplayXof(15625,config),formatDisplayUsd(25,config));
+    assert.equal(formatDisplayPrice(0,config),"Gratuit");
+  }
+  assert.equal(norm(formatDisplayUsd(1,{...base,displayCurrency:"NGN"})),"≈ 1 397,46 NGN");
+  assert.equal(norm(formatDisplayUsd(100,{...base,displayCurrency:"EUR"})),"≈ 93,50 EUR");
+  assert.equal(norm(formatGatewayAmount(139746,"NGN")), "1 397,46 NGN");
 });
