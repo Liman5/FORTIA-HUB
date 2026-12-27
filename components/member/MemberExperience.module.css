@@ -257,3 +257,20 @@
 .library .item .actions :is(button,a) {font-size:.72rem;padding:.45rem .55rem;min-height:2rem}
 .library .itemTitle {font-size:.92rem}
 }
+
+.compact {max-width:940px;display:grid;gap:16px}
+.compact .profileCard {margin:0;border-radius:var(--fh-radius);background:radial-gradient(ellipse at 90% -90%,#2b63a4,transparent 70%),var(--fh-night);box-shadow:0 10px 28px #041c3c20}
+.compact .profileTop {padding:16px;gap:12px}
+.compact .avatar{border:2px solid var(--fh-gold);background:#2461a0}
+.compact .personalStats strong{font-size:18px}
+.compact .personalStats span{font-size:clamp(10px,2.8vw,13px)}
+.hub{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.hub a,.work a,.work button {display:flex;align-items:center;gap:10px;font-size:14px;color:var(--fh-ink);text-align:left;min-height:54px;width:100%;font-weight:700;line-height:1.3}
+.hub a{background:var(--fh-fog);border:1px solid var(--fh-line);border-radius:16px;padding:10px;justify-content:center}
+.work{background:var(--fh-surface);padding:15px;border:1px solid var(--fh-line);border-radius:var(--fh-radius)}
+.work h2{font-size:16px;color:var(--fh-ink);margin-bottom:6px;font-weight:800}
+.work :is(a,button)+:is(a,button){border-top:1px solid var(--fh-line)}
+.work svg{margin-left:auto}
+.work small{display:block;font-weight:500;margin-top:3px;opacity:.8}
+.compact .overviewGrid,.compact .overviewSection{margin-top:0}
+@media(max-width:520px){.hub a{flex-direction:column;font-size:13px;gap:4px}.hub img{max-width:58px}.compact{gap:12px}.compact .profileTop .secondary{min-height:40px;width:100%;justify-content:center}}

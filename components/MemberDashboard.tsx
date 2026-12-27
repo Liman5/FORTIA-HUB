@@ -58,6 +58,7 @@ interface MemberSettingsProps {
   onUpdateProfile?: (updates: Partial<UserProfile>) => void;
 }
 
+import {useDisplayCurrency} from "@/lib/store/useDisplayCurrency";
 export function MemberSettings({ user, onLogout, editProfile = false, orders = [], kycStatus, onOpenKyc, onUpdateProfile }: MemberSettingsProps) {
   const { isDarkMode, toggleTheme } = useTheme();
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
@@ -79,6 +80,7 @@ export function MemberSettings({ user, onLogout, editProfile = false, orders = [
     enabled: true,
     sound: true,
   });
+  const {currency,setCurrency}=useDisplayCurrency();
   const [notifPermission, setNotifPermission] = useState<string>("unsupported");
   const [notifBusy, setNotifBusy] = useState(false);
 
@@ -354,7 +356,12 @@ export function MemberSettings({ user, onLogout, editProfile = false, orders = [
           <Link href="/member" className={m.secondary}><ArrowLeft className={m.icon} />Retour à mon compte</Link>
         </div>
 
-        <div className={m.settingsCards}>
+        <details className={m.surface+" "+m.settingsGroup}><summary>Langue et devise<ChevronDown/></summary>
+<div className="flex flex-wrap gap-4 items-center p-4">
+
+<label>Devise <select className={m.secondary} value={currency} onChange={e=>setCurrency(e.target.value==="USD"?"USD":"XOF")}><option value="XOF">FCFA</option><option value="USD">USD</option></select></label>
+<span>Langue de l’interface · Français</span></div></details>
+<div className={m.settingsCards}>
           <div className="space-y-3 ibx-profile-page">
             <div id="coordonnees" className="scroll-mt-20">
               <ProfilePersonalCard user={{ ...user, kycStatus }} editSignal={editProfile ? 1 : 0}

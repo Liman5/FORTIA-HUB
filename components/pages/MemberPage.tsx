@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { ArrowRight, Loader2, Lock } from "lucide-react";
 import { useAppStore } from "@/lib/store/AppStore";
+import { professionalOwnsStore } from "@/lib/data/professional";
 import { useAuth, useCatalog, useMarketplace, useUi } from "@/lib/store/domains/contexts";
 import { useActiveSection } from "@/lib/store/useActiveSection";
 import { MemberSettings } from "@/components/MemberDashboard";
@@ -54,7 +55,7 @@ export function MemberPage({ view = "overview", editProfile = false }: { view?: 
   const status: UserProfile["kycStatus"] = verifiedIdentity ? "approuve"
     : submissionState.startsWith("en attente") || submissionState.startsWith("en_attente") ? "en_attente"
     : submissionState.startsWith("rejet") ? "rejete" : userProfile.kycStatus;
-  const ownedStores = email ? (stores ?? []).filter(store => store.ownerEmail?.toLowerCase() === email) : [];
+  const ownedStores = id ? (stores ?? []).filter(store=>professionalOwnsStore(store,{id,email})) : [];
   const activeStore = ownedStores.find(store => store.status === "active");
   const memberStore = activeStore ?? ownedStores.find(store => store.status === "pending") ?? ownedStores.find(store => store.status === "suspended");
   const openKyc = () => setKycModalOpen(true);

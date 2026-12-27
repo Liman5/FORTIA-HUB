@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import {Atelier} from "../Atelier";
 import {LibraryTools,CourseActions} from "@/components/learning/LibraryTools";
 import Link from "next/link";
 import { Headphones,PanelsTopLeft,FileText,AppWindow,ArrowRight, Award, BookOpen, CheckCircle2, Download, Loader2, Lock, Play, Receipt, ShoppingBag, Star } from "lucide-react";
@@ -69,7 +70,7 @@ export function LibraryPage() {
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   useEffect(() => {
     window.dispatchEvent(new Event("fortia:rights"));
-    const initial = new URLSearchParams(window.location.search).get("onglet");
+    const params = new URLSearchParams(window.location.search);const initial=params.get("onglet");if(params.get("mode")==="offline")changeMode("Hors connexion");
     if (tabs.some(option => option.id === initial)) setTab(initial as Tab);
   }, []);
   const owner = isUserLoggedIn ? userProfile?.id || userProfile?.email || "" : "";
@@ -162,7 +163,7 @@ export function LibraryPage() {
         <div>
           <span className={styles.eyebrow}>Fortia Hub · Espace personnel</span>
           <h1>Ma bibliothèque</h1>
-</div>
+</div><Atelier motif="library" width={88}/>
       </header>
       {!platformLoaded || sessionChecking || (isUserLoggedIn && !userProfile) ? (
         <p className={styles.surface + " " + styles.feedback} role="status"><Loader2 className={styles.icon + " motion-safe:animate-spin"} />Chargement de votre bibliothèque…</p>
