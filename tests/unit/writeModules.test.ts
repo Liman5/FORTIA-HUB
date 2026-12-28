@@ -28,11 +28,11 @@ function actionsByDomain(): Record<string, string[]> {
   return result;
 }
 
-test("les 56 actions actives sont réparties sans doublon", () => {
+test("les 57 actions actives sont réparties sans doublon", () => {
   const byDomain = actionsByDomain();
   const all = Object.values(byDomain).flat();
-  assert.equal(all.length, 56, `actions trouvées : ${all.length}`);
-  assert.equal(new Set(all).size, 56, "une action est présente dans deux domaines");
+  assert.equal(all.length, 57, `actions trouvées : ${all.length}`);
+  assert.equal(new Set(all).size, 57, "une action est présente dans deux domaines");
   for (const deprecated of DEPRECATED) {
     assert.equal(all.includes(deprecated), false, `${deprecated} ne doit plus avoir de handler`);
   }
@@ -44,7 +44,7 @@ test("chaque domaine possède une responsabilité identifiable", () => {
     "academy.ts": 9,
     "centers.ts": 5,
     "content.ts": 8,
-    "finance.ts": 3,
+    "finance.ts": 4,
     "kyc.ts": 6,
     "learning.ts": 5,
     "marketplace.ts": 5,

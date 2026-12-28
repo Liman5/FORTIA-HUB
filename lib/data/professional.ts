@@ -36,7 +36,8 @@ export type ProData = {
   name: string;
   kyc: boolean;
   rate: number;
-  stores: { id: string; name: string; status: string; available: number; reconciliationRequired: boolean; historicalExcluded: number }[];
+  stores: { id: string; name: string; status: string; available: number; reconciliationRequired: boolean; historicalExcluded: number; destination?: import("./walletPayout").WalletDestination | null }[];
+  withdrawalsEnabled?: boolean;
   centers: { id: string; name: string; status: string }[];
   counts: { product: number; course: number; students: number };
   storage: {

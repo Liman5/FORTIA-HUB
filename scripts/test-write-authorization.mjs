@@ -48,6 +48,7 @@ const PROTECTED_ACTIONS = [
   "create-banner",
   "save-commission-rule",
   "submit-payout",
+  "configure-wallet-destination",
   "issue-certificate",
   "submit-kyc",
   "rate-course",

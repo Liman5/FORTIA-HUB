@@ -61,6 +61,7 @@ export const WRITE_POLICIES: Record<string, WritePolicy> = {
   "create-training-center": { actor: "user", adminBypassDomain: "content" },
   "update-training-center-config": { actor: "user", adminBypassDomain: "content" },
   "submit-payout": { actor: "user", adminBypassDomain: "finance" },
+  "configure-wallet-destination": { actor: "user", adminBypassDomain: "finance" },
 
   // ---- Propriétaire de contenu (formateur / vendeur) ----
   "update-course": { actor: "user", adminBypassDomain: "content" },
@@ -116,6 +117,7 @@ export const WRITE_ACTION_NAMES = Object.keys(WRITE_POLICIES);
 const AUTHENTICATED_LIMITS: Record<string, { max: number; windowMs: number }> = {
   "submit-kyc": { max: 5, windowMs: 10 * 60_000 },
   "submit-payout": { max: 10, windowMs: 60_000 },
+  "configure-wallet-destination": { max: 5, windowMs: 60_000 },
   "issue-certificate": { max: 10, windowMs: 60_000 },
   "sync-user-learning": { max: 60, windowMs: 60_000 },
   "update-profile": { max: 30, windowMs: 60_000 },

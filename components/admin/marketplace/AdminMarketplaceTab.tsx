@@ -117,7 +117,7 @@ export function AdminMarketplaceTab({
                     <td className="p-3"><p className="font-bold text-white">{pay.vendorName}</p><p className="text-[10px] text-amber-400">{pay.storeName}</p></td>
                     <td className="p-3 font-black text-white">${pay.amountUsd}</td>
                     <td className="p-3 font-semibold text-amber-400">{pay.amountFcfa.toLocaleString("en-US")} FCFA</td>
-                    <td className="p-3 text-cyan-300 font-mono text-[11px]">{pay.payoutMethod}</td>
+                    <td className="p-3 text-cyan-300 font-mono text-[11px]"><p>{pay.payoutMethod}</p>{pay.accountDetails&&<p className="break-all">{pay.accountDetails}</p>}</td>
                     <td className="p-3"><span className={`px-2 py-0.5 rounded text-[10px] font-bold ${isPaid(pay.status) ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30" : "bg-amber-500/20 text-amber-400 border border-amber-500/30"}`}>{pay.status}</span></td>
                     <td className="p-3">
                       {isPending(pay.status) ? (

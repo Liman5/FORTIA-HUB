@@ -6,7 +6,7 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
-  ArrowLeft, Eye, EyeOff,History,
+  ArrowLeft, Eye, EyeOff,
   ChartNoAxesCombined,
   LayoutDashboard,
   Store,
@@ -36,7 +36,8 @@ import {
   type ProData,
 } from "@/lib/data/professional";
 import s from "./Professional.module.css";
-import { professionalSection, professionalRows, professionalCanWithdraw } from "@/lib/data/professionalWorkspace";
+import WalletActions from "./WalletActions";
+import { professionalSection, professionalRows } from "@/lib/data/professionalWorkspace";
 import { formatDisplayUsd } from "@/lib/data/currency";
 import { useDisplayCurrency } from "@/lib/store/useDisplayCurrency";
 const Instructor = dynamic(() =>
@@ -120,10 +121,7 @@ export function Professional({ tab: requestedTab, storeId }: { tab: string; stor
   if (walletMode) return <div className={`${s.scope} ${s.walletScope}`}>
     <Link className={s.pill} href="/professional"><ArrowLeft size={16}/> Espace professionnel</Link>
 
-    <div className={s.stack}>{warning}<Financial data={data} tab="wallet"/>
-      {requestedTab === "withdraw" && (professionalCanWithdraw(data, storeId)
-        ? <Vendor key={"withdraw:"+storeId} section="withdraw" {...vendorProps}/>
-        : <section className={s.panel} role="status">Ce retrait n’est pas disponible. Vérifiez la boutique et son solde.<Link href={href("wallet")} className={s.pill}>Retour au portefeuille</Link></section>)}
+    <div className={s.stack}>{warning}<Financial data={data} tab="wallet" initialWithdraw={requestedTab==="withdraw"} initialStore={storeId}/>
     </div>
   </div>;
   const current = tabs.find(([id]) => id === tab) ?? tabs[0];
@@ -199,12 +197,16 @@ export function Financial({
   admin,
   kindScope,
   summaryOnly = false,
+  initialWithdraw=false,
+  initialStore,
 }: {
   data: ProData;
   tab: string;
   admin?: (r: LedgerRow, action: string) => void;
   kindScope?: "product" | "course";
   summaryOnly?: boolean;
+  initialWithdraw?:boolean;
+  initialStore?:string;
 }) {
   const {currency:displayCurrency}=useDisplayCurrency();
   const [kindFilter, filter] = useState(""),
@@ -338,20 +340,16 @@ export function Financial({
       ),
     };
   });
-  const canRequest=data.stores.filter(store=>professionalCanWithdraw(data,store.id));
   const productNet=sum(sales.filter(r=>r.kind==="product")),courseNet=sum(sales.filter(r=>r.kind==="course"));
   const share=productNet>=0&&courseNet>=0&&productNet+courseNet>0?Math.round(100*courseNet/(productNet+courseNet)):null;
   const max = Math.max(1, ...months.flatMap((m) => m.parts));
   return (
     <div className={s.stack}>
       {tab==="wallet"&&<header className={s.bank}>
-        <h1>FORTIA <span>WALLET</span></h1><p>Vos revenus professionnels</p>
+        <h1>FORTIA <span>{walletLabel(typeof document==="undefined"?"fr":document.documentElement.lang).toUpperCase()}</span></h1><p>Vos revenus professionnels</p>
         <div className="fh-money" aria-hidden="true"/>
         <div className={s.funds}><button type="button" aria-pressed={hidden} aria-label={hidden?"Afficher":"Masquer"} onClick={()=>hide(!hidden)}>Solde disponible {hidden?<EyeOff size={18}/>:<Eye size={18}/>}</button><strong>{kind==="course"?"Non ouvert":cash(available)}</strong></div>
-        <div className={s.bankActions}>
-          {!admin&&kind!=="course"&&canRequest.length>0&&<Link href={canRequest.length===1?href("withdraw")+"&store="+encodeURIComponent(canRequest[0].id):"#modalites"}><ArrowUpRight/>Retirer</Link>}
-          <a href="#modalites"><ShieldCheck/>Conditions</a><a href="#historique"><History/>Historique</a>
-        </div>
+        {!admin&&<WalletActions data={data} courseOnly={kind==="course"} initialOpen={initialWithdraw} initialStore={initialStore}/>}
       </header>}
       {tab==="home"?<div className={s.report}><h2>Performances globales</h2><select aria-label="Période" value={days} onChange={e=>period(+e.target.value)}>{[0,7,30,90,365].map(d=><option key={d} value={d}>{d?d+" jours":"Depuis le début"}</option>)}</select><select aria-label="Activité" value={kind} onChange={e=>filter(e.target.value)}><option value="">Toutes les activités</option><option value="product">Produits numériques</option><option value="course">Formations</option></select></div>:<div className={s.filter}>
         {[
@@ -376,20 +374,13 @@ export function Financial({
         <div aria-hidden="true" style={{background:"conic-gradient(#325ffc "+share+"%,#f5ad1e 0)"}}><b>{cash(productNet+courseNet)}</b></div>
         <div><p>Formations · {share} %</p><strong>{cash(courseNet)}</strong><p>Produits · {100-share} %</p><strong>{cash(productNet)}</strong></div>
       </div></section>}
-      {tab === "wallet" && (
+      {tab === "wallet" && kind!=="course" && data.stores.length>0 && (
         <section className={s.panel} id="modalites">
-          <details open={canRequest.length<=1&&data.stores.length===0}><summary>Conditions et moyens de retrait</summary><p>
-            Moyens proposés dans la demande de retrait : Wave, Orange Money, PayPal et USDT TRC20. Les retraits sont ouverts pour les boutiques actives uniquement, après déduction des retenues et demandes en cours. Les commissions de formation libérées ne sont pas encore retirables, dans l’attente d’un rapprochement comptable et d’un circuit de retrait validé. Les écritures hors USD sans preuve de conversion, remboursements partiels et frais externes non communiqués ne sont pas ventilés.
-          </p></details>
+          <h2>Soldes par boutique</h2>
           {kind !== "course" && data.stores.map(store => (
             <div key={store.id} className={s.row}>
               <p>{store.name} · {store.reconciliationRequired ? "Retrait suspendu : retenues à rapprocher" : cash(store.available)}</p>
               {store.historicalExcluded > 0 && <small>{cash(store.historicalExcluded)} hors plafond de retrait prouvé : le solde existant est conservé, un rapprochement comptable est requis.</small>}
-              {!admin && canRequest.length>1 && data.kyc && store.status === "active" && !store.reconciliationRequired && store.available >= 2000 && (
-                <Link className={s.pill} href={href("withdraw") + "&store=" + encodeURIComponent(store.id)}>
-                  Demander un retrait <ArrowUpRight size={16} />
-                </Link>
-              )}
             </div>
           ))}
         </section>

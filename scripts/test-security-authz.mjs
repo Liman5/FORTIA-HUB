@@ -394,6 +394,18 @@ try {
   if (kycSubmit.json?.id) state.kyc.push({ id: kycSubmit.json.id });
 
   console.log("\n=== 4. Finance, retraits, commissions ===");
+  const mobileMoneyFixture={storeId:ownerStore.id,provider:"Flooz",accountName:"Synthetic fixture",accountNumber:"+22890000000"};
+  check((await api("configure-wallet-destination",mobileMoneyFixture)).status===401,"configuration Mobile Money exige une session");
+  check((await api("configure-wallet-destination",{...mobileMoneyFixture,storeId:otherStore.id},{cookie:owner.token})).status===403,"configuration Mobile Money d'une autre boutique interdite");
+  check((await api("configure-wallet-destination",mobileMoneyFixture,{bearer:financeAdmin.token})).status===403,"admin finance ne peut modifier le bénéficiaire");
+  check((await api("configure-wallet-destination",{...mobileMoneyFixture,accountNumber:"invalid"},{cookie:owner.token})).status===400,"numéro invalide refusé");
+  const configured=await api("configure-wallet-destination",mobileMoneyFixture,{cookie:owner.token});
+  check(configured.status===200,"propriétaire configure son Mobile Money",configured.text);
+  const saved=await prisma.storePayoutInfo.findUnique({where:{storeId:ownerStore.id}});
+  check(saved?.accountNumber===mobileMoneyFixture.accountNumber&&saved?.method==="mobile_money_confirmed","coordonnées sauvegardées en base sans modifier le solde");
+  const walletResponse=await fetch(BASE_URL+"/api/professional?view=wallet",{headers:{Cookie:"fh_session="+owner.token}});
+  const wallet=await walletResponse.json();
+  check(walletResponse.ok&&wallet.stores?.find(s=>s.id===ownerStore.id)?.destination?.lastFour==="0000"&&!JSON.stringify(wallet).includes(mobileMoneyFixture.accountNumber),"destination masquée dans le portefeuille");
   // In this explicitly sandbox-only HTTP recipe, real withdrawals must stay disabled.
   const foreignPayout = await api("submit-payout",{storeId:otherStore.id,amountUsd:40},{cookie:owner.token});
   check(foreignPayout.status === 409,"mode test: aucun retrait réel sur la boutique d’autrui",foreignPayout.text);

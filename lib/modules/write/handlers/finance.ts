@@ -6,6 +6,8 @@
 
 import { payoutGuard } from "@/lib/modules/professional/payout";
 import { livePaymentsEnabled } from "@/lib/modules/payments/providerMode";
+import { professionalOwnsStore } from "@/lib/data/professional";
+import { configuredPayoutMethod, isMobileMoneyProvider, normalizeMobileMoneyNumber, walletDestination } from "@/lib/data/walletPayout";
 import { createHash } from "node:crypto";
 import { money } from "@/lib/modules/professional/ledger";
 import { resolveMoneyConfig } from "@/lib/data/currency";
@@ -51,21 +53,45 @@ export async function handleFinanceAction(
         return NextResponse.json({ success: true, rule });
       }
 
+    case "configure-wallet-destination": {
+        const user=auth.user;
+        if(!user)throw new WriteError(403,"Connectez-vous avec votre compte professionnel.");
+        const store=await requireStoreAccess(auth,data.storeId);
+        if(!professionalOwnsStore(store,user))throw new WriteError(403,"Seul le propriétaire peut configurer son Mobile Money.");
+        const number=normalizeMobileMoneyNumber(data.accountNumber);
+        const provider=data.provider;
+        if(!number||!isMobileMoneyProvider(provider))throw new WriteError(400,"Saisissez un numéro Mobile Money au format international.");
+        const accountName=String(data.accountName).trim();
+        await prisma.$transaction(async tx=>{
+          await tx.$queryRaw`SELECT id FROM stores WHERE CAST(id AS text) = ${store.id} FOR UPDATE`;
+          const current=await tx.store.findUnique({where:{id:store.id},select:{status:true,vendorId:true,ownerEmail:true}});
+          if(!current||current.status!=="active"||!professionalOwnsStore(current,user))throw new WriteError(403,"Boutique active requise.");
+          const values={method:configuredPayoutMethod,providerName:provider,accountNumber:number,accountName};
+          await tx.storePayoutInfo.upsert({where:{storeId:store.id},create:{storeId:store.id,...values},update:values});
+        });
+        return NextResponse.json({success:true});
+      }
     case "submit-payout": {
         if(!livePaymentsEnabled())throw new WriteError(409,"Retraits réels désactivés. Utilisez le laboratoire de test.");
         // Le vendeur ne peut demander un retrait que sur SA boutique.
         const store = await requireStoreAccess(auth, data.storeId);
         const amountUsd=Number(data.amountUsd);
         if(!Number.isSafeInteger(money(amountUsd))||money(amountUsd)/100!==amountUsd||amountUsd<20)throw new WriteError(400,"Minimum de retrait de 20 USD, au centime près.");
-        if(!auth.isAdmin&&(!auth.user||auth.user.kycStatus!=="approuve"||store.vendorId&&store.vendorId!==auth.user.id))throw new WriteError(403,"Vérification du compte requise.");
+        if(!auth.user||auth.user.kycStatus!=="approuve"||!professionalOwnsStore(store,auth.user))throw new WriteError(403,"Vérification du compte requise.");
         const created=await prisma.$transaction(async tx=>{
           const balance=await payoutGuard(tx,store.id,true);
           if(balance.reconciliationRequired)throw new WriteError(409,"Retenues à rapprocher avant retrait.");
           if(money(amountUsd)>balance.available)throw new WriteError(409,"Solde retirable prouvé insuffisant. L’historique non rapproché reste conservé.");
-          const duplicate=await tx.payoutRequest.findFirst({where:{storeId:store.id,amountUsd,payoutMethod:data.payoutMethod,accountDetails:data.accountDetails,requestedAt:{gte:new Date(Date.now()-60000)}}});
+          const current=await tx.store.findUnique({where:{id:store.id},select:{vendorId:true,ownerEmail:true,payoutInfo:true}});
+          if(!current||!auth.user||!professionalOwnsStore(current,auth.user))throw new WriteError(403,"Boutique non autorisée.");
+          const destination=walletDestination(current.payoutInfo);
+          if(!destination||destination.revision!==data.payoutRevision||!current.payoutInfo)throw new WriteError(409,"Configurez ou actualisez votre Mobile Money avant le retrait.");
+          const payoutMethod=destination.provider;
+          const accountDetails=current.payoutInfo.accountNumber+" | "+current.payoutInfo.accountName;
+          const duplicate=await tx.payoutRequest.findFirst({where:{storeId:store.id,amountUsd,payoutMethod,accountDetails,requestedAt:{gte:new Date(Date.now()-60000)}}});
           if(duplicate)throw new WriteError(409,"Ce retrait a déjà été demandé.");
           const rate=resolveMoneyConfig(await tx.siteContent.findFirst({select:{fcfaRate:true}})).rate;
-          return tx.payoutRequest.create({data:{storeId:store.id,storeName:store.name,vendorName:auth.user?.name||data.vendorName||"",amountUsd,amountFcfa:Math.round(amountUsd*rate),payoutMethod:data.payoutMethod||"",accountDetails:data.accountDetails||"",status:"En_attente"}});
+          return tx.payoutRequest.create({data:{storeId:store.id,storeName:store.name,vendorName:auth.user?.name||data.vendorName||"",amountUsd,amountFcfa:Math.round(amountUsd*rate),payoutMethod,accountDetails,status:"En_attente"}});
         });
         return NextResponse.json({ success: true, id: created.id });
       }

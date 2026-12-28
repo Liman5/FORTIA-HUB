@@ -1,0 +1,55 @@
+const {PGlite}=require("@electric-sql/pglite"),{PrismaPGlite}=require("pglite-prisma-adapter"),from=require("module").createRequire(process.cwd()+"/package.json"),{PrismaClient}=from("@prisma/client"),assert=require("node:assert/strict");
+(async()=>{
+ delete process.env.DATABASE_URL;delete process.env.DATABASE_POOL_URL;
+ process.env.NODE_ENV="test";process.env.JWT_SECRET="isolated-synthetic-wallet-test-secret-only";process.env.PAYMENTS_LIVE_ENABLED="false";
+ const db=new PGlite();
+ const sql=require("child_process").execFileSync(process.execPath,["node_modules/prisma/build/index.js","migrate","diff","--from-empty","--to-schema","prisma/schema.prisma","--script"],{encoding:"utf8"});assert.ok(sql.includes("-- CreateSchema"));await db.exec(sql.slice(sql.indexOf("-- CreateSchema")));
+ const p=global.prisma=new PrismaClient({adapter:new PrismaPGlite(db)});
+ try{
+  assert.equal(from("./lib/prisma").prisma,p);
+  const {NextRequest}=from("next/server");
+  const {signSessionToken}=from("./lib/services/authSession");
+  const {POST}=from("./app/api/platform/write/route.ts");
+  const {holdPrefix}=from("./lib/modules/professional/ledger.ts");
+  const {payoutGuard}=from("./lib/modules/professional/payout.ts");
+  const {walletDestination}=from("./lib/data/walletPayout.ts");
+  const seller=await p.user.create({data:{name:"Synthetic Seller",email:"seller@example.invalid",passwordHash:"invalid",kycStatus:"approuve"}});
+  const other=await p.user.create({data:{name:"Synthetic Other",email:"other@example.invalid",passwordHash:"invalid"}});
+  const token=await signSessionToken(seller.id,seller.email);
+  await p.session.create({data:{userId:seller.id,token,expiresAt:new Date(Date.now()+3600000)}});
+  const store=await p.store.create({data:{name:"Store",slug:"store",ownerName:seller.name,ownerEmail:seller.email,vendorId:seller.id,status:"active",totalRevenueUsd:50}});
+  const foreign=await p.store.create({data:{name:"Other",slug:"other",ownerName:other.name,ownerEmail:other.email,vendorId:other.id,status:"active",totalRevenueUsd:40}});
+  const o=await p.marketplaceOrder.create({data:{orderNumber:"wallet-lab-1",buyerName:other.name,buyerEmail:other.email,buyerUserId:other.id,storeId:store.id,storeName:"Store",productTitle:"Item",amountUsd:60,totalMinor:6000,platformCommissionUsd:10,vendorEarningsUsd:50,status:"Paye",currency:"USD",items:{create:{itemType:"product",resourceId:"synthetic",title:"Item",unitPriceMinor:6000,totalMinor:6000,metadata:{storeId:store.id,professionalFeeMinor:1000}}}},include:{items:true}});
+  await p.platformConfig.create({data:{key:holdPrefix(store.id)+o.items[0].id,value:{storeId:store.id,itemId:o.items[0].id,orderId:o.id,gross:6000,fee:1000,until:Date.now()-1000,status:"pending"}}});
+  await p.paymentTransaction.create({data:{orderId:o.id,userId:other.id,provider:"stripe",providerRef:"synthetic-no-network",transactionRef:"synthetic-wallet-1",currency:"USD",amountMinor:6000,amountUsd:60,status:"Valide",gatewayResponse:{fortiaPaymentMode:"live"}}});
+  const api=async(action,data,auth=true)=>{const headers={"Content-Type":"application/json"};if(auth)headers.Cookie="fh_session="+token;const r=await POST(new NextRequest("http://localhost/api/platform/write",{method:"POST",headers,body:JSON.stringify({action,data})}));return {status:r.status,body:await r.json()};};
+  const check=async(promise,status)=>{const r=await promise;assert.equal(r.status,status,JSON.stringify(r.body));return r.body;};
+  const config={storeId:store.id,provider:"Flooz",accountName:"Synthetic Seller",accountNumber:"+228 90 00 00 00"};
+  await check(api("configure-wallet-destination",config,false),401);
+  await check(api("configure-wallet-destination",{...config,storeId:foreign.id}),403);
+  await check(api("configure-wallet-destination",{...config,accountNumber:"invalid"}),400);
+  await check(api("configure-wallet-destination",config),200);
+  const saved=await p.storePayoutInfo.findUnique({where:{storeId:store.id}});
+  assert.equal(saved.accountNumber,"+22890000000");assert.equal(await p.storePayoutInfo.count({where:{storeId:foreign.id}}),0);
+  const revision=walletDestination(saved).revision;
+  const {GET}=from("./app/api/professional/route.ts");
+  const result=await GET(new NextRequest("http://localhost/api/professional?view=wallet",{headers:{Cookie:"fh_session="+token}}),{});
+  const wallet=await result.json();assert.equal(result.status,200,JSON.stringify(wallet));assert.equal(wallet.stores[0].destination.lastFour,"0000");assert.equal(wallet.stores[0].destination.provider,"Flooz");assert.equal(wallet.withdrawalsEnabled,false);assert.ok(!JSON.stringify(wallet).includes(saved.accountNumber));
+  await check(api("submit-payout",{storeId:store.id,amountUsd:20,payoutRevision:revision}),409);
+  assert.equal(await p.payoutRequest.count(),0);
+  process.env.PAYMENTS_LIVE_ENABLED="true"; // ONLY this in-memory fixture. No provider call.
+  assert.equal((await payoutGuard(p,store.id)).available,5000);
+  await check(api("submit-payout",{storeId:store.id,amountUsd:20}),409);
+  await check(api("submit-payout",{storeId:store.id,amountUsd:51,payoutRevision:revision}),409);
+  await check(api("submit-payout",{storeId:store.id,amountUsd:20,payoutRevision:revision,payoutMethod:"forged",accountDetails:"+22891111111",amountFcfa:1}),200);
+  const payout=await p.payoutRequest.findFirst();assert.equal(payout.payoutMethod,"Flooz");assert.equal(payout.accountDetails,"+22890000000 | Synthetic Seller");assert.notEqual(payout.amountFcfa,1);assert.equal(payout.status,"En_attente");
+  await check(api("submit-payout",{storeId:store.id,amountUsd:20,payoutRevision:revision}),409);
+  assert.equal(await p.payoutRequest.count(),1);assert.equal((await payoutGuard(p,store.id)).available,3000);
+  await check(api("configure-wallet-destination",{...config,accountNumber:"+22891111111"}),200);
+  await check(api("submit-payout",{storeId:store.id,amountUsd:20,payoutRevision:revision}),409);
+  assert.equal((await p.payoutRequest.findFirst()).accountDetails,"+22890000000 | Synthetic Seller");
+  assert.equal(Number((await p.store.findUnique({where:{id:store.id}})).totalRevenueUsd),50);
+  assert.equal(Number((await p.store.findUnique({where:{id:foreign.id}})).totalRevenueUsd),40);
+  console.log("PASS: actual write route on isolated PGlite; own/foreign/anonymous, validation, sandbox refusal, stale destination, over-balance, server destination, duplicate request, no transfer or stored balance mutation");
+ }finally{await p.$disconnect();await db.close();}
+})().catch(e=>{console.error(e);process.exitCode=1});

@@ -1,3 +1,5 @@
+import {walletDestination} from "@/lib/data/walletPayout";
+import {livePaymentsEnabled} from "@/lib/modules/payments/providerMode";
 import {hasWallet} from "@/lib/data/professionalWorkspace";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/services/authSession";
@@ -75,7 +77,7 @@ export const GET = withApiRoute(async (req) => {
           ...(u.email.trim() ? [{vendorId:null,ownerEmail:{equals:u.email.trim(),mode:"insensitive" as const}}] : []),
         ],
       },
-      select: { id: true, name: true, status: true },
+      select: { id: true, name: true, status: true, payoutInfo: {select:{method:true,providerName:true,accountNumber:true,updatedAt:true}} },
     }),
     prisma.trainingCenter.findMany({
       where: { ownerId: u.id },
@@ -364,7 +366,8 @@ export const GET = withApiRoute(async (req) => {
     name: u.name,
     kyc: u.kycStatus === "approuve",
     rate: resolveMoneyConfig(config).rate,
-    stores: stores.map((s, i) => ({ ...s, available: balances[i].available, reconciliationRequired: balances[i].reconciliationRequired, historicalExcluded: balances[i].historicalExcluded })),
+    withdrawalsEnabled: livePaymentsEnabled(),
+    stores: stores.map((s, i) => ({ id:s.id,name:s.name,status:s.status, available: balances[i].available, reconciliationRequired: balances[i].reconciliationRequired, historicalExcluded: balances[i].historicalExcluded, ...(!target&&params.get("view")==="wallet"?{destination:walletDestination(s.payoutInfo)}:{}) })),
     centers: centers.map((c) => ({
       id: c.id,
       name: c.centerName,

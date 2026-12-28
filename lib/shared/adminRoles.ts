@@ -103,6 +103,7 @@ export function canDeleteAdministrator(role?: unknown): boolean {
 export const FINANCE_ACTIONS = new Set([
   "submit-order",
   "submit-payout",
+  "configure-wallet-destination",
   "approve-payout",
   "register-free-purchase",
   "pay-training-center-fee",

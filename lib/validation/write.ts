@@ -3,6 +3,8 @@ import { emailSchema, moneyAmountSchema, phoneSchema, shortText, uuidSchema } fr
 
 import { CAMPAIGN_TITLE_LIMIT, CAMPAIGN_URL_LIMIT, SEASONAL_EVENTS, isCampaignImageUrl, isCampaignCtaHref } from "@/lib/data/seasonalCampaign";
 
+import { mobileMoneyProviders } from "@/lib/data/walletPayout";
+
 const writeObject = z.object({ action: z.string().trim().min(1).max(80), data: z.record(z.string(), z.unknown()) });
 export const writeEnvelopeSchema = writeObject;
 export const writeDataSchema = z.record(z.string(), z.unknown());
@@ -110,11 +112,14 @@ export const writeActionSchemas: Record<string, z.ZodTypeAny> = {
 
   "approve-payout": z.object({id:uuidSchema,transactionHashOrRef:z.string().trim().min(6).max(200)}).strict(),
 
+  "configure-wallet-destination": z.object({storeId:uuidSchema, provider:z.enum(mobileMoneyProviders), accountName:shortText(2,100), accountNumber:shortText(8,40)}).strict(),
+
   "submit-payout": z
     .object({
       amountUsd: moneyAmountSchema.refine((value) => value > 0, "Montant requis."),
       payoutMethod: z.string().trim().max(60).optional(),
       accountDetails: z.string().trim().max(200).optional(),
+      payoutRevision: z.string().max(40).optional(),
     })
     .passthrough(),
 

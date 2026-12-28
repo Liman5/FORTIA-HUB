@@ -1,10 +1,10 @@
 "use client";
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { 
   Store, 
   ShoppingBag, 
-  DollarSign, 
   Plus, 
   Edit, 
   Trash2, 
@@ -12,11 +12,8 @@ import {
   EyeOff, 
   CheckCircle2, 
   TrendingUp, 
-  ArrowUpRight,
   Award, 
   Settings, 
-  Smartphone, 
-  Clock, 
   ExternalLink,
   ShieldCheck,
   PackageCheck,
@@ -107,12 +104,11 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
   store,
   products = [],
   orders = [],
-  payoutRequests = [],productNet,section="products",available=0,embedded=false,
+  productNet,section="products",embedded=false,
   onUpdateStore,
   onAddProduct,
   onUpdateProduct,
   onDeleteProduct,
-  onRequestPayout,
   onViewPublicStore
 }) => {
   const { siteContent } = useAppStore();
@@ -213,15 +209,6 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
     setSelectedProducts([]);
   };
 
-  // Financial Calculations
-  const netEarningsUsd=available/100;
-
-  // Payout Drawer state
-  const [showPayoutModal, setShowPayoutModal] = useState(section==='withdraw');
-  const [payoutAmountUsd, setPayoutAmountUsd] = useState(20);
-  const [payoutMethod, setPayoutMethod] = useState<'wave' | 'om' | 'paypal' | 'crypto'>('wave');
-  const [payoutAccountDetails, setPayoutAccountDetails] = useState(store?.payoutInfo?.accountNumber || '');
-
   // Product Create/Edit Modal State
   const [showAddProductModal, setShowAddProductModal] = useState(false);
   const [editingProduct, setEditingProduct] = useState<MarketplaceProduct | null>(null);
@@ -282,8 +269,6 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
   const [editStoreLogo, setEditStoreLogo] = useState(store.logo);
   const [editStoreBanner, setEditStoreBanner] = useState(store.banner);
   const [editStoreDesc, setEditStoreDesc] = useState(store.description);
-  const [editStorePayoutMethod, setEditStorePayoutMethod] = useState(store.payoutInfo?.method || 'mobile_money');
-  const [editStorePayoutNumber, setEditStorePayoutNumber] = useState(store.payoutInfo?.accountNumber || '');
 
   const TYPE_LABELS: Record<string, string> = {
     ebook: 'eBook PDF',
@@ -426,43 +411,12 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
       logo: editStoreLogo,
       banner: editStoreBanner,
       description: editStoreDesc,
-      payoutInfo: {
-        ...store.payoutInfo,
-        method: editStorePayoutMethod as any,
-        accountNumber: editStorePayoutNumber
-      }
+
     };
     onUpdateStore(updated);
     setShowSuccess(true);
   };
 
-  const handleSubmitPayoutRequest = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (payoutAmountUsd < 20) {
-      alert('Le montant minimum de retrait est de $20 USD.');
-      return;
-    }
-
-    const payout: PayoutRequest = {
-      id: `pay-${Date.now()}`,
-      storeId: store.id,
-      storeName: store.name,
-      vendorName: store.ownerName,
-      amountUsd: Number(payoutAmountUsd),
-      amountFcfa: Math.round(payoutAmountUsd * 600),
-      payoutMethod: `${payoutMethod.toUpperCase()} (${payoutAccountDetails})`,
-      accountDetails: payoutAccountDetails,
-      requestedAt: new Date().toISOString().split('T')[0],
-      status: 'En attente'
-    };
-
-    if(payoutAmountUsd>netEarningsUsd||!payoutAccountDetails.trim()){alert("Vérifiez le solde et vos coordonnées.");return}
-    const result=await onRequestPayout(payout) as unknown as {success:boolean;error?:string};
-    if(!result?.success){alert(result?.error||"Retrait non confirmé.");return}
-    window.dispatchEvent(new Event("fortia:wallet"));
-    setShowPayoutModal(false);
-    alert('Demande de retrait transmise à l\'administration avec succès !');
-  };
 
   return (
     <div className={`${styles.workspace} ${embedded ? styles.embeddedWorkspace : ""} fortia-flat`}>
@@ -573,9 +527,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
           {isStoreOpen ? "Mettre en pause" : "Rouvrir les ventes"}
         </button>
       </div>}
-      {embedded && section === "withdraw" && <div className={styles.compactTools}>
-        <button type="button" className={styles.primary} disabled={netEarningsUsd < 20} onClick={() => setShowPayoutModal(true)}>Demander un retrait</button>
-      </div>}
+      {embedded && section === "withdraw" && <Link href="/professional/wallet" className={styles.primary}>Ouvrir le portefeuille</Link>}
       <div className={`${styles.container} ${styles.tabPanel}`}>
         {/* TAB 1: ANALYTICS & REVENUE */}
         {!embedded && activeTab === 'analytics' && (
@@ -583,59 +535,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
             {/* Vue d'ensemble : chiffres et courbes issus de la base */}
             <SellerOverview role="vendor" />
 
-            {/* Withdraw Funds Box */}
-            <div className={`${styles.panel} flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3`}>
-              <div className="space-y-1 text-center md:text-left">
-                <h3 className="text-lg font-bold text-white flex items-center justify-center md:justify-start gap-2">
-                  <Smartphone className="w-5 h-5 text-[#D69E25]" />
-                  <span>Demander un retrait</span>
-                </h3>
-                <p className="text-xs text-slate-300">
-                  Retirez vos fonds directement sur votre compte Mobile Money local ou portefeuille USDT dès $20 USD.
-                </p>
-              </div>
-
-              <button
-                disabled={netEarningsUsd<20} onClick={() => setShowPayoutModal(true)}
-                className="px-6 py-3.5 bg-[#D69E25] text-[#021231] font-black text-xs rounded-xl hover:bg-amber-400 transition shadow-lg shrink-0 flex items-center gap-2"
-              >
-                <ArrowUpRight className="w-4 h-4" />
-                <span>Demander un retrait</span>
-              </button>
-            </div>
-
-            {/* Payout History */}
-            <div className={`${styles.panel} space-y-3`}>
-              <h3 className="font-bold text-sm text-white flex items-center gap-2">
-                <Clock className="w-4 h-4 text-[#D69E25]" />
-                <span>Historique des retraits</span>
-              </h3>
-
-              {payoutRequests.length === 0 ? (
-                <p className="text-xs text-slate-400 italic">Aucune demande de retrait effectuée pour le moment.</p>
-              ) : (
-                <div className={styles.tableWrap}>
-                  <table className={styles.table} role="table" aria-label="Historique des retraits">
-                    <thead role="rowgroup">
-                      <tr role="row">
-                        {["Date", "Montant USD", "Montant FCFA", "Mode", "Statut"].map((label) => <th key={label} role="columnheader" scope="col">{label}</th>)}
-                      </tr>
-                    </thead>
-                    <tbody role="rowgroup">
-                      {payoutRequests.map((payout) => (
-                        <tr key={payout.id} role="row">
-                          <td role="cell" data-label="Date">{payout.requestedAt}</td>
-                          <td role="cell" data-label="Montant USD" className={styles.amount}>{payout.amountUsd} USD</td>
-                          <td role="cell" data-label="Montant FCFA" className={styles.amount}>{payout.amountFcfa.toLocaleString("fr-FR")} FCFA</td>
-                          <td role="cell" data-label="Mode">{payout.payoutMethod}</td>
-                          <td role="cell" data-label="Statut"><span className={styles.status} data-published={payout.status === "Payé"}>{payout.status}</span></td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
+            <Link href="/professional/wallet" className={styles.primary}>Ouvrir le portefeuille</Link>
           </div>
         )}
 
@@ -847,37 +747,7 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
                 />
               </div>
 
-              <div className="pt-4 border-t border-slate-800 space-y-3">
-                <h3 className="font-bold text-sm text-white">Informations de Paiement & Retraits</h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label htmlFor="vendor-store-payout-method" className="text-xs text-slate-300 block mb-1">Méthode de retrait préférée</label>
-                    <select
-                      id="vendor-store-payout-method"
-                      value={editStorePayoutMethod}
-                      onChange={(e) => setEditStorePayoutMethod(e.target.value as any)}
-                      className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 text-white focus:outline-none focus:border-[#D69E25]"
-                    >
-                      <option value="mobile_money">Mobile Money (Wave / OM)</option>
-                      <option value="paypal">PayPal</option>
-                      <option value="crypto">Crypto USDT (TRC20)</option>
-                      <option value="bank_transfer">Virement Bancaire RIB</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label htmlFor="vendor-store-payout-number" className="text-xs text-slate-300 block mb-1">Numéro ou adresse de retrait</label>
-                    <input
-                      type="text"
-                      id="vendor-store-payout-number"
-                      value={editStorePayoutNumber}
-                      onChange={(e) => setEditStorePayoutNumber(e.target.value)}
-                      placeholder="+221 77 000 00 00"
-                      className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 text-white focus:outline-none focus:border-[#D69E25]"
-                    />
-                  </div>
-                </div>
-              </div>
+              <Link href="/professional/wallet" className={styles.button}>Gérer mon Mobile Money dans le portefeuille</Link>
 
               <button
                 type="submit"
@@ -1126,75 +996,12 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
         </div>
       )}
 
-      {/* Modal Withdraw Funds Request */}
-      {showPayoutModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-          <div className="bg-[#011D46] border border-[#D69E25]/50 rounded-2xl max-w-md w-full p-6 text-white space-y-4 shadow-2xl relative">
-            <button onClick={() => setShowPayoutModal(false)} className="absolute top-4 right-4 text-slate-400 hover:text-white">✕</button>
-            <h3 className="font-bold text-base text-white flex items-center gap-2">
-              <DollarSign className="w-5 h-5 text-[#D69E25]" />
-              <span>Demande de Retrait de Revenus Vendeur</span>
-            </h3>
-
-            <form onSubmit={handleSubmitPayoutRequest} className="space-y-3">
-              <div>
-                <label className="text-xs text-slate-300 block mb-1">Montant à retirer ($ USD) *</label>
-                <input
-                  type="number"
-                  required
-                  min="20"
-                  max={netEarningsUsd} step="0.01"
-                  value={payoutAmountUsd}
-                  onChange={(e) => setPayoutAmountUsd(Number(e.target.value))}
-                  className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 text-white font-bold"
-                />
-                <span className="text-[10px] text-amber-400 block mt-1 font-semibold">
-                  ≈ {usdToFcfa(payoutAmountUsd, money.rate).toLocaleString("fr-FR")} FCFA (Solde max dispo: ${netEarningsUsd})
-                </span>
-              </div>
-
-              <div>
-                <label className="text-xs text-slate-300 block mb-1">Mode de Réception *</label>
-                <select
-                  value={payoutMethod}
-                  onChange={(e) => setPayoutMethod(e.target.value as any)}
-                  className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-2.5 text-white"
-                >
-                  <option value="wave">Wave Senegal (Instant)</option>
-                  <option value="om">Orange Money (Instant)</option>
-                  <option value="paypal">PayPal Email</option>
-                  <option value="crypto">Crypto USDT TRC20</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="text-xs text-slate-300 block mb-1">Numéro de Téléphone ou Wallet *</label>
-                <input
-                  type="text"
-                  required
-                  value={payoutAccountDetails}
-                  onChange={(e) => setPayoutAccountDetails(e.target.value)}
-                  className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-2.5 text-white"
-                />
-              </div>
-
-              <button
-                type="submit"
-                className="w-full py-3 bg-[#D69E25] text-[#021231] font-black text-xs rounded-xl hover:bg-amber-400 transition shadow"
-              >
-                Confirmer la Demande de Retrait (${payoutAmountUsd})
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
-
       {/* Popup de confirmation d'enregistrement de la boutique */}
       <SuccessConfirmationModal
         isOpen={showSuccess}
         onClose={() => setShowSuccess(false)}
         title="Boutique enregistrée !"
-        message="Les paramètres de votre boutique (nom, logo, bannière, description et coordonnées de paiement) ont été enregistrés avec succès."
+        message="Les paramètres de votre boutique (nom, logo, bannière, description) ont été enregistrés avec succès."
       />
 
       {/* ===== Règles de publication (vendeurs) — icônes vectorielles ===== */}

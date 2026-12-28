@@ -22,6 +22,7 @@ type WriteAction =
   | "update-product"
   | "register-free-purchase"
   | "submit-payout"
+  | "configure-wallet-destination"
   | "approve-payout"
   | "create-training-center"
   | "pay-training-center-fee"
