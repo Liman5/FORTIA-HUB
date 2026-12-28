@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Archive, ArchiveRestore, Download, Ellipsis, FolderX, Play, Trash2, X } from "lucide-react";
 import menu from "./CourseActions.module.css";
 import { listOffline, deleteLessonOffline, loadOfflineVideoUrl, type LoadedOfflineVideo, type OfflineListRecord } from "@/lib/services/offlineVideo";
-import { activeOfflineOwner, OFFLINE_LEASE_EVENT } from "@/lib/services/offlineSession";
+import { activeOfflineOwner, offlineLeaseState, verifiedOfflineOwner, OFFLINE_LEASE_EVENT } from "@/lib/services/offlineSession";
 import { weight } from "@/lib/data/studio";
 import { Playback, PdfReader } from "./Readers";
 import library from "./LibraryTools.module.css";
@@ -20,6 +20,9 @@ export function LibraryTools({owner,mode,change}:{owner:string;mode:string;chang
       void listOffline(owner).then(rows=>{if(live&&activeOfflineOwner()===owner)set(rows);}).catch(()=>{if(live)report("Stockage local indisponible.");});
     };
     update();
+    if(owner && navigator.onLine && !activeOfflineOwner() && offlineLeaseState()!=="locked") {
+      void verifiedOfflineOwner(owner,true).then(()=>{if(live)update();}).catch(()=>{if(live)report("Vérifiez votre compte en ligne avant de lire vos téléchargements.");});
+    }
     window.addEventListener(OFFLINE_LEASE_EVENT,update);window.addEventListener("storage",update);
     return ()=>{live=false;window.removeEventListener(OFFLINE_LEASE_EVENT,update);window.removeEventListener("storage",update);};
   },[owner,mode]);
@@ -117,7 +120,7 @@ export function CourseActions({id,owner,title,href,archived,changed}:{id:string;
       <div className={menu.header}><strong id={labelId}>Actions</strong><button type="button" className={menu.close} aria-label="Fermer les actions" onClick={close}><X size={18} aria-hidden="true"/></button></div>
       <div className={menu.list}>
         <a href={href} onClick={close}><Play size={18} aria-hidden="true"/> Continuer</a>
-        <a href={href+"#offline"} onClick={close}><Download size={18} aria-hidden="true"/> Enregistrer hors connexion</a>
+        <a href={href+"#offline"} onClick={close}><Download size={18} aria-hidden="true"/> Télécharger une leçon</a>
         <button type="button" onClick={()=>void update(archived?"active":"archive")}>{archived?<ArchiveRestore size={18} aria-hidden="true"/>:<Archive size={18} aria-hidden="true"/>}{archived?"Restaurer":"Archiver"}</button>
       </div>
       <div className={menu.list+" "+menu.danger}>

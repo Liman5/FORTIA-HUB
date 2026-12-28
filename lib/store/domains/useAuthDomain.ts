@@ -24,7 +24,7 @@ import type {
 } from "@/lib/types";
 import { apiWritePlatform } from "@/lib/services/platformWrite";
 import { detachNativePushForLogout } from "@/lib/services/nativePush";
-import { activeOfflineOwner, clearOfflineSession, recordVerifiedOfflineSession } from "@/lib/services/offlineSession";
+import { activeOfflineOwner, checkedFetch, clearOfflineSession, recordVerifiedOfflineSession } from "@/lib/services/offlineSession";
 
 export interface AuthDomainDeps {
   setNotifications: React.Dispatch<React.SetStateAction<AppNotification[]>>;
@@ -114,7 +114,7 @@ export function useAuthDomain({ setNotifications }: AuthDomainDeps) {
       const request=++generation;
       const epoch=sessionEpoch.current;
       try {
-        const res = await fetch("/api/auth/session",{cache:"no-store"});
+        const res = await checkedFetch("/api/auth/session");
         if(request!==generation||!mounted||epoch!==sessionEpoch.current||logoutIntent.current)return;
         if (res.ok) {
           const data = await res.json();

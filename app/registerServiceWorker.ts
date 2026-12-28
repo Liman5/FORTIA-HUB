@@ -54,6 +54,17 @@ export function registerServiceWorker() {
   if (swRegistrationStarted) return;
   swRegistrationStarted = true;
 
+  // Capacitor owns its own offline shell and push registrations. Do not add
+  // a PWA worker that can replace the Android main frame with a cached error.
+  // Unregister previous builds without deleting IndexedDB or forcing a reload.
+  if (navigator.userAgent.includes("FortiaAndroid/")) {
+    void navigator.serviceWorker.getRegistrations()
+      .then(registrations => Promise.all(registrations.filter(registration =>
+        registration.scope === location.origin + "/").map(registration => registration.unregister())))
+      .catch(() => {});
+    return;
+  }
+
   // §1. Développement : aucun cache, jamais de version périmée.
   if (process.env.NODE_ENV !== "production") {
     void purgeServiceWorkersAndCaches();

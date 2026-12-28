@@ -8,6 +8,7 @@ import { useActiveSection } from "@/lib/store/useActiveSection";
 import { Navbar } from "@/components/Navbar";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { BottomNavbar } from "@/components/BottomNavbar";
+import { NotificationHeadsUp } from "@/components/NotificationHeadsUp";
 import { PWAInstallBanner } from "@/components/PWAInstallBanner";
 import { AppUpdateWatcher } from "@/components/AppUpdateWatcher";
 import { AdminAuthModal } from "@/components/AdminAuthModal";
@@ -18,7 +19,6 @@ import navStyles from "./FortiaNavigation.module.css";
 import { LogoutConfirmDialog, logoutConfirmationEvent } from "./LogoutConfirmDialog";
 import { SearchResultsModal } from "@/components/SearchResultsModal";
 import { AnimatePresence } from "motion/react";
-import { Bell } from "lucide-react";
 import { registerServiceWorker } from "@/app/registerServiceWorker";
 import { initPwaStore } from "@/lib/pwa/pwaStore";
 import {
@@ -479,35 +479,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Bandeau « heads-up » : la notification s'affiche À L'ÉCRAN (haut),
           puis disparaît après 7 s — clic = ouvrir la page concernée. */}
-      {headsUp && (
-        <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[130] w-[calc(100%-1.5rem)] max-w-md">
-          <button
-            type="button"
-            onClick={() => {
-              const target = targetOfLink(headsUp.linkTab);
-              setHeadsUp(null);
-              router.push(target);
-            }}
-            className="w-full text-left rounded-2xl bg-[#011D46] border border-[#D69E25]/60 shadow-2xl shadow-black/50 p-3.5 flex items-start gap-3 active:scale-[0.99] transition"
-          >
-            <span className="w-10 h-10 rounded-xl bg-[#D69E25]/15 border border-[#D69E25]/40 flex items-center justify-center shrink-0">
-              <Bell className="w-5 h-5 text-[#D69E25]" />
-            </span>
-            <span className="min-w-0 flex-1 block">
-              <span className="block text-[12px] font-black text-white leading-tight">
-                {headsUp.title}
-              </span>
-              <span className="block text-[11px] text-slate-300 leading-snug line-clamp-2 mt-0.5">
-                {headsUp.message}
-              </span>
-              <span className="block text-[10px] font-bold text-[#D69E25] mt-1">
-                Toucher pour ouvrir
-              </span>
-            </span>
-          </button>
-        </div>
-      )}
-
+      {headsUp&&<NotificationHeadsUp title={headsUp.title} message={headsUp.message}
+        onDismiss={()=>setHeadsUp(null)} onOpen={()=>{const target=targetOfLink(headsUp.linkTab);setHeadsUp(null);router.push(target);}}/>}
 
       {/* Confirmation de déconnexion */}
       {showLogoutConfirm && (

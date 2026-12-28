@@ -1,4 +1,4 @@
-import { activeOfflineOwner, clearOfflineSession, OFFLINE_LEASE_EVENT, verifiedOfflineOwner } from "./offlineSession";
+import { activeOfflineOwner, localAccountOwner, lockOfflineSession, offlineLeaseState, OFFLINE_LEASE_EVENT, verifiedOfflineOwner } from "./offlineSession";
 import { deleteLessonOffline, listOffline, loadOfflineVideoUrl, type OfflineListRecord, type LoadedOfflineVideo } from "./offlineVideo";
 
 const status = document.querySelector<HTMLElement>("#status")!;
@@ -6,6 +6,8 @@ const list = document.querySelector<HTMLElement>("#copies")!;
 const player = document.querySelector<HTMLElement>("#reader")!;
 const returnLink = document.querySelector<HTMLAnchorElement>("#retry")!;
 const lockButton = document.querySelector<HTMLButtonElement>("#lock")!;
+const verifyButton = document.querySelector<HTMLButtonElement>("#verify")!;
+const connection = document.querySelector<HTMLElement>("#connection")!;
 const labels = { ready: "Prêt à lire", partial: "Téléchargement partiel", expired: "Autorisation expirée", broken: "Copie indisponible", unverified: "Ancienne copie · renouveler en ligne" };
 let owner: string | null = null;
 let current: LoadedOfflineVideo | undefined;
@@ -14,6 +16,23 @@ let operation = 0;
 let opening = false;
 
 function say(text: string) { status.textContent = text; }
+function updateConnection() {
+  connection.textContent = navigator.onLine ? "Connexion disponible" : "Hors connexion";
+  connection.dataset.online = String(navigator.onLine);
+}
+function restricted() {
+  const messages = {
+    ready: "Vérification locale en cours.",
+    "signed-out": "Aucun compte vérifié sur cet appareil. Connectez-vous une première fois en ligne.",
+    missing: "L'autorisation locale manque. Connectez-vous pour la vérifier ; vos fichiers ne sont pas supprimés.",
+    locked: "Vos téléchargements sont verrouillés. Vérifiez votre compte en ligne pour les rouvrir.",
+    expired: "L'autorisation de 48 h a expiré. Reconnectez-vous pour renouveler votre accès.",
+    invalid: "Autorisation locale non valide. Vérifiez le compte en ligne.",
+    unavailable: "Le stockage local est indisponible sur cet appareil.",
+  };
+  say(messages[offlineLeaseState()]);
+  verifyButton.hidden = !navigator.onLine || !localAccountOwner();
+}
 function closeReader() {
   operation++;
   current?.revoke(); current = undefined;
@@ -29,7 +48,7 @@ function guard() {
   closeReader();
   if (!valid()) {
     owner=null; list.replaceChildren(); lockButton.hidden=true;
-    say("Reconnectez-vous au compte qui a téléchargé les supports pour les consulter.");
+    restricted();
   } else { say("L’autorisation de cette copie a expiré. Reconnectez-vous pour la renouveler."); void refresh(); }
 }
 function bytes(n: number) {
@@ -85,7 +104,7 @@ async function renderPdf(row: OfflineListRecord, copy: LoadedOfflineVideo, ticke
   controls.append(previous,indicator,next);player.append(controls,canvas);await render();
 }
 async function read(row: OfflineListRecord, code: string) {
-  if (opening||!valid()||row.status!=="ready") return;
+  if (opening||starting||!valid()||row.status!=="ready") return;
   closeReader(); const ticket=operation;opening=true;
   say("Ouverture de la copie locale…");
   try {
@@ -132,14 +151,33 @@ async function refresh() {
     }
   } catch { if(!valid())guard();else say("Stockage local indisponible."); }
 }
-async function start() {
+let starting=false;
+async function start(explicit=false) {
+  if(starting)return;
+  updateConnection();
+  const known=localAccountOwner();
   owner=activeOfflineOwner();
-  if(!owner){guard();return;}
-  try {await verifiedOfflineOwner(owner,true);}catch{guard();say("Reconnectez-vous pour vérifier l’autorisation de lecture.");return;}
-  if(!valid()){guard();return;}lockButton.hidden=false;await refresh();
+  // A cached identity is NEVER proof offline. Online verification may safely
+  // restore a missing or expired lease, and an explicit local lock stays closed.
+  const candidate=owner || (navigator.onLine && (explicit || offlineLeaseState()!=="locked") ? known : null);
+  if(!candidate){guard();return;}
+  starting=true;verifyButton.disabled=true;lockButton.disabled=true;
+  try {
+    await verifiedOfflineOwner(candidate,true);
+    owner=activeOfflineOwner();
+    if(!owner||owner!==candidate||!valid()){owner=null;closeReader();list.replaceChildren();lockButton.hidden=true;restricted();return;}
+    verifyButton.hidden=true;lockButton.hidden=false;await refresh();
+  } catch {
+    owner=null;closeReader();list.replaceChildren();lockButton.hidden=true;
+    restricted();
+  } finally {starting=false;verifyButton.disabled=false;lockButton.disabled=false;}
 }
 returnLink.href="/library?onglet=courses&mode=offline";
-lockButton.addEventListener("click",()=>{clearOfflineSession();guard();});
+returnLink.addEventListener("click",event=>{if(!navigator.onLine){event.preventDefault();say("Vous êtes hors connexion. Réactivez Internet pour revenir à la bibliothèque en ligne.");}});
+window.addEventListener("online",()=>{void start();});
+window.addEventListener("offline",updateConnection);
+verifyButton.addEventListener("click",()=>{void start(true);});
+lockButton.addEventListener("click",()=>{lockOfflineSession();guard();});
 window.addEventListener("storage",guard);
 window.addEventListener(OFFLINE_LEASE_EVENT,guard);
 window.addEventListener("pagehide",closeReader);

@@ -1,10 +1,12 @@
 "use client";
 
-import React, { useMemo, useState, useEffect } from "react";
+import React, { useMemo, useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useTheme } from "@/lib/store/ThemeProvider";
 import styles from "./layout/FortiaNavigation.module.css";
+import noticeStyles from "./NotificationCenter.module.css";
+import { isUnreadPersonal, orderNotifications, formatNotificationDate, notificationBadge } from "@/lib/data/notificationInbox";
 import { FloatingAiAssistant } from "./FloatingAiAssistant";
 import { HeaderSeason } from "./campaign/Runtime";
 import { AppNotification } from "../types";
@@ -18,7 +20,7 @@ import {
   LogOut,
   X,
   CheckCircle2,
-  Info,
+  MessageCircle,
   AlertTriangle,
   ChevronRight,
   BriefcaseBusiness,
@@ -72,6 +74,9 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   const [mounted, setMounted] = useState(false);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
+  const [notificationTop,setNotificationTop]=useState(64);
+  const trigger=useRef<HTMLButtonElement>(null);
+  const closeButton=useRef<HTMLButtonElement>(null);
 
   /** Saisie dans l'en-tête : alimente le store et ouvre le modal de résultats. */
   const handleSearchInput = (value: string) => {
@@ -83,48 +88,25 @@ export const Navbar: React.FC<NavbarProps> = ({
     setMounted(true);
   }, []);
 
-  const unreadNotificationsCount = useMemo(() => {
-    return (notifications || []).filter((n) => n && !n.read).length;
-  }, [notifications]);
-
-  // 5 dernières notifications triées par date
-  const recentNotifications = useMemo(() => {
-    return [...(notifications || [])]
-      .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")))
-      .slice(0, 5);
-  }, [notifications]);
-
-  const getNotifIcon = (type?: string) => {
-    switch (type) {
-      case "success":
-        return <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />;
-      case "warning":
-        return <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />;
-      case "info":
-      default:
-        return <Info className="w-4 h-4 text-sky-400 shrink-0" />;
-    }
-  };
-
-  // Fermer le popup au clic extérieur ou Escape
-  useEffect(() => {
-    if (!isNotifOpen) return;
-    const handleClickOutside = (e: MouseEvent) => {
-      const target = e.target as HTMLElement;
-      if (!target.closest(".notif-popup-container")) {
-        setIsNotifOpen(false);
-      }
-    };
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setIsNotifOpen(false);
-    };
-    document.addEventListener("click", handleClickOutside);
-    document.addEventListener("keydown", handleEscape);
-    return () => {
-      document.removeEventListener("click", handleClickOutside);
-      document.removeEventListener("keydown", handleEscape);
-    };
-  }, [isNotifOpen]);
+  const unreadNotificationsCount=useMemo(()=>notifications.filter(isUnreadPersonal).length,[notifications]);
+  const recentNotifications=useMemo(()=>orderNotifications(notifications).slice(0,5),[notifications]);
+  function closeNotifications(restoreFocus=false){
+    setIsNotifOpen(false);
+    if(restoreFocus)trigger.current?.focus();
+  }
+  function positionNotifications(){
+    const bottom=trigger.current?.getBoundingClientRect().bottom??56;
+    setNotificationTop(Math.max(8,Math.round(bottom+8)));
+  }
+  useEffect(()=>{
+    if(!isNotifOpen)return;
+    positionNotifications();closeButton.current?.focus();
+    const outside=(event:MouseEvent)=>{if(event.target instanceof Element&&!event.target.closest(".notif-popup-container"))setIsNotifOpen(false);};
+    const escape=(event:KeyboardEvent)=>{if(event.key==="Escape"){event.preventDefault();setIsNotifOpen(false);trigger.current?.focus();}};
+    document.addEventListener("click",outside);document.addEventListener("keydown",escape);
+    window.addEventListener("resize",positionNotifications);window.addEventListener("scroll",positionNotifications,{passive:true});
+    return ()=>{document.removeEventListener("click",outside);document.removeEventListener("keydown",escape);window.removeEventListener("resize",positionNotifications);window.removeEventListener("scroll",positionNotifications);};
+  },[isNotifOpen]);
 
   const announcementBanner = siteContent?.topAnnouncementBanner;
 
@@ -166,109 +148,35 @@ export const Navbar: React.FC<NavbarProps> = ({
           <div className={styles.headerActions}>
             {!isLandingPage && <Link href="/services" className={styles.utility + " " + styles.desktopServices} prefetch={false}><BriefcaseBusiness size={16} aria-hidden="true" /> Services</Link>}
             {!isLandingPage && <FloatingAiAssistant presentation="header" />}
-            {/* Notifications - Popup Dropdown avec max 5 (masqué sur la landing page) */}
-            {!isLandingPage && (
-            <div className="notif-popup-container relative">
-              <button
-                onClick={() => setIsNotifOpen(!isNotifOpen)}
-                className={styles.utility}
-                aria-label="Notifications"
-                aria-expanded={isNotifOpen}
-                title="Notifications"
-              >
-                <Bell className="w-4 h-4" />
-                {unreadNotificationsCount > 0 && (
-                  <span className="absolute -top-1 -right-1 bg-[#D69E25] text-[#021231] text-[9px] font-black rounded-full w-4 h-4 flex items-center justify-center">
-                    {unreadNotificationsCount}
-                  </span>
-                )}
+            {!isLandingPage && <div className="notif-popup-container relative">
+              <button ref={trigger} type="button" onClick={()=>{positionNotifications();setIsNotifOpen(!isNotifOpen);}}
+                className={styles.utility} aria-label={unreadNotificationsCount?"Notifications, "+unreadNotificationsCount+" non lues":"Notifications"} aria-expanded={isNotifOpen} aria-controls={isNotifOpen?"fortia-notification-preview":undefined} title="Notifications">
+                <Bell size={19} aria-hidden="true"/>
+                {unreadNotificationsCount>0&&<span className={noticeStyles.badge} aria-hidden="true">{notificationBadge(unreadNotificationsCount)}</span>}
               </button>
-
-              {/* Popup rendu dans un PORTAIL : position fixe sous l'en-tête.
-                  Sans portail, le backdrop-filter de l'en-tête créait un
-                  containing block et le panneau était rogné sur mobile. */}
-              {mounted && isNotifOpen && createPortal(
-                <div className="notif-popup-container fixed inset-x-0 top-[64px] z-[120] flex justify-center px-3 pointer-events-none">
-                <div className="pointer-events-auto w-full max-w-[380px] bg-[#021231] border border-[#D69E25]/40 rounded-2xl overflow-hidden">
-                  {/* Header du popup */}
-                  <div className="flex items-center justify-between px-4 py-3 bg-[#011D46] border-b border-[#D69E25]/30">
-                    <div className="flex items-center gap-2">
-                      <Bell className="w-4 h-4 text-[#D69E25]" />
-                      <span className="text-xs font-black text-white">Notifications</span>
-                      {unreadNotificationsCount > 0 && (
-                        <span className="bg-red-500 text-white text-[9px] font-black px-1.5 py-0.5 rounded-full">
-                          {unreadNotificationsCount}
-                        </span>
-                      )}
+              {mounted&&isNotifOpen&&createPortal(
+                <div className={"notif-popup-container "+noticeStyles.trayWrap} style={{top:notificationTop,"--notice-top":notificationTop+"px"} as React.CSSProperties}>
+                  <section id="fortia-notification-preview" aria-label="Notifications récentes" className={noticeStyles.tray}>
+                    <header className={noticeStyles.trayHeader}><span><strong>Notifications</strong><small>{unreadNotificationsCount?unreadNotificationsCount+" non lues":"Vous êtes à jour."}</small></span>
+                      <button ref={closeButton} type="button" aria-label="Fermer les notifications" onClick={()=>closeNotifications(true)}><X size={20} aria-hidden="true"/></button>
+                    </header>
+                    <div className={noticeStyles.trayList}>
+                      {recentNotifications.length===0?<div className={noticeStyles.empty}><Bell size={25} aria-hidden="true"/><strong>Aucune notification</strong><p>Vos nouvelles alertes apparaîtront ici.</p></div>:recentNotifications.map(n=>{
+                        const unread=isUnreadPersonal(n),isMessage=n.linkTab?.startsWith("messages:");
+                        const Icon=isMessage?MessageCircle:n.type==="success"?CheckCircle2:n.type==="warning"?AlertTriangle:Bell;
+                        const tab=n.linkTab, known=["home","academy","marketplace","vendor","instructor","services","member","library","settings","cart","notifications","admin","blog","enterprises"].includes(tab||"");
+                        const target=isMessage?"/messages?c="+encodeURIComponent((tab||"").slice(9)):undefined;
+                        const body=<><span className={noticeStyles.itemIcon} data-type={isMessage?"message":n.type}><Icon size={19} aria-hidden="true"/></span>
+                          <span><strong>{n.title}</strong><span className={noticeStyles.previewMessage}>{n.message}</span><time dateTime={Number.isFinite(Date.parse(n.date))?n.date:undefined}>{formatNotificationDate(n.date)}</time></span>
+                          {unread&&<span role="img" aria-label="Non lue" className={noticeStyles.unreadDot}/>}</>;
+                        return target?<Link key={n.id} className={noticeStyles.preview} data-unread={unread} href={target} onClick={()=>closeNotifications()}>{body}</Link>:
+                          <button key={n.id} type="button" className={noticeStyles.preview} data-unread={unread} onClick={()=>{closeNotifications();setActiveTab(known?tab!:"notifications");}}>{body}</button>;
+                      })}
                     </div>
-                    <button
-                      onClick={() => setIsNotifOpen(false)}
-                      className="p-1 rounded-lg hover:bg-white/10 text-slate-400 hover:text-white transition"
-                      aria-label="Fermer"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-
-                  {/* Liste des 5 notifications max */}
-                  <div className="max-h-[min(60vh,320px)] overflow-y-auto overscroll-contain">
-                    {recentNotifications.length === 0 ? (
-                      <div className="text-center py-8 px-6">
-                        <div className="w-12 h-12 rounded-full bg-white/5 border border-white/10 flex items-center justify-center mx-auto mb-3">
-                          <Bell className="w-5 h-5 text-slate-500" />
-                        </div>
-                        <p className="text-xs text-slate-400 font-semibold">Aucune notification</p>
-                        <p className="text-[10px] text-slate-500 mt-1">Vous recevrez des alertes ici</p>
-                      </div>
-                    ) : (
-                      recentNotifications.map((n) => (
-                        <div
-                          key={n.id}
-                          className={`flex items-start gap-3 px-4 py-3 border-b border-white/5 hover:bg-white/5 transition cursor-pointer ${
-                            !n.read ? "bg-[#D69E25]/5" : ""
-                          }`}
-                        >
-                          <div className={`mt-0.5 w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                            !n.read ? "bg-[#D69E25]/15 border border-[#D69E25]/30" : "bg-white/5 border border-white/10"
-                          }`}>
-                            {getNotifIcon(n.type)}
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center justify-between gap-2">
-                              <h4 className={`text-xs font-bold truncate ${!n.read ? "text-white" : "text-slate-300"}`}>
-                                {n.title}
-                              </h4>
-                              {!n.read && (
-                                <span className="w-1.5 h-1.5 rounded-full bg-[#D69E25] shrink-0" />
-                              )}
-                            </div>
-                            <p className="text-[10px] text-slate-400 line-clamp-2 leading-relaxed mt-0.5">
-                              {n.message}
-                            </p>
-                            <span className="text-[9px] text-slate-500 font-medium mt-1 block">{n.date}</span>
-                          </div>
-                        </div>
-                      ))
-                    )}
-                  </div>
-
-                  {/* Footer - Voir plus */}
-                  <button
-                    onClick={() => {
-                      setIsNotifOpen(false);
-                      setActiveTab("notifications");
-                    }}
-                    className="w-full flex items-center justify-center gap-1.5 px-4 py-3 bg-[#011D46] border-t border-[#D69E25]/30 text-[#D69E25] hover:bg-[#D69E25]/10 text-xs font-black transition"
-                  >
-                    Voir toutes les notifications
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-                </div>,
-                document.body
-              )}
-            </div>
-            )}
+                    <Link href="/notifications" className={noticeStyles.trayFooter} onClick={()=>closeNotifications()}>Voir toutes les notifications <ChevronRight size={17} aria-hidden="true"/></Link>
+                  </section>
+                </div>,document.body)}
+            </div>}
 
             {/* Theme Toggle */}
             <button

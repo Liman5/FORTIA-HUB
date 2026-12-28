@@ -22,6 +22,6 @@
         <item name="windowSplashScreenBackground">@color/ic_launcher_background</item>
  <item name="windowSplashScreenAnimatedIcon">@drawable/fortia_brand</item>
  <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
- <item name="android:windowBackground">@drawable/brand_launch</item>
+
     </style>
 </resources>

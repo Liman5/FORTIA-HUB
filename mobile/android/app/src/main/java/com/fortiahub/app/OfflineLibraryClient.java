@@ -5,6 +5,8 @@ import android.graphics.Bitmap;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
+import android.webkit.ServiceWorkerController;
+import android.webkit.ServiceWorkerClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -13,6 +15,8 @@ import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeWebViewClient;
 import java.io.InputStream;
 import java.io.IOException;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -27,12 +31,17 @@ final class OfflineLibraryClient extends BridgeWebViewClient {
   }
 
   @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+    WebResourceResponse local = localAsset(request);
+    return local == null ? super.shouldInterceptRequest(view, request) : local;
+  }
+
+  private WebResourceResponse localAsset(WebResourceRequest request) {
     String asset = OfflineLibraryPolicy.asset(request.getMethod(), request.getUrl().toString());
-    if (asset == null) return super.shouldInterceptRequest(view, request);
+    if (asset == null) return null;
     // Online sessions use the newest site, not the fixed APK reader.
     // Once the shell is served locally, all its allowlisted dependencies
     // must use the same packaged release until leaving the reader.
-    if (!offlineReaderMode && isNetworkValidated()) return super.shouldInterceptRequest(view, request);
+    if (!offlineReaderMode && isNetworkValidated()) return null;
     if (request.isForMainFrame() && OfflineLibraryPolicy.isShell(request.getUrl().toString())) {
       offlineReaderMode = true;
     }
@@ -63,12 +72,32 @@ final class OfflineLibraryClient extends BridgeWebViewClient {
     return caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
         && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
   }
-  void openOnColdStart(WebView view) {
-    if (!isNetworkValidated()) openLibrary(view);
+  void installWorkerFallback() {
+    // Old APKs may have a PWA worker registered. Let its allowlisted public
+    // asset requests use the packaged reader too, without touching API URLs.
+    ServiceWorkerController.getInstance().setServiceWorkerClient(new ServiceWorkerClient() {
+      @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest request) {
+        return localAsset(request);
+      }
+    });
+  }
+
+  void openIfOffline(WebView view) {
+    if (!isNetworkValidated() && (!offlineReaderMode || !OfflineLibraryPolicy.isShell(view.getUrl()))) openLibrary(view);
+  }
+
+  @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+    if (request.isForMainFrame() && "GET".equals(request.getMethod()) &&
+        OfflineLibraryPolicy.site(request.getUrl().toString()) && !isNetworkValidated()) {
+      if (!offlineReaderMode) openLibrary(view);
+      // Keep the local library visible when the retry link is tapped offline.
+      return true;
+    }
+    return super.shouldOverrideUrlLoading(view, request);
   }
 
   @Override public void onPageStarted(WebView view, String url, Bitmap favicon) {
-    if (!OfflineLibraryPolicy.isShell(url)) offlineReaderMode = false;
+    if (isNetworkValidated() && OfflineLibraryPolicy.site(url) && !OfflineLibraryPolicy.isShell(url)) offlineReaderMode = false;
     super.onPageStarted(view, url, favicon);
   }
 
@@ -77,8 +106,9 @@ final class OfflineLibraryClient extends BridgeWebViewClient {
     super.onReceivedError(view, request, error);
     int code = error.getErrorCode();
     boolean transport = code == ERROR_HOST_LOOKUP || code == ERROR_CONNECT ||
-        code == ERROR_TIMEOUT || code == ERROR_IO;
-    if (OfflineLibraryPolicy.shouldRecover(request.getUrl().toString(), request.isForMainFrame(), transport, offlineReaderMode)) {
+        code == ERROR_TIMEOUT || code == ERROR_IO ||
+        (code == ERROR_UNKNOWN && !isNetworkValidated());
+    if (!offlineReaderMode && OfflineLibraryPolicy.shouldRecover(request.getUrl().toString(), request.isForMainFrame(), transport, false)) {
       openLibrary(view);
     }
   }
@@ -86,6 +116,21 @@ final class OfflineLibraryClient extends BridgeWebViewClient {
   private void openLibrary(WebView view) {
     offlineReaderMode = true;
     view.stopLoading();
-    view.loadUrl(OfflineLibraryPolicy.SHELL);
+    // This is a local document, not a network navigation: a stale service
+    // worker or Chromium ERR_INTERNET_DISCONNECTED cannot replace the main frame.
+    // Android assigns the real HTTPS origin from baseUrl, so existing encrypted
+    // IndexedDB copies and the last verified account remain addressable.
+    try (InputStream input = context.getAssets().open("fortia-offline/native-library.html");
+         ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
+      byte[] buffer = new byte[8192];
+      int count;
+      while ((count = input.read(buffer)) != -1) bytes.write(buffer, 0, count);
+      String html = new String(bytes.toByteArray(), StandardCharsets.UTF_8);
+      view.loadDataWithBaseURL(OfflineLibraryPolicy.SHELL, html, "text/html", "UTF-8", OfflineLibraryPolicy.SHELL);
+    } catch (IOException missing) {
+      view.loadDataWithBaseURL(OfflineLibraryPolicy.SHELL,
+          "<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><p>Biblioth&egrave;que locale indisponible.</p><a href='https://www.fortiahub.com/'>R&eacute;essayer en ligne</a>",
+          "text/html", "UTF-8", OfflineLibraryPolicy.SHELL);
+    }
   }
 }

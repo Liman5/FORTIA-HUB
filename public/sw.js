@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fortia-hub-cache-v12';
+const CACHE_NAME = 'fortia-hub-cache-v13';
 const OFFLINE_LIBRARY = '/offline-library.html';
 const OFFLINE_LIBRARY_ASSETS = [OFFLINE_LIBRARY, '/offline-library.js'];
 const OFFLINE_PDF_ASSETS = ['/offline-reader/pdf.min.mjs', '/offline-reader/pdf.worker.min.mjs'];

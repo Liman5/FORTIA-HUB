@@ -10,6 +10,7 @@ import {
 import { usePathname } from "next/navigation";
 import { useAppStore } from "@/lib/store/AppStore";
 import { useTheme } from "@/lib/store/ThemeProvider";
+import { isNativeAndroid } from "@/lib/services/nativePush";
 import {
   channels,
   due,
@@ -86,6 +87,7 @@ export function CampaignRuntime({ children }: { children: React.ReactNode }) {
   const [, setTick] = useState(0);
   const [visible, setVisible] = useState(true);
   const initial = useRef(path);
+  const native = useRef(false);
   const launchPending = useRef(true);
   const dialog = useRef<HTMLDialogElement>(null);
   const blocked =
@@ -104,18 +106,31 @@ export function CampaignRuntime({ children }: { children: React.ReactNode }) {
   }
   useLayoutEffect(() => {
     let dead = false;
-    const safe = target(initial.current === "/home" ? "/" : initial.current);
-    resume(Number(storage(true, "idle") || 30));
-    if (!safe) {
-      launchPending.current = false;
-      storage(true, "opened", "1");
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    native.current = isNativeAndroid();
+    function beginLaunch(warm: boolean) {
+      clearTimeout(timeout);
+      initial.current = warm ? location.pathname : initial.current;
+      const safe = target(initial.current === "/home" ? "/" : initial.current);
+      launchPending.current = safe;
+      if (!safe) {
+        storage(true, "opened", "1");
+        setSplash(false);
+        return;
+      }
+      // Native Android already supplies one real launch logo. Its warm starts
+      // receive a dedicated lifecycle event, not every permission/focus change.
+      if (warm) storage(true, "opened", "");
+      if (!native.current && !storage(true, "opened")) setSplash(true);
+      timeout = setTimeout(() => {
+        setSplash(false);
+        launchPending.current = false;
+        storage(true, "opened", "1");
+        setTick(Date.now());
+      }, 2400);
     }
-    if (safe && !storage(true, "opened")) setSplash(true);
-    const timeout = setTimeout(() => {
-      setSplash(false);
-      launchPending.current = false;
-      storage(true, "opened", "1");
-    }, 2400);
+    resume(Number(storage(true, "idle") || 30));
+    beginLaunch(false);
     async function load() {
       if (document.hidden) return;
       try {
@@ -149,23 +164,31 @@ export function CampaignRuntime({ children }: { children: React.ReactNode }) {
       }
       const last = Number(storage(true, "hidden"));
       if (
-        last &&
+        !native.current && last &&
         Date.now() - last >= Number(storage(true, "idle") || 30) * 60000
       ) {
         resume(Number(storage(true, "idle") || 30));
-        launchPending.current = true;
-        setSplash(target(location.pathname));
-        initial.current = location.pathname;
+        beginLaunch(true);
         setShow(undefined);
         setConfig(undefined);
-        void load();
       } else {
         storage(true, "hidden", "");
-        void load();
       }
+      void load();
       setVisible(true);
       setTick(Date.now());
     }
+    function nativeForeground() {
+      if (!native.current) return;
+      resume(Number(storage(true, "idle") || 30));
+      beginLaunch(true);
+      setShow(undefined);
+      setConfig(undefined);
+      setVisible(true);
+      setTick(Date.now());
+      void load();
+    }
+    window.addEventListener("fortia:native-foreground", nativeForeground);
     document.addEventListener("visibilitychange", visibility);
     window.addEventListener("pagehide", hide);
     window.addEventListener("pageshow", visibility);
@@ -174,6 +197,7 @@ export function CampaignRuntime({ children }: { children: React.ReactNode }) {
       clearTimeout(timeout);
       clearInterval(refresh);
 
+      window.removeEventListener("fortia:native-foreground", nativeForeground);
       document.removeEventListener("visibilitychange", visibility);
       window.removeEventListener("pagehide", hide);
       window.removeEventListener("pageshow", visibility);
@@ -235,7 +259,9 @@ export function CampaignRuntime({ children }: { children: React.ReactNode }) {
       storage(true, "opened") ||
       path !== initial.current ||
       !candidate ||
-      seen(candidate, Date.now())
+      // Session launch campaigns recur at each real Android opening; explicit
+      // daily/interval limits still apply, and popup counting stays unchanged.
+      (!(native.current && candidate.frequency === "Session") && seen(candidate, Date.now()))
     ) {
       done();
       return;

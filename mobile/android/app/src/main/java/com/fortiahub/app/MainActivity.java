@@ -1,6 +1,12 @@
 package com.fortiahub.app;
 
 import android.os.Bundle;
+import android.os.SystemClock;
+import com.getcapacitor.WebViewListener;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.view.Gravity;
+import androidx.core.splashscreen.SplashScreen;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -12,7 +18,14 @@ import androidx.core.view.WindowInsetsCompat;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+  private OfflineLibraryClient offline;
+  private boolean startedBefore;
+  private boolean firstPagePainted;
+  private FrameLayout reopeningSplash;
   @Override public void onCreate(Bundle savedInstanceState) {
+    SplashScreen splash = SplashScreen.installSplashScreen(this);
+    long start = SystemClock.uptimeMillis();
+    splash.setKeepOnScreenCondition(() -> !firstPagePainted && SystemClock.uptimeMillis() - start < 1700);
     super.onCreate(savedInstanceState);
     // BridgeActivity can display its own fallback if WebView creation failed.
     if (getBridge() == null) return;
@@ -21,10 +34,46 @@ public class MainActivity extends BridgeActivity {
     view.getSettings().setMediaPlaybackRequiresUserGesture(true);
     // Same origin as the remote site, so IndexedDB and the local lease remain
     // accessible even if WebView has never installed the service worker.
-    OfflineLibraryClient offline = new OfflineLibraryClient(getBridge(), this);
+    offline = new OfflineLibraryClient(getBridge(), this);
     getBridge().setWebViewClient(offline);
-    offline.openOnColdStart(view);
+    getBridge().addWebViewListener(new WebViewListener() {
+      @Override public void onPageCommitVisible(WebView webView, String url) { firstPagePainted = true; }
+    });
+    offline.installWorkerFallback();
+    offline.openIfOffline(view);
     applySafeViewport(view);
+  }
+
+  @Override public void onStart() {
+    super.onStart();
+    if (getBridge() == null) return;
+    WebView view = getBridge().getWebView();
+    if (startedBefore) {
+      // A real foreground reopening gets the same single branded launch.
+      // Never reload an already-open lesson solely to show the logo.
+      showReopeningSplash();
+      if (offline != null) offline.openIfOffline(view);
+      view.post(() -> view.evaluateJavascript("window.dispatchEvent(new Event('fortia:native-foreground'))", null));
+    }
+    startedBefore = true;
+  }
+
+  private void showReopeningSplash() {
+    if (reopeningSplash != null) return;
+    FrameLayout overlay = new FrameLayout(this);
+    reopeningSplash = overlay;
+    overlay.setBackgroundColor(getColor(R.color.ic_launcher_background));
+    overlay.setClickable(true);
+    overlay.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+    ImageView logo = new ImageView(this);
+    logo.setImageResource(R.drawable.fortia_brand);
+    int size = Math.round(112 * getResources().getDisplayMetrics().density);
+    overlay.addView(logo, new FrameLayout.LayoutParams(size, size, Gravity.CENTER));
+    addContentView(overlay, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    overlay.postDelayed(() -> {
+      if (overlay.getParent() instanceof ViewGroup) ((ViewGroup) overlay.getParent()).removeView(overlay);
+      if (reopeningSplash == overlay) reopeningSplash = null;
+    }, 650);
   }
 
   private void applySafeViewport(WebView view) {

@@ -810,7 +810,7 @@ export function CourseLearningPage({
                               onClick={downloadOffline}
                             >
                               <Download size={16} aria-hidden="true" />{" "}
-                              Enregistrer ou reprendre
+                              Télécharger ou reprendre
                             </button>
                           )}
                         </div>

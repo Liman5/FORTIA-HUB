@@ -61,3 +61,32 @@ export function restoreNotificationRows(
   }
   return next;
 }
+
+/** Personal unread count drives the badge and filter; shared notices stay read-only. */
+export function isUnreadPersonal(row: AppNotification): boolean {
+  return canMutatePersonalNotification(row) && !row.read;
+}
+export function orderNotifications(rows: readonly AppNotification[]): AppNotification[] {
+  const timestamp=(row:AppNotification)=>{const time=Date.parse(row.date);return Number.isFinite(time)?time:Number.NEGATIVE_INFINITY;};
+  return [...rows].sort((a,b)=>timestamp(b)-timestamp(a));
+}
+/** Stable UTC day buckets, matching displayed date/time. */
+export function groupNotifications(rows: readonly AppNotification[], now = Date.now()) {
+  const today=new Date(now).toISOString().slice(0,10);
+  const yesterday=new Date(now-86_400_000).toISOString().slice(0,10);
+  const groups=[{label:"Aujourd’hui",rows:[] as AppNotification[]},{label:"Hier",rows:[] as AppNotification[]},{label:"Plus anciennes",rows:[] as AppNotification[]}];
+  for(const row of rows){
+    const date=Date.parse(row.date);
+    const day=Number.isFinite(date)?new Date(date).toISOString().slice(0,10):"";
+    groups[day===today?0:day===yesterday?1:2].rows.push(row);
+  }
+  return groups.filter(group=>group.rows.length);
+}
+export const notificationDateFormat=new Intl.DateTimeFormat("fr-FR",{dateStyle:"medium",timeStyle:"short",timeZone:"UTC"});
+export function formatNotificationDate(value:string):string{
+  const date=Date.parse(value);
+  return Number.isFinite(date)?notificationDateFormat.format(date):"Date indisponible";
+}
+export function notificationBadge(count:number):string{
+  return count>99?"99+":String(Math.max(0,count));
+}

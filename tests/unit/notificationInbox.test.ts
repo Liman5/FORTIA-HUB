@@ -43,3 +43,20 @@ test("une lecture partielle réussie conserve les lectures confirmées et le nou
   assert.equal(rolledBack[0].message, "nouveau texte");
   assert.deepEqual(restoreNotificationRows(optimistic.slice(1), [snapshots[0]], "read"), optimistic.slice(1));
 });
+
+import {isUnreadPersonal,orderNotifications,groupNotifications,formatNotificationDate,notificationBadge} from "../../lib/data/notificationInbox";
+
+test("affichage: tri non mutatif, sections par jour UTC et compte personnel seul",()=>{
+  const older=item("older","25",false), shared=item("shared","27",true), personal=item("personal","28",false);
+  const unknown={...item("unknown","26"),date:"?"};
+  const input=[shared,unknown,older,personal];
+  const sorted=orderNotifications(input);
+  assert.deepEqual(sorted.map(n=>n.id),["personal","shared","older","unknown"]);
+  assert.equal(input[0].id,"shared");
+  assert.deepEqual(sorted.filter(isUnreadPersonal).map(n=>n.id),["personal","older"]);
+  const groups=groupNotifications(sorted,Date.parse("2026-12-28T22:00:00Z"));
+  assert.deepEqual(groups.map(g=>g.rows.map(n=>n.id)),[["personal"],["shared"],["older","unknown"]]);
+  assert.equal(formatNotificationDate("?"),"Date indisponible");
+  assert.equal(notificationBadge(100),"99+");
+  assert.equal(notificationBadge(9),"9");
+});

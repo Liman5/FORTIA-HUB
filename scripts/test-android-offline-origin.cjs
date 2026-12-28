@@ -17,7 +17,8 @@ const assets={"/offline-library.html":"text/html","/offline-library.js":"applica
 const headers={"cache-control":"no-store"};
 const csp="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' blob:; media-src blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 let ctx;
-let offline=false,owner="fixtureA",allowed=true,downloads=0,grants=0;
+let offline=false,owner="fixtureA",allowed=true,downloads=0,grants=0,scriptFetches=0;
+const nativeFile=process.env.FORTIA_NATIVE_READER;
 (async()=>{
  const bundle=(await build({stdin:{contents:"export {saveLessonOffline,listOffline} from './lib/services/offlineVideo';",resolveDir:root,loader:"ts"},bundle:true,format:"esm",platform:"browser",write:false})).outputFiles[0].text;
  const setup=async()=>{
@@ -26,6 +27,8 @@ let offline=false,owner="fixtureA",allowed=true,downloads=0,grants=0;
    const req=route.request(),url=new URL(req.url());
    if(url.origin===site&&!url.search&&req.method()==="GET"&&assets[url.pathname]){
     const h={...headers,"content-type":assets[url.pathname]};
+    if(url.pathname==="/offline-library.js")scriptFetches++;
+    if(url.pathname.endsWith(".html") && nativeFile)return route.fulfill({status:200,headers:h,body:fs.readFileSync(nativeFile)});
     if(url.pathname.endsWith(".html"))h["content-security-policy"]=csp;
     return route.fulfill({status:200,headers:h,body:fs.readFileSync(path.join(root,"public",url.pathname.slice(1)))});
    }
@@ -65,12 +68,27 @@ let offline=false,owner="fixtureA",allowed=true,downloads=0,grants=0;
  assert.equal(info.width,160);assert.ok(info.duration>=.9);
  await page.waitForFunction(()=>document.querySelector("#reader video")?.currentTime>0.1);
  assert.equal(downloads,1);
- // A separate disposable account cannot see the real downloaded file.
+ // Removal of the local lease is not a server revocation or a deleted file.
+ // Offline identity alone stays denied; returning online can restore the loan
+ // only through the exact account verified by the actual session endpoint.
  await page.getByRole("button",{name:"Fermer le lecteur"}).click();
+ await page.evaluate(()=>localStorage.removeItem("fortia:offline-owner-v1"));
+ await page.reload();await page.getByText(/L'autorisation locale manque/).waitFor();
+ assert.equal(await page.getByText("Vidéo formation test",{exact:true}).count(),0);
+ offline=false;await page.reload();await page.getByText("Vidéo formation test",{exact:true}).waitFor();
+ assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem("fortia:offline-owner-v1")).owner),"fixtureA");
+ await page.getByRole("button",{name:"Verrouiller les copies locales"}).click();
+ await page.reload();await page.getByText(/Vos téléchargements sont verrouillés/).waitFor();
+ assert.equal(await page.getByText("Vidéo formation test",{exact:true}).count(),0);
+ await page.getByRole("button",{name:"Vérifier mon accès"}).click();
+ await page.getByText("Vidéo formation test",{exact:true}).waitFor();
+ offline=true;
+ // A separate disposable account cannot see the real downloaded file.
  await page.getByRole("button",{name:"Verrouiller les copies locales"}).click();
  assert.equal(await page.getByText("Vidéo formation test",{exact:true}).count(),0);
  await page.evaluate(()=>{localStorage.setItem("fortia_user_logged_in","true");localStorage.setItem("fortia_user_profile",JSON.stringify({id:"fixtureB"}));localStorage.setItem("fortia:offline-owner-v1",JSON.stringify({owner:"fixtureB",checkedAt:Date.now()}));});
  await page.reload();await page.getByText("Aucun support téléchargé sur cet appareil.",{exact:true}).waitFor();
  assert.equal(await page.getByText("Vidéo formation test",{exact:true}).count(),0);
- console.log("PASS: real encrypted MP4 download, same HTTPS-origin cold launch without SW, video metadata and actual playback, no second media fetch, lock and account isolation.");
+ if(nativeFile)assert.equal(scriptFetches,0,"Packaged native shell must not fetch JS");
+ console.log("PASS: real encrypted MP4 download, same HTTPS-origin cold launch without SW, playback, missing lease denied offline and restored online, explicit lock, account isolation, "+(nativeFile?"packaged inline reader":"web reader")+".");
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(async()=>{if(ctx)await ctx.close();fs.rmSync(profile,{recursive:true,force:true});});

@@ -16,7 +16,8 @@ test("course actions render a top-layer pop-up instead of expanding the card",()
 });
 
 test("menu preserves the course and offline actions and confirmation gates",()=>{
-  for(const label of ["Continuer","Enregistrer hors connexion","Archiver","Restaurer","Supprimer les copies locales","Supprimer de ma biblioth\u00e8que"]){assert.ok(menu.includes(label),label);}
+  for(const label of ["Continuer","Télécharger une leçon","Archiver","Restaurer","Supprimer les copies locales","Supprimer de ma biblioth\u00e8que"]){assert.ok(menu.includes(label),label);}
+  assert.match(menu,/href=\{href\+"#offline"\}/);
   assert.match(menu,/state==="hidden"&&\(!confirm/);
   assert.match(menu,/prompt\("Saisissez le titre exact/);
   assert.match(menu,/confirm\("Retirer les copies de cet appareil/);

@@ -13,7 +13,8 @@ import {
   type NotificationMutation,
   type NotificationSnapshot,
 } from "@/lib/data/notificationInbox";
-import { Lock } from "lucide-react";
+import { Lock, Loader2 } from "lucide-react";
+import styles from "../NotificationCenter.module.css";
 
 function PersonalInbox({ accountId }: { accountId: string }) {
   const { myNotifications, updatePersonalNotifications } = useAuth();
@@ -78,7 +79,7 @@ export function NotificationsPage() {
   const { isUserLoggedIn, userProfile, sessionChecking } = useAuth();
   const router = useRouter();
 
-  if (sessionChecking) return <p className="mx-auto max-w-3xl px-4 py-8 text-sm" role="status">Chargement des notifications…</p>;
+  if (sessionChecking) return <div className={styles.loading} role="status"><Loader2 className={styles.spinner} size={21} aria-hidden="true"/> Chargement des notifications.</div>;
 
   if (!isUserLoggedIn || !userProfile.id) {
     return (

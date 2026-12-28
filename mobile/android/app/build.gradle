@@ -7,8 +7,8 @@ android {
         applicationId "com.fortiahub.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 3
-        versionName "1.0.2"
+        versionCode 4
+        versionName "1.0.3"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -77,6 +77,23 @@ tasks.register("prepareOfflineLibraryAssets", Sync) {
     }
     into offlineAssets
     doLast {
+        // An offline Android launch must not depend on a previously installed
+        // service worker or on a network request for JavaScript. Inline only
+        // the exact public reader bundle, protected by a content hash.
+        def dir = new File(destinationDir, "fortia-offline")
+        def script = new File(dir, "offline-library.js").getText("UTF-8").replace("\r\n","\n").replace("\r","\n")
+        if (script.toLowerCase(java.util.Locale.ROOT).contains("</script")) {
+            throw new GradleException("Unsafe inline reader bundle")
+        }
+        def hash = java.util.Base64.encoder.encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(script.getBytes("UTF-8")))
+        def html = new File(dir, "offline-library.html").getText("UTF-8")
+        def tag = '<script src="/offline-library.js" type="module"></script>'
+        if (!html.contains(tag)) throw new GradleException("Offline reader script marker missing")
+        def csp = "default-src 'none'; script-src 'self' 'sha256-" + hash + "'; style-src 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' blob:; media-src blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'"
+        html = html.replace("<head>", "<head><meta http-equiv=\"Content-Security-Policy\" content=\"" + csp + "\">")
+        html = html.replace(tag, '<script type="module">' + script + '</script>')
+        html = html.replace('src="/pwa-192x192.png"', 'src="data:image/png;base64,' + new File(dir, "pwa-192x192.png").bytes.encodeBase64().toString() + '"')
+        new File(dir, "native-library.html").setText(html, "UTF-8")
         ["offline-library.html", "offline-library.js", "pwa-192x192.png",
          "offline-reader/pdf.min.mjs", "offline-reader/pdf.worker.min.mjs",
          "offline-reader/LICENSE"].each { name ->

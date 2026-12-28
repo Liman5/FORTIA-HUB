@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {leaseOwner, OFFLINE_LEASE_KEY, OFFLINE_TTL_MS} from "../../lib/services/offlineSession";
+import {leaseOwner, offlineLeaseState, localAccountOwner, OFFLINE_LEASE_KEY, OFFLINE_TTL_MS} from "../../lib/services/offlineSession";
 import {downloadMime,offlineRecordStatus,type OfflineVideoRecord} from "../../lib/services/offlineVideo";
 
 const now=1_900_000_000_000;
@@ -29,4 +29,17 @@ test("only completed, nonexpired passive media is playable",()=>{
   assert.equal(downloadMime("application/octet-stream","pdf"),"application/pdf");
   assert.throws(()=>downloadMime("text/html","pdf"));
   assert.throws(()=>downloadMime("image/svg+xml","video"));
+});
+
+test("offline empty states are distinct and never authorize from identity alone",()=>{
+  assert.equal(offlineLeaseState(storage("A",false),now),"signed-out");
+  assert.equal(offlineLeaseState(storage("A",true,"B"),now),"invalid");
+  assert.equal(offlineLeaseState(storage("A",true,"A",now-OFFLINE_TTL_MS-1),now),"expired");
+  const missing={getItem:(key:string)=>key===OFFLINE_LEASE_KEY?null:storage("A").getItem(key)};
+  assert.equal(localAccountOwner(missing),"A");
+  assert.equal(offlineLeaseState(missing,now),"missing");
+  assert.equal(leaseOwner(missing,now),null);
+  const locked={getItem:(key:string)=>key==="fortia:offline-locked-v1"?"A":storage("A").getItem(key)};
+  assert.equal(offlineLeaseState(locked,now),"locked");
+  assert.equal(leaseOwner(locked,now),null);
 });

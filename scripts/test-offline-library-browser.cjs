@@ -7,8 +7,11 @@ const { chromium }=require(process.env.FORTIA_PLAYWRIGHT_CORE || require.resolve
 const {jsPDF}=require("jspdf");
 const files=new Set(["/sw.js","/offline-library.html","/offline-library.js","/offline-reader/pdf.min.mjs","/offline-reader/pdf.worker.min.mjs","/manifest.json","/favicon.svg","/favicon.png","/pwa-192x192.png","/pwa-512x512.png","/maskable-icon-512x512.png","/apple-touch-icon.png"]);
 const content={".html":"text/html; charset=utf-8",".js":"application/javascript; charset=utf-8",".mjs":"application/javascript; charset=utf-8",".json":"application/json",".png":"image/png",".svg":"image/svg+xml"};
-let account="fixtureA", denyMedia=false;
+let account="fixtureA", denyMedia=false, transportDown=false;
 const server=http.createServer((req,res)=>{
+  // Chrome context emulation does not always apply to service-worker fetches.
+  // Close the fixture transport too; an offline response cannot come from the server.
+  if(transportDown){req.socket.destroy();return;}
   const pathname=new URL(req.url,"http://127.0.0.1").pathname;
   if(pathname==="/setup"||pathname==="/library"||pathname==="/member"){
     res.writeHead(200,{"Content-Type":"text/html","Cache-Control":"private, no-store"});
@@ -66,9 +69,9 @@ const server=http.createServer((req,res)=>{
     await page.goto(base+"/library");assert.match(await page.locator("body").innerText(),/PRIVATE-PAGE-FIXTURE/);
     const cacheKeys=await page.evaluate(async()=>{const result=[];for(const name of await caches.keys()){const c=await caches.open(name);for(const r of await c.keys())result.push(new URL(r.url).pathname);}return result;});
     assert.ok(cacheKeys.includes("/offline-library.html"));assert.ok(cacheKeys.includes("/offline-reader/pdf.worker.min.mjs"));assert.ok(!cacheKeys.includes("/library"));assert.ok(!cacheKeys.some(s=>s.startsWith("/api/")));
-    await context.setOffline(true);
+    transportDown=true;await context.setOffline(true);
     await page.goto(base+"/library?mode=offline",{waitUntil:"domcontentloaded"});
-    await page.getByRole("heading",{name:"Mes supports hors connexion"}).waitFor();
+    await page.getByRole("heading",{name:"Mes téléchargements"}).waitFor({timeout:5000}).catch(async error=>{ console.error("Offline page:",page.url(),await page.locator("body").innerText()); throw error; });
     const audio=page.locator("article").filter({hasText:"Audio disponible"});
     await audio.getByRole("button",{name:"Lire",exact:true}).waitFor();
     assert.equal(await page.getByText("SECRET COMPTE B",{exact:true}).count(),0);
@@ -94,7 +97,7 @@ const server=http.createServer((req,res)=>{
     await page.evaluate(()=>{localStorage.setItem("fortia_user_logged_in","true");localStorage.setItem("fortia_user_profile",JSON.stringify({id:"fixtureB"}));localStorage.setItem("fortia:offline-owner-v1",JSON.stringify({owner:"fixtureB",checkedAt:Date.now()}));});
     await page.reload({waitUntil:"domcontentloaded"});await page.getByText("SECRET COMPTE B",{exact:true}).waitFor();
     assert.equal(await page.getByText("Audio disponible",{exact:true}).count(),0);
-    account="fixtureB";denyMedia=true;await context.setOffline(false);
+    account="fixtureB";denyMedia=true;transportDown=false;await context.setOffline(false);
     await page.goto(base+"/offline-library.html");await page.getByText("SECRET COMPTE B",{exact:true}).waitFor();
     await page.getByRole("button",{name:"Lire",exact:true}).click();
     await page.waitForFunction(()=>document.querySelector("#status").textContent.includes("retirée"));

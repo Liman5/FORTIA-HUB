@@ -220,6 +220,10 @@ export async function saveLessonOffline(input: OfflineVideoInput): Promise<boole
  }
  }finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
  if(rec.received!==total)throw Error("Transfert interrompu. Relancez pour reprendre.");
+ // Report success only after committed encrypted bytes and their record can be read back.
+ assertOfflineOwner(input.userId);
+ const persisted=await idbRequest<OfflineVideoRecord|undefined>(db.transaction(STORE_NAME).objectStore(STORE_NAME).get(id));
+ if(!persisted||!recordMatches(persisted,input.userId,input.courseId,input.lessonId)||offlineRecordStatus(persisted)!=="ready")throw Error("Impossible de vérifier la copie locale.");
  input.onProgress?.(100);
   return true;
 }
