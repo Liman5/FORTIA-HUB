@@ -4,13 +4,14 @@ const source=`
 import React from "react";
 import {createRoot} from "react-dom/client";
 import AdminLegalPanel from "./components/admin/AdminLegalPanel";
+import {MemberOverview} from "./components/member/MemberOverview";
 import {LegalDocument} from "./components/legal/LegalDocument";
 import {DEFAULT_LEGAL_BUNDLE} from "./lib/data/legalDefaults";
 const bundle={...DEFAULT_LEGAL_BUNDLE,terms:DEFAULT_LEGAL_BUNDLE.terms+"\\n<img src=x onerror=alert(1)>"};
-createRoot(document.getElementById("root")).render(location.pathname==="/admin"?<AdminLegalPanel/>:<LegalDocument kind={location.pathname==="/politique-confidentialite"?"privacy":"terms"} bundle={bundle}/>);
+createRoot(document.getElementById("root")).render(location.pathname==="/admin"?<AdminLegalPanel/>:location.pathname==="/member"?<MemberOverview user={{id:"fixture",email:"member@example.invalid",name:"Test",accountType:"buyer"}} kycStatus="non_demandee" orders={[]} products={[]} stores={[]} providerEligible={false} freelanceEligible={false} isAdmin={false} openKyc={()=>{}} openVendor={()=>{}} openInstructor={()=>{}}/>:<LegalDocument kind={location.pathname==="/politique-confidentialite"?"privacy":"terms"} bundle={bundle}/>);
 `;
 (async()=>{
- const bundle=await build({stdin:{contents:source,resolveDir:root,loader:"tsx"},bundle:true,platform:"browser",format:"iife",jsx:"automatic",write:false,outfile:"fixture.js",loader:{".module.css":"local-css"},plugins:[{name:"fixture",setup(b){b.onResolve({filter:/^next\/link$/},a=>({path:a.path,namespace:"mock"}));b.onLoad({filter:/.*/,namespace:"mock"},()=>({contents:'export default function Link({children,href,...rest}){return <a href={href} {...rest}>{children}</a>}',resolveDir:root,loader:"tsx"}));}}]});
+ const bundle=await build({stdin:{contents:source,resolveDir:root,loader:"tsx"},bundle:true,platform:"browser",format:"iife",jsx:"automatic",write:false,outfile:"fixture.js",loader:{".module.css":"local-css"},plugins:[{name:"fixture",setup(b){const mocks={"next/link":'export default function Link({children,href,...rest}){return <a href={href} {...rest}>{children}</a>}',"@/lib/store/favoritesStore":'export function useFavorites(){return {count:0}}',"../Atelier":'export function Atelier(){return null}',"@/components/ui/CurrencySelector":'export function CurrencySelector(){return null}',"./ProfileHeader":'export function ProfileHeader(){return <h1>Mon profil</h1>}' };b.onResolve({filter:/.*/},a=>Object.hasOwn(mocks,a.path)?{path:a.path,namespace:"mock"}:null);b.onLoad({filter:/.*/,namespace:"mock"},a=>({contents:mocks[a.path],resolveDir:root,loader:"tsx"}));}}]});
  const js=bundle.outputFiles.find(f=>f.path.endsWith(".js")).text,moduleCss=bundle.outputFiles.find(f=>f.path.endsWith(".css")).text;
  const globalCss=await require("postcss")([require("@tailwindcss/postcss")({base:root})]).process(fs.readFileSync(path.join(root,"app/globals.css"),"utf8"),{from:path.join(root,"app/globals.css")});
  const browser=await chromium.launch({channel:"chrome",headless:true,args:["--no-sandbox"]});
@@ -21,7 +22,7 @@ createRoot(document.getElementById("root")).render(location.pathname==="/admin"?
   let history=[{version:published.version,publishedAt:null,internalTest:true}],requests=[];
   await page.route("https://fixture.invalid/**",async r=>{
    const pathname=new URL(r.request().url()).pathname;
-   if(["/admin","/conditions-utilisation","/politique-confidentialite"].includes(pathname))return r.fulfill({contentType:"text/html",body:'<!doctype html><html lang=fr class="'+(width===1280?"dark":"light")+'"><meta name=viewport content="width=device-width, initial-scale=1"><style>'+globalCss.css+moduleCss+'</style><body style="'+(pathname==="/admin"?"background:#061827;color:white;padding:8px":"")+'"><div id=root></div><script src=/fixture.js></script></body></html>'});
+   if(["/admin","/member","/conditions-utilisation","/politique-confidentialite"].includes(pathname))return r.fulfill({contentType:"text/html",body:'<!doctype html><html lang=fr class="'+(width===1280?"dark":"light")+'"><meta name=viewport content="width=device-width, initial-scale=1"><style>'+globalCss.css+moduleCss+'</style><body style="'+(pathname==="/admin"?"background:#061827;color:white;padding:8px":"")+'"><div id=root></div><script src=/fixture.js></script></body></html>'});
    if(pathname==="/fixture.js")return r.fulfill({contentType:"text/javascript",body:js});
    if(pathname==="/api/admin/legal"){
      if(r.request().method()==="PUT"){
@@ -33,7 +34,11 @@ createRoot(document.getElementById("root")).render(location.pathname==="/admin"?
    }
    return r.abort();
   });
-  await page.goto("https://fixture.invalid/conditions-utilisation");
+  await page.goto("https://fixture.invalid/member");
+  const termsLink=page.getByRole("link",{name:"Conditions d’utilisation"}),privacyLink=page.getByRole("link",{name:"Politique de confidentialité"});
+  await termsLink.waitFor();assert.equal(await termsLink.getAttribute("href"),"/conditions-utilisation");assert.equal(await privacyLink.getAttribute("href"),"/politique-confidentialite");
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await termsLink.click();
   await page.getByRole("heading",{level:1}).waitFor();assert.equal(await page.getByRole("heading",{level:2}).count(),11);
   assert.ok(await page.getByText("Version de test interne",{exact:false}).isVisible());assert.equal(await page.locator("img").count(),0);assert.equal(await page.getByText("<img src=x onerror=alert(1)>",{exact:true}).count(),1);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await page.getByRole("link",{name:"Politique de confidentialité"}).click();await page.getByRole("heading",{name:"Politique de confidentialité"}).waitFor();assert.equal(await page.getByRole("heading",{level:2}).count(),10);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));

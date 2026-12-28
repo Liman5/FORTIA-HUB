@@ -6,6 +6,7 @@ import { useAppStore } from "@/lib/store/AppStore";
 import { useAuth } from "@/lib/store/domains/contexts";
 import { useActiveSection } from "@/lib/store/useActiveSection";
 import { Navbar } from "@/components/Navbar";
+import { PullToRefresh } from "./PullToRefresh";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { BottomNavbar } from "@/components/BottomNavbar";
 import { NotificationHeadsUp } from "@/components/NotificationHeadsUp";
@@ -392,11 +393,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Main View Router */}
       {/* Main View Router — isolé : une erreur de page n'emporte plus
           l'en-tête, la navigation ni les modales. */}
-      <main className="flex-1">
+      <PullToRefresh pathname={pathname} enabled={!isImmersivePage&&!isSidebarOpen&&!isSearchOpen&&!showLogoutConfirm&&!isAdminAuthModalOpen&&!isKycModalOpen&&!isVendorApplicationModalOpen&&!sessionChecking&&!/^\/(login|register|forgot-password|reset-password|payments|instructor\/studio|cart)(\/|$)/.test(pathname)}>
         <ErrorBoundary variant="page" label="page">
           {children}
         </ErrorBoundary>
-      </main>
+      </PullToRefresh>
 
       {/* L’installation reste proposée sans recouvrir les achats ni les cartes. */}
       {(pathname === "/" || pathname === "/home") && <PWAInstallBanner placement="inline" />}

@@ -1,0 +1,10 @@
+/* Disable the browser's competing overscroll reload for the custom gesture. */
+:global(html[data-fortia-pull]){overscroll-behavior-y:none}
+.indicator{position:absolute;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:9px;white-space:nowrap;min-height:40px;padding:6px 14px;border-radius:999px;background:#fff;color:#153252;border:1px solid #e2e9f2;box-shadow:0 3px 14px #132b4c20;pointer-events:none;z-index:30;font-size:.78rem;font-weight:650}
+.indicator svg{color:#9d6b15;flex-shrink:0}
+:global(html.dark) .indicator{background:#102b4b;border-color:#395573;color:#f1f5fd}
+:global(html.dark) .indicator svg{color:#f2c45f}
+.ready{transform:rotate(180deg)}
+.spin{animation:pull-spin .8s linear infinite}
+@keyframes pull-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.spin{animation:none}}

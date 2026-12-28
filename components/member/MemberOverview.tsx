@@ -2,8 +2,9 @@
 
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
-import { ArrowRight, BriefcaseBusiness, GraduationCap, Store, Bell, LifeBuoy, Receipt, Settings, ShieldCheck, Wallet } from "lucide-react";
+import { ArrowRight, BriefcaseBusiness, GraduationCap, Store, Bell, FileText, LockKeyhole, LifeBuoy, Receipt, Settings, ShieldCheck, Wallet } from "lucide-react";
 import { useFavorites } from "@/lib/store/favoritesStore";
+import { LEGAL_TERMS_URL, LEGAL_PRIVACY_URL } from "@/lib/data/legal";
 import type { MarketplaceOrder, MarketplaceProduct, TrainingCenter, UserProfile, VendorStore } from "@/lib/types";
 import { Atelier } from "../Atelier";
 import { CurrencySelector } from "@/components/ui/CurrencySelector";
@@ -35,6 +36,8 @@ const links = [
  {icon:Receipt,label:"Reçus et paiements",href:"/library?onglet=receipts"},
  {icon:Bell,label:"Notifications",href:"/notifications"},
  {icon:Settings,label:"Paramètres et sécurité",href:"/settings"},
+ {icon:FileText,label:"Conditions d’utilisation",href:LEGAL_TERMS_URL},
+ {icon:LockKeyhole,label:"Politique de confidentialité",href:LEGAL_PRIVACY_URL},
  {icon:LifeBuoy,label:"Assistance",href:"mailto:support@fortiahub.com"}
 ] as const;
 
