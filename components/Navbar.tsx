@@ -3,6 +3,7 @@
 import React, { useMemo, useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useTheme } from "@/lib/store/ThemeProvider";
 import styles from "./layout/FortiaNavigation.module.css";
 import noticeStyles from "./NotificationCenter.module.css";
@@ -25,6 +26,7 @@ import {
   ChevronRight,
   BriefcaseBusiness,
   Menu,
+  RefreshCw,
 } from "lucide-react";
 
 interface NavbarProps {
@@ -71,6 +73,24 @@ export const Navbar: React.FC<NavbarProps> = ({
   hideSearch,
 }) => {
   const { isDarkMode, toggleTheme } = useTheme();
+  const pathname=usePathname();
+  const refreshAllowed=!(pathname&&/^\/(login|register|forgot-password|reset-password|payments|instructor\/studio)(\/|$)/.test(pathname));
+  const editedForm=useRef(false);
+  useEffect(()=>{
+    editedForm.current=false;
+    if(!refreshAllowed)return;
+    const changed=(event:Event)=>{
+      const field=event.target;
+      if(!(field instanceof HTMLElement)||field.closest("#app-header"))return;
+      if(field.closest("form")||field.isContentEditable||field instanceof HTMLTextAreaElement||field instanceof HTMLInputElement&&["text","email","tel","number","url","password","file","date"].includes(field.type))editedForm.current=true;
+    };
+    document.addEventListener("input",changed,true);document.addEventListener("change",changed,true);
+    return ()=>{document.removeEventListener("input",changed,true);document.removeEventListener("change",changed,true);};
+  },[pathname,refreshAllowed]);
+  function reloadCurrentPage(){
+    if(editedForm.current&&!window.confirm("Actualiser cette page ? Les modifications non enregistrées peuvent être perdues."))return;
+    window.location.reload();
+  }
 
   const [mounted, setMounted] = useState(false);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
@@ -177,6 +197,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </section>
                 </div>,document.body)}
             </div>}
+
+            {!isLandingPage&&refreshAllowed&&<button type="button" onClick={reloadCurrentPage} className={styles.mobileRefresh} title="Actualiser la page actuelle" aria-label="Actualiser la page actuelle"><RefreshCw size={19} aria-hidden="true"/><span>Actualiser</span></button>}
 
             {/* Theme Toggle */}
             <button

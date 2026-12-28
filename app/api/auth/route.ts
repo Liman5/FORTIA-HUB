@@ -31,6 +31,9 @@ import {
 } from "@/lib/services/emailVerification";
 import { logger } from "@/lib/server/logger";
 import { authActionSchema } from "@/lib/validation";
+import { registrationAccountType } from "@/lib/data/registrationAccount";
+import { normalizeRegistrationPhone } from "@/lib/data/registrationPhone";
+import { getPublishedLegalBundle, ensureLegalVersion, legalAcceptanceKey } from "@/lib/server/legal";
 import { parseOrThrow } from "@/lib/validation/common";
 import bcrypt from "bcryptjs";
 
@@ -293,6 +296,8 @@ async function handlePost(request: NextRequest) {
     // ====== REGISTER ======
     if (body.action === "register") {
       const { email, password, name, phone, accountType } = body;
+      const safePhone=normalizeRegistrationPhone(phone);
+      if(!safePhone)return NextResponse.json({error:"Numéro de téléphone invalide."},{status:400});
 
       const formatResult = validateEmailFormat(email);
       if (!formatResult.isValid) {
@@ -394,20 +399,20 @@ async function handlePost(request: NextRequest) {
         // ⚠️ SÉCURITÉ : le type de compte envoyé par le navigateur ne doit JAMAIS
         // pouvoir créer un administrateur. Seuls les rôles publics sont acceptés ;
         // tout le reste retombe sur « buyer ».
-        const PUBLIC_ACCOUNT_TYPES = ["buyer", "freelance", "enterprise"] as const;
-        const requestedType = String(accountType || "").trim().toLowerCase();
-        const safeAccountType = (PUBLIC_ACCOUNT_TYPES as readonly string[]).includes(requestedType)
-          ? (requestedType as (typeof PUBLIC_ACCOUNT_TYPES)[number])
-          : "buyer";
+        const safeAccountType = registrationAccountType(accountType);
 
-        const newUser = await prisma.user.create({
-          data: {
-            email: normalizedEmail,
-            passwordHash,
-            name: name || normalizedEmail.split("@")[0],
-            phone: phone || "",
-            accountType: safeAccountType,
-          },
+        const newUser = await prisma.$transaction(async tx=>{
+          const documents=await getPublishedLegalBundle(tx);
+          if(body.acceptedLegal!==true||body.legalVersion!==documents.version)throw new Error("LEGAL_VERSION_CHANGED");
+          await ensureLegalVersion(documents,tx);
+          const created=await tx.user.create({
+            data:{
+              email:normalizedEmail,passwordHash,name:name||normalizedEmail.split("@")[0],
+              phone:safePhone,accountType:safeAccountType,
+            },
+          });
+          await tx.platformConfig.create({data:{key:legalAcceptanceKey(created.id),value:{version:documents.version,acceptedAt:new Date().toISOString(),termsAccepted:true,privacyAcknowledged:true}}});
+          return created;
         });
 
         // Création du compte dans Supabase Auth (best-effort) pour permettre
@@ -454,6 +459,7 @@ async function handlePost(request: NextRequest) {
         }
         return response;
       } catch (dbError: any) {
+        if(dbError?.message==="LEGAL_VERSION_CHANGED")return NextResponse.json({error:"Les conditions ont été mises à jour. Relisez-les avant de poursuivre."},{status:409});
         console.warn("[AUTH] Base inaccessible pour l'inscription:", dbError?.message);
         return NextResponse.json(
           { error: "Base de données inaccessible. Impossible de créer le compte." },

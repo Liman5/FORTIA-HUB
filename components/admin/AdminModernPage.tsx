@@ -15,6 +15,7 @@ import { AdminBlogPanel } from "./AdminBlogPanel";
 import { AdminModerationPanel } from "./AdminModerationPanel";
 import { AdminDemoDataPanel } from "./demo/AdminDemoDataPanel";
 import { AdminReviewsPanel } from "./AdminReviewsPanel";
+import AdminLegalPanel from "./AdminLegalPanel";
 import { apiWritePlatform } from "@/lib/services/platformWrite";
 import type { DigitalProduct } from "@/lib/types";
 import { normalizeAdminRole } from "@/lib/shared/adminRoles";
@@ -287,6 +288,7 @@ export function AdminModernPage() {
 
   // Mapping AdminModuleKey -> ancien activeTab AdminDashboard
   const moduleToLegacyTab: Record<AdminModuleKey, "stats" | "users" | "site_content" | "courses" | "products" | "services" | "quotes" | "kyc" | "fees" | "marketplace" | "support" | "instructors"> = {
+    legal: "site_content",
     reviews: "support",
     stats: "stats",
     users: "users",
@@ -316,6 +318,7 @@ export function AdminModernPage() {
   };
 
   const MODULE_TITLES: Record<AdminModuleKey, { title: string; subtitle: string }> = {
+    legal: { title: "Documents juridiques", subtitle: "Conditions générales, confidentialité et versions publiées" },
     stats: { title: "Statistiques Globales", subtitle: "Vue d'ensemble de toute la plateforme FORTIA HUB" },
     reviews: {
       title: "Avis & Signalements",
@@ -394,6 +397,7 @@ export function AdminModernPage() {
           allowAdmins={canManageAdmins}
           allowedModules={allowedModules}
           allowUsers={canManageUsers}
+          allowLegal={canManageUsers}
         />
 
         {/* Contenu principal */}
@@ -489,6 +493,8 @@ export function AdminModernPage() {
                 }
               }}
             />
+          ) : activeModule === "legal" ? (
+            canManageUsers ? <AdminLegalPanel /> : <p>Accès réservé.</p>
           ) : activeModule === "reviews" ? (
             <AdminReviewsPanel />
           ) : activeModule === "boutiques" ? (

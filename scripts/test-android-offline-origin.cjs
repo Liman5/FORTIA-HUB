@@ -33,6 +33,7 @@ const nativeFile=process.env.FORTIA_NATIVE_READER;
     return route.fulfill({status:200,headers:h,body:fs.readFileSync(path.join(root,"public",url.pathname.slice(1)))});
    }
    if(offline)return route.abort("internetdisconnected");
+   if(url.href===site+"/library?onglet=courses")return route.fulfill({status:200,contentType:"text/html",body:"<!doctype html><title>Bibliothèque en ligne</title><h1>Online library fixture</h1>"});
    if(url.href===site+"/setup")return route.fulfill({status:200,contentType:"text/html",body:"<!doctype html><title>Test fixture</title>"});
    if(url.href===site+"/download-fixture.js")return route.fulfill({status:200,contentType:"application/javascript",body:bundle});
    if(url.href===site+"/api/auth/session")return route.fulfill({status:200,json:{success:true,user:{id:owner}},headers});
@@ -89,6 +90,19 @@ const nativeFile=process.env.FORTIA_NATIVE_READER;
  await page.evaluate(()=>{localStorage.setItem("fortia_user_logged_in","true");localStorage.setItem("fortia_user_profile",JSON.stringify({id:"fixtureB"}));localStorage.setItem("fortia:offline-owner-v1",JSON.stringify({owner:"fixtureB",checkedAt:Date.now()}));});
  await page.reload();await page.getByText("Aucun support téléchargé sur cet appareil.",{exact:true}).waitFor();
  assert.equal(await page.getByText("Vidéo formation test",{exact:true}).count(),0);
+ // A native WebView may still expose navigator.onLine=false during handoff,
+ // even after transport has recovered. The retry must navigate normally.
+ offline=false;
+ await page.evaluate(()=>{
+   Object.defineProperty(navigator,"onLine",{configurable:true,value:false});
+   Object.defineProperty(navigator,"userAgent",{configurable:true,value:navigator.userAgent+" FortiaAndroid/1"});
+ });
+ await Promise.all([
+   page.waitForURL(site+"/library?onglet=courses"),
+   page.getByRole("link",{name:"Réessayer en ligne"}).click(),
+ ]);
+ await page.getByRole("heading",{name:"Online library fixture"}).waitFor();
+ assert.equal(downloads,1);
  if(nativeFile)assert.equal(scriptFetches,0,"Packaged native shell must not fetch JS");
- console.log("PASS: real encrypted MP4 download, same HTTPS-origin cold launch without SW, playback, missing lease denied offline and restored online, explicit lock, account isolation, "+(nativeFile?"packaged inline reader":"web reader")+".");
+ console.log("PASS: real encrypted MP4 download, same HTTPS-origin cold launch without SW, playback, missing lease denied offline and restored online, explicit lock, account isolation, stale navigator.onLine retry to real page, "+(nativeFile?"packaged inline reader":"web reader")+".");
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(async()=>{if(ctx)await ctx.close();fs.rmSync(profile,{recursive:true,force:true});});

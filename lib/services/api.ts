@@ -126,8 +126,10 @@ export interface AuthRegisterPayload {
   email: string;
   password: string;
   name: string;
-  phone?: string;
-  accountType?: "buyer" | "freelance" | "enterprise" | "admin" | "superadmin" | "super_admin";
+  phone: string;
+  accountType?: import("@/lib/data/registrationAccount").RegistrationAccountType;
+  legalVersion:string;
+  acceptedLegal:true;
   /** Jeton signé renvoyé par la vérification du code e-mail. */
   verificationToken?: string;
 }

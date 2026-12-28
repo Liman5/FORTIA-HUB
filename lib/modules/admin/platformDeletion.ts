@@ -4,6 +4,8 @@
 
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { onboardingKey } from "@/lib/data/registrationOnboarding";
+import { legalAcceptanceKey } from "@/lib/data/legal";
 import type { AdminContext } from "@/lib/server/requireAdmin";
 import { clearSessionCaches } from "@/lib/services/authSession";
 import { PlatformUserError } from "./platformUsers";
@@ -218,6 +220,7 @@ async function anonymizeUser(userId: string, requestId: string): Promise<void> {
       where: { id: userId },
       select: { id: true, email: true },
     });
+    await tx.platformConfig.deleteMany({ where: { key: { in: [onboardingKey(userId), legalAcceptanceKey(userId)] } } });
     if (!user) {
       await tx.pendingDeletion.updateMany({
         where: { id: requestId, status: "processing" },

@@ -44,7 +44,8 @@ export type AdminModuleKey =
   | "moderation"
   | "admins"
   | "reviews"
-  | "demo";
+  | "demo"
+  | "legal";
 
 interface AdminSidebarProps {
   activeModule: AdminModuleKey;
@@ -58,6 +59,7 @@ interface AdminSidebarProps {
   allowedModules?: AdminModuleKey[];
   /** Affiche le module Utilisateurs (gestion des comptes de la plateforme). */
   allowUsers?: boolean;
+  allowLegal?: boolean;
 }
 
 const MODULES: {
@@ -165,6 +167,9 @@ const MODULES: {
     activeBg: "bg-rose-500 text-white",
   },
   {
+    key: "legal", label: "Documents juridiques", icon: FileText, color: "text-amber-400", activeBg: "bg-amber-400 text-slate-950",
+  },
+  {
     key: "cms",
     label: "Contenu du Site (CMS)",
     icon: Globe,
@@ -216,7 +221,7 @@ const MODULES: {
   },
 ];
 
-export function AdminSidebar({ activeModule, onModuleChange, isOpen, onClose, badges = {}, allowAdmins = false, allowedModules, allowUsers = true }: AdminSidebarProps) {
+export function AdminSidebar({ activeModule, onModuleChange, isOpen, onClose, badges = {}, allowAdmins = false, allowedModules, allowUsers = true, allowLegal = false }: AdminSidebarProps) {
   return (
     <>
       {/* Backdrop mobile */}
@@ -253,6 +258,7 @@ export function AdminSidebar({ activeModule, onModuleChange, isOpen, onClose, ba
               (mod) =>
                 (mod.key !== "admins" || allowAdmins) &&
                 (mod.key !== "users" || allowUsers) &&
+                (mod.key !== "legal" || allowLegal) &&
                 (!allowedModules || allowedModules.includes(mod.key))
             ).map((mod) => {
               const Icon = mod.icon;

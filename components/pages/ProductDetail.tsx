@@ -32,6 +32,8 @@ import { slugifyCategory } from "@/lib/data/courseCategories";
 import { formatDisplayPrice, formatPricePair } from "@/lib/data/currency";
 import { useDisplayMoneyConfig } from "@/lib/store/useDisplayCurrency";
 
+import styles from "./DetailPresentation.module.css";
+
 export interface ProductDetailData {
   id: string;
   slug: string;
@@ -239,13 +241,13 @@ export function ProductDetail({
           Retour
         </button>
 
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] lg:gap-10">
+        <div className={styles.productGrid}>
           {/* ---------------------------- GALERIE ---------------------------- */}
-          <div className="space-y-3">
+          <div className={styles.mediaColumn}>
             <button
               type="button"
               onClick={() => galleryImages.length > 0 && setLightboxIndex(activeIndex)}
-              className="ibx-media ibx-media-contain block aspect-[4/3] w-full cursor-zoom-in rounded-[var(--ibx-radius-lg)] border border-[var(--ibx-border)]"
+              className={styles.productCover}
               aria-label={`Agrandir l'image de ${product.title}`}
               disabled={galleryImages.length === 0}
             >
@@ -254,7 +256,7 @@ export function ProductDetail({
                   <img
                     src={galleryImages[activeIndex] || galleryImages[0]}
                     alt={product.title}
-                    className="h-full w-full object-contain"
+                    className={styles.coverImage}
                   />
                   <span className="ibx-media-zoom" aria-hidden="true">
                     <ZoomIn className="h-4 w-4" />
@@ -277,13 +279,13 @@ export function ProductDetail({
                     onClick={() => setActiveIndex(index)}
                     aria-label={`Afficher l'image ${index + 1} sur ${galleryImages.length}`}
                     aria-pressed={activeIndex === index}
-                    className="ibx-media h-16 w-20 shrink-0 overflow-hidden rounded-[var(--ibx-radius-sm)] border"
+                    className={styles.thumbnail}
                     style={{
                       borderColor:
                         activeIndex === index ? "var(--ibx-accent)" : "var(--ibx-border)",
                     }}
                   >
-                    <img src={image} alt="" className="h-full w-full object-cover" />
+                    <img src={image} alt="" className={styles.thumbnailImage} />
                   </button>
                 ))}
               </div>
@@ -307,9 +309,9 @@ export function ProductDetail({
           </div>
 
           {/* ------------------------ INFORMATIONS ------------------------ */}
-          <div className="space-y-5">
+          <div className={styles.productInfo}>
             <div className="space-y-2">
-              <h1 className="ibx-h1">{product.title}</h1>
+              <h1 className={styles.title}>{product.title}</h1>
               {product.storeHref ? (
                 <Link href={product.storeHref} prefetch={false} className="ibx-small inline-flex w-fit items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-semibold hover:underline" style={{ borderColor: "var(--ibx-border)" }}>
                   <Store className="h-3.5 w-3.5" aria-hidden="true" /> {product.storeName}
@@ -348,7 +350,7 @@ export function ProductDetail({
                         disabled={ratingBusy}
                         title={`Donner ${star} étoile${star > 1 ? "s" : ""}`}
                         aria-label={`Donner ${star} étoile${star > 1 ? "s" : ""}`}
-                        className="p-0.5 transition hover:scale-110 disabled:opacity-50"
+                        className={styles.ratingButton}
                       >
                         <Star
                           className="h-4 w-4"
@@ -362,7 +364,7 @@ export function ProductDetail({
                   })}
                 </div>
               </div>
-              <p className="ibx-tiny mt-1.5">
+              <p className={styles.helper}>
                 {ratingMsg
                   ? ratingMsg
                   : isUserLoggedIn
@@ -377,9 +379,9 @@ export function ProductDetail({
                   Gratuit
                 </span>
               ) : (
-                <span className="ibx-price !text-2xl">{pricePair.primary}</span>
+                <span className={styles.productPrice}>{pricePair.primary}</span>
               )}
-              {!isFree && pricePair.secondary && <span className="ibx-small">{pricePair.secondary}</span>}
+              {!isFree && pricePair.secondary && <span className={styles.secondaryPrice}>{pricePair.secondary}</span>}
               {!isFree && product.originalPrice && Number(product.originalPrice) > Number(product.price) && (
                 <span className="ibx-price-old">
                   {formatDisplayPrice(Number(product.originalPrice), money)}
@@ -387,7 +389,7 @@ export function ProductDetail({
               )}
             </div>
 
-            {product.description && <p className="ibx-body">{product.description}</p>}
+            {product.description && <p className={styles.description}>{product.description}</p>}
 
 
             {(product.features || []).length > 0 && (

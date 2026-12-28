@@ -2,18 +2,20 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { ArrowLeft, Building2, BriefcaseBusiness, Check, Eye, EyeOff, KeyRound, Lock, Mail, Phone, RefreshCw, Send, ShoppingBag, User, UserPlus } from "lucide-react";
+import { ArrowLeft, Building2, Check, Eye, EyeOff, KeyRound, Lock, Mail, RefreshCw, Send, User, UserPlus } from "lucide-react";
 import { validatePassword, validateEmailFormat } from "@/utils/authValidation";
 import { apiRegisterUser, apiCheckEmailAvailability, apiSendOtp, apiVerifyOtp, apiGetAuthConfig, SENDER_EMAIL_OFFICIAL } from "@/services/api";
 import { useAuth } from "@/lib/store/domains/contexts";
 import { AuthScreen, AuthMessages, BusyIcon, CodeInfo } from "../login/AuthScreen";
 import { alternateAuthPath, readAuthDestination } from "../login/authDestination";
 import styles from "../login/AuthScreen.module.css";
+import RegistrationOnboarding from "@/components/auth/RegistrationOnboarding";
+import RegistrationPhone from "@/components/auth/RegistrationPhone";
+import {normalizeRegistrationPhone} from "@/lib/data/registrationPhone";
 
 const ACCOUNT_TYPES = [
-  { value: "freelance", title: "Freelance", description: "Présenter mes services", icon: BriefcaseBusiness },
-  { value: "buyer", title: "Acheteur", description: "Acheter et me former", icon: ShoppingBag },
-  { value: "enterprise", title: "Entreprise", description: "Créer un profil professionnel", icon: Building2 },
+  { value: "buyer", title: "Compte personnel", description: "Acheter, apprendre et développer mes activités", icon: User },
+  { value: "enterprise", title: "Entreprise", description: "Représenter une organisation", icon: Building2 },
 ] as const;
 type AccountType = typeof ACCOUNT_TYPES[number]["value"];
 
@@ -26,13 +28,27 @@ export default function RegisterPage() {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [accountType, setAccountType] = useState<AccountType>("freelance");
+  const [accountType, setAccountType] = useState<AccountType>("buyer");
   const [step, setStep] = useState<"form" | "otp">("form");
   const [otpInput, setOtpInput] = useState("");
   const [otpSender, setOtpSender] = useState(SENDER_EMAIL_OFFICIAL);
   const [verificationRequired, setVerificationRequired] = useState(true);
   const [busy, setBusy] = useState<"details" | "verify" | "resend" | null>(null);
   const [created, setCreated] = useState(false);
+  const [legalVersion,setLegalVersion]=useState("");
+  const [acceptedLegal,setAcceptedLegal]=useState(false);
+  const [legalError,setLegalError]=useState(false);
+  const [legalReload,setLegalReload]=useState(0);
+  useEffect(()=>{
+    const controller=new AbortController();
+    fetch("/api/legal",{cache:"no-store",signal:controller.signal}).then(async r=>{
+      if(!r.ok)throw Error();
+      const bundle=await r.json();
+      if(typeof bundle.version!=="string"||!bundle.version)throw Error();
+      if(!controller.signal.aborted){setLegalVersion(bundle.version);setLegalError(false);}
+    }).catch(()=>{if(!controller.signal.aborted){setLegalVersion("");setLegalError(true);}});
+    return ()=>controller.abort();
+  },[legalReload]);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
@@ -45,10 +61,10 @@ export default function RegisterPage() {
     return () => { active = false; };
   }, []);
   useEffect(() => {
-    if (!created) return;
+    if (!created || accountType === "buyer") return;
     const timer = window.setTimeout(() => window.location.assign(readAuthDestination() ?? "/member"), 900);
     return () => window.clearTimeout(timer);
-  }, [created]);
+  }, [created,accountType]);
 
   const restrictions = validatePassword(password);
   const checks = [
@@ -59,8 +75,10 @@ export default function RegisterPage() {
   ] as const;
 
   async function submitRegistration(address: string, token?: string) {
-    const result = await apiRegisterUser({ email: address, password, name: name.trim(), phone: phone.trim(), accountType, verificationToken: token });
+    if(!legalVersion||!acceptedLegal){setError("Lisez les conditions avant de poursuivre.");return;}
+    const result = await apiRegisterUser({ email: address, password, name: name.trim(), phone: phone.trim(), accountType, verificationToken: token, legalVersion, acceptedLegal:true });
     if (!result.success || !result.data?.user) {
+      if(result.error?.includes("conditions ont été mises à jour")){setStep("form");setOtpInput("");setAcceptedLegal(false);setLegalVersion("");setLegalReload(n=>n+1);}
       setError(result.error || "L’inscription a été refusée.");
       return;
     }
@@ -76,7 +94,9 @@ export default function RegisterPage() {
     setSuccess(null);
     const address = email.trim().toLowerCase();
     const format = validateEmailFormat(address);
+    if(!legalVersion||!acceptedLegal){setError("Lisez et acceptez les conditions avant de poursuivre.");return;}
     if (!name.trim()) { setError("Renseignez votre nom complet."); return; }
+    if (!normalizeRegistrationPhone(phone)) { setError("Saisissez un numéro de téléphone valide avec son indicatif."); return; }
     if (!format.isValid) { setError(format.errorMessage || "Cette adresse e-mail n’est pas valide."); return; }
     if (!restrictions.isValid) { setError(restrictions.errorMessage || "Le mot de passe ne remplit pas les critères."); return; }
     if (password !== confirmPassword) { setError("Les deux mots de passe ne correspondent pas."); return; }
@@ -128,6 +148,8 @@ export default function RegisterPage() {
     finally { setBusy(null); }
   }
 
+  if(created&&accountType==="buyer")return <RegistrationOnboarding onFinish={verifyNow=>window.location.assign(verifyNow?"/member?verify=1":readAuthDestination()??"/member")}/>;
+
   return <AuthScreen title={step === "otp" ? "Confirmez votre adresse e-mail" : "Créer un compte"}
     description={step === "otp" ? "La vérification de votre adresse termine l’inscription." : "Choisissez votre profil et renseignez vos informations."}
     step={step === "otp" ? "Inscription · Vérification de l’e-mail" : verificationRequired ? "Inscription · Vos informations" : "Inscription Fortia Hub"}
@@ -142,7 +164,7 @@ export default function RegisterPage() {
             <Icon size={19} aria-hidden="true" /><span><strong>{title}</strong><small>{description}</small></span>
           </label>
         )}</div>
-        {accountType !== "buyer" && <p className={styles.hint}>La vérification de l’identité ou de l’entreprise se fait séparément depuis votre compte.</p>}
+        <p className={styles.hint}>{accountType==="buyer"?"Vous pourrez devenir vendeur, formateur ou freelance depuis votre compte.":"La vérification de votre entreprise se fait ensuite dans votre compte."}</p>
       </fieldset>
       <div className={styles.fieldGrid}>
         <label className={styles.field} htmlFor="register-name">Nom complet
@@ -155,11 +177,7 @@ export default function RegisterPage() {
             <input id="register-email" name="email" type="email" autoComplete="email" autoCapitalize="none" spellCheck={false} required value={email} onChange={(event) => setEmail(event.target.value)} />
           </span>
         </label>
-        <label className={styles.field} htmlFor="register-phone">Téléphone <span className={styles.optional}>(facultatif)</span>
-          <span className={styles.inputWrap}><Phone size={18} aria-hidden="true" />
-            <input id="register-phone" name="phone" type="tel" autoComplete="tel" value={phone} onChange={(event) => setPhone(event.target.value)} />
-          </span>
-        </label>
+        <RegistrationPhone phone={phone} onChange={setPhone}/>
       </div>
       <div className={styles.fieldGrid}>
         <div className={styles.field}>
@@ -183,7 +201,14 @@ export default function RegisterPage() {
       <ul id="fortia-password-rules" className={styles.rules} aria-label="Critères du mot de passe">
         {checks.map(([label, done]) => <li key={label} data-met={done}>{done && <Check aria-hidden="true" size={14} />} {label}</li>)}
       </ul>
-      <button className={styles.primary} type="submit" disabled={!!busy || created}>
+      <div className={styles.legalConsent}>
+        <label><input type="checkbox" name="acceptedLegal" required checked={acceptedLegal} disabled={!legalVersion||!!busy} onChange={e=>setAcceptedLegal(e.target.checked)}/>
+          <span>J’ai lu et j’accepte les <Link href="/conditions-utilisation" target="_blank" rel="noopener noreferrer">Conditions d’utilisation</Link> et pris connaissance de la <Link href="/politique-confidentialite" target="_blank" rel="noopener noreferrer">Politique de confidentialité</Link>.</span>
+        </label>
+        {legalVersion&&<small>Version : {legalVersion}</small>}
+        {!legalVersion&&<p role="status">{legalError?"Impossible de charger les conditions.":"Chargement des conditions…"} {legalError&&<button type="button" className={styles.linkButton} onClick={()=>{setAcceptedLegal(false);setLegalError(false);setLegalReload(n=>n+1);}}>Réessayer</button>}</p>}
+      </div>
+      <button className={styles.primary} type="submit" disabled={!!busy || created || !legalVersion}>
         {busy ? <BusyIcon /> : verificationRequired ? <Send size={18} aria-hidden="true" /> : <UserPlus size={18} aria-hidden="true" />}
         {busy ? "Veuillez patienter…" : verificationRequired ? "Recevoir le code de vérification" : "Créer mon compte"}
       </button>

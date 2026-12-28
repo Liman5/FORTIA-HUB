@@ -1,7 +1,6 @@
 package com.fortiahub.app;
 
 import android.content.Context;
-import android.graphics.Bitmap;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -23,7 +22,7 @@ import java.util.Map;
 /** Public static fallback at the existing, exact HTTPS origin. Never caches private URLs. */
 final class OfflineLibraryClient extends BridgeWebViewClient {
   private final Context context;
-  private volatile boolean offlineReaderMode;
+  private final OfflineLibraryPolicy.ReaderState reader = new OfflineLibraryPolicy.ReaderState();
 
   OfflineLibraryClient(Bridge bridge, Context context) {
     super(bridge);
@@ -41,9 +40,9 @@ final class OfflineLibraryClient extends BridgeWebViewClient {
     // Online sessions use the newest site, not the fixed APK reader.
     // Once the shell is served locally, all its allowlisted dependencies
     // must use the same packaged release until leaving the reader.
-    if (!offlineReaderMode && isNetworkValidated()) return null;
+    if (!OfflineLibraryPolicy.shouldUsePackagedAsset(networkState(), reader.isOpen())) return null;
     if (request.isForMainFrame() && OfflineLibraryPolicy.isShell(request.getUrl().toString())) {
-      offlineReaderMode = true;
+      reader.enter();
     }
     try {
       InputStream stream = context.getAssets().open(asset);
@@ -64,13 +63,19 @@ final class OfflineLibraryClient extends BridgeWebViewClient {
     }
   }
 
-  private boolean isNetworkValidated() {
-    ConnectivityManager manager = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
-    if (manager == null) return true; // let a real transport error decide
-    Network active = manager.getActiveNetwork();
-    NetworkCapabilities caps = active == null ? null : manager.getNetworkCapabilities(active);
-    return caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-        && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+  private OfflineLibraryPolicy.NetworkState networkState() {
+    try {
+      ConnectivityManager manager = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
+      if (manager == null) return OfflineLibraryPolicy.NetworkState.POSSIBLE;
+      Network active = manager.getActiveNetwork();
+      NetworkCapabilities caps = active == null ? null : manager.getNetworkCapabilities(active);
+      return OfflineLibraryPolicy.networkState(true, active != null, caps != null,
+          caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
+          caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED));
+    } catch (RuntimeException unavailable) {
+      // Missing permissions or transitional capabilities are not a transport failure.
+      return OfflineLibraryPolicy.NetworkState.POSSIBLE;
+    }
   }
   void installWorkerFallback() {
     // Old APKs may have a PWA worker registered. Let its allowlisted public
@@ -82,23 +87,27 @@ final class OfflineLibraryClient extends BridgeWebViewClient {
     });
   }
 
-  void openIfOffline(WebView view) {
-    if (!isNetworkValidated() && (!offlineReaderMode || !OfflineLibraryPolicy.isShell(view.getUrl()))) openLibrary(view);
+  void openOnColdStart(WebView view) {
+    if (OfflineLibraryPolicy.shouldLaunchReader(true, networkState())) openLibrary(view);
   }
 
   @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-    if (request.isForMainFrame() && "GET".equals(request.getMethod()) &&
-        OfflineLibraryPolicy.site(request.getUrl().toString()) && !isNetworkValidated()) {
-      if (!offlineReaderMode) openLibrary(view);
-      // Keep the local library visible when the retry link is tapped offline.
+    String url = request.getUrl().toString();
+    OfflineLibraryPolicy.NetworkState network = networkState();
+    if (OfflineLibraryPolicy.shouldHoldOfflineNavigation(url, request.getMethod(), request.isForMainFrame(), network)) {
+      if (!reader.isOpen()) openLibrary(view);
+      else view.evaluateJavascript("(function(){var e=document.getElementById('status');if(e)e.textContent='Aucune connexion Internet. Réessayez après avoir activé Internet.';})()", null);
+      // Only hold a navigation when there is certainly no Internet-capable
+      // network. Active/unvalidated networks must get a real connection attempt.
       return true;
     }
+    reader.leaveForNavigation(url, request.getMethod(), request.isForMainFrame(), network);
     return super.shouldOverrideUrlLoading(view, request);
   }
 
-  @Override public void onPageStarted(WebView view, String url, Bitmap favicon) {
-    if (isNetworkValidated() && OfflineLibraryPolicy.site(url) && !OfflineLibraryPolicy.isShell(url)) offlineReaderMode = false;
-    super.onPageStarted(view, url, favicon);
+  @Override public void onPageCommitVisible(WebView view, String url) {
+    reader.networkPageCommitted(url, view.getUrl());
+    super.onPageCommitVisible(view, url);
   }
 
   @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
@@ -107,14 +116,14 @@ final class OfflineLibraryClient extends BridgeWebViewClient {
     int code = error.getErrorCode();
     boolean transport = code == ERROR_HOST_LOOKUP || code == ERROR_CONNECT ||
         code == ERROR_TIMEOUT || code == ERROR_IO ||
-        (code == ERROR_UNKNOWN && !isNetworkValidated());
-    if (!offlineReaderMode && OfflineLibraryPolicy.shouldRecover(request.getUrl().toString(), request.isForMainFrame(), transport, false)) {
+        (code == ERROR_UNKNOWN && networkState() == OfflineLibraryPolicy.NetworkState.OFFLINE);
+    if ("GET".equals(request.getMethod()) && OfflineLibraryPolicy.shouldRecover(request.getUrl().toString(), request.isForMainFrame(), transport, reader.isOpen())) {
       openLibrary(view);
     }
   }
 
   private void openLibrary(WebView view) {
-    offlineReaderMode = true;
+    if (!reader.enter()) return;
     view.stopLoading();
     // This is a local document, not a network navigation: a stale service
     // worker or Chromium ERR_INTERNET_DISCONNECTED cannot replace the main frame.

@@ -7,6 +7,57 @@ final class OfflineLibraryPolicy {
   static final String ORIGIN = "https://www.fortiahub.com";
   static final String SHELL = ORIGIN + "/offline-library.html";
 
+  enum NetworkState { OFFLINE, POSSIBLE, VALIDATED }
+
+  /**
+   * Validation can lag a healthy network after application switching or a
+   * Wi-Fi/mobile handoff. Unknown capability information is not proof offline.
+   */
+  static NetworkState networkState(boolean serviceAvailable, boolean activeNetwork,
+      boolean capabilitiesKnown, boolean internet, boolean validated) {
+    if (!serviceAvailable) return NetworkState.POSSIBLE;
+    if (!activeNetwork) return NetworkState.OFFLINE;
+    if (!capabilitiesKnown) return NetworkState.POSSIBLE;
+    if (!internet) return NetworkState.OFFLINE;
+    return validated ? NetworkState.VALIDATED : NetworkState.POSSIBLE;
+  }
+
+  static boolean shouldLaunchReader(boolean coldStart, NetworkState state) {
+    return coldStart && state == NetworkState.OFFLINE;
+  }
+
+  static boolean shouldUsePackagedAsset(NetworkState state, boolean readerOpen) {
+    return readerOpen || state == NetworkState.OFFLINE;
+  }
+
+  static boolean shouldHoldOfflineNavigation(String url, String method, boolean mainFrame, NetworkState state) {
+    return mainFrame && "GET".equals(method) && site(url) && state == NetworkState.OFFLINE;
+  }
+
+  /** A local reader survives stale callbacks; only a real navigation can leave it. */
+  static final class ReaderState {
+    private volatile boolean open;
+    private boolean shellCommitted;
+    boolean isOpen() { return open; }
+    synchronized boolean enter() {
+      if (open) return false;
+      open = true;
+      shellCommitted = false;
+      return true;
+    }
+    synchronized void leaveForNavigation(String url, String method, boolean mainFrame, NetworkState network) {
+      if (open && mainFrame && "GET".equals(method) && site(url) && !isShell(url) &&
+          network != NetworkState.OFFLINE) { open = false; shellCommitted = false; }
+    }
+    synchronized void networkPageCommitted(String url, String currentUrl) {
+      // Native callbacks for a prior request must not tear down the local
+      // shell while it is opening. Update only for a visibly committed page.
+      if (!open || !site(url)) return;
+      if (isShell(url)) { shellCommitted = true; return; }
+      if (shellCommitted && url.equals(currentUrl)) { open = false; shellCommitted = false; }
+    }
+  }
+
   static boolean site(String url) {
     if (url == null) return false;
     try {
@@ -41,6 +92,6 @@ final class OfflineLibraryPolicy {
   }
   static boolean shouldRecover(String url, boolean mainFrame, boolean transportError, boolean alreadyLocal) {
     if (!mainFrame || !transportError || !site(url)) return false;
-    return !isShell(url) || !alreadyLocal;
+    return !alreadyLocal;
   }
 }

@@ -1,15 +1,28 @@
 .editorCard,.publicCard{display:grid;gap:.85rem;border-radius:1rem;padding:clamp(.85rem,3vw,1.25rem)}
 .editorCard{background:var(--studio-soft,#eff4f8);color:var(--studio-ink,#082344);border:1px solid var(--studio-line,#dde8f1)}
-.publicCard{background:#011d46;border:1px solid #344c6f;color:white}
+.publicCard{background:var(--ibx-surface);border:1px solid var(--ibx-border);color:var(--ibx-fg);padding:.85rem;gap:.65rem}
+.previewTop{display:flex;align-items:center;gap:.65rem;min-width:0}
+.previewSymbol{width:2.45rem;height:2.45rem;display:grid;place-items:center;border-radius:.65rem;background:var(--ibx-accent-soft);color:var(--ibx-warning);flex:none}
+.previewSymbol svg{width:1.2rem;height:1.2rem}
+.previewCopy{min-width:0;flex:1;overflow-wrap:anywhere}
+.previewCopy h2{font-size:.98rem;font-weight:800;margin:0;line-height:1.35}
+.previewCopy p{font-size:.81rem;color:var(--ibx-fg-muted);margin:.25rem 0 0;line-height:1.4}
+.publicCard .previewToggle{width:2.75rem;height:2.75rem;display:grid;place-items:center;flex:none;border:1px solid var(--ibx-border);border-radius:.65rem;background:var(--ibx-surface-muted);color:var(--ibx-fg);cursor:pointer}
+.previewToggle:focus-visible{outline:2px solid var(--ibx-focus);outline-offset:2px}
+.previewStatus{font-size:.85rem;color:var(--ibx-fg);line-height:1.45;margin:0}
+.previewStatus button{display:inline-flex;margin-top:.3rem}
+.publicCard [hidden]{display:none}
+
 .heading{display:flex;align-items:flex-start;gap:.65rem}
 .heading>svg,.pick svg,.editorCard button svg,.publicCard button svg{width:1.05rem;height:1.05rem;flex:none}
 .heading>svg{margin-top:.18rem;color:#c78f21}
 .heading :is(h2,h4){font-size:1rem;font-weight:820;margin:0;letter-spacing:-.015em}
 .heading p,.note{font-size:.8rem;line-height:1.48;margin:.3rem 0 0;color:var(--studio-muted,#526a80);overflow-wrap:anywhere}
-.publicCard .heading p{color:#b8d0e8}
+
 .recorded{display:grid;gap:.45rem}
 .editorCard video,.publicCard video{display:block;width:100%;max-height:26rem;aspect-ratio:16/9;object-fit:contain;border-radius:.68rem;background:#06152b}
 .editorCard video{width:min(100%,30rem)}
+.publicCard video{background:var(--ibx-surface-muted);max-height:min(26rem,60vh)}
 .primary,.secondary,.pick,.filePreview{min-height:2.65rem;display:inline-flex;align-items:center;justify-content:center;gap:.4rem;padding:.43rem .68rem;border-radius:.65rem;font-size:.81rem;font-weight:750;justify-self:start}
 .primary,.pick{background:#082344;color:white;border:1px solid #23466b}
 .secondary{color:inherit;border:1px solid var(--studio-line,#57708d)}

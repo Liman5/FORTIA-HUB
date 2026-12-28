@@ -172,8 +172,16 @@ async function start(explicit=false) {
     restricted();
   } finally {starting=false;verifyButton.disabled=false;lockButton.disabled=false;}
 }
-returnLink.href="/library?onglet=courses&mode=offline";
-returnLink.addEventListener("click",event=>{if(!navigator.onLine){event.preventDefault();say("Vous êtes hors connexion. Réactivez Internet pour revenir à la bibliothèque en ligne.");}});
+returnLink.href="/library?onglet=courses";
+returnLink.addEventListener("click",event=>{
+  // The native network may already be back even while WebView's navigator
+  // still reports offline. Let the native client attempt the real navigation.
+  if(navigator.userAgent.includes("FortiaAndroid/")) {
+    say("Reconnexion à la bibliothèque en ligne…");
+  } else if(!navigator.onLine) {
+    event.preventDefault();say("Vous êtes hors connexion. Réactivez Internet pour revenir à la bibliothèque en ligne.");
+  }
+});
 window.addEventListener("online",()=>{void start();});
 window.addEventListener("offline",updateConnection);
 verifyButton.addEventListener("click",()=>{void start(true);});

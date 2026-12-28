@@ -253,8 +253,10 @@ try {
     body: JSON.stringify({
       action: "register",
       email: reservedAdmin.email,
-      password: "Test1234!",
+      password: "Test12345!",
       name: "Tentative admin",
+      phone: "+22890123456",
+      legalVersion:"internal-test-v1", acceptedLegal:true,
       accountType: "buyer",
     }),
   });

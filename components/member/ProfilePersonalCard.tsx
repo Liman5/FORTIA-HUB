@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from "react";
 import { Camera, CheckCircle2, AlertTriangle, Loader2, Pencil, Mail, Phone, ShieldCheck, X } from "lucide-react";
 import type { UserProfile } from "@/lib/types";
+import { accountKindLabel } from "@/lib/data/registrationAccount";
 import { apiWritePlatform } from "@/lib/services/platformWrite";
 
 export function ProfilePersonalCard({
@@ -123,7 +124,7 @@ export function ProfilePersonalCard({
               <Info label="Nom complet" value={user.name || "Non renseigné"} />
               <Info icon={<Mail className="h-3.5 w-3.5" />} label="Adresse e-mail" value={user.email || "Non renseignée"} />
               <Info icon={<Phone className="h-3.5 w-3.5" />} label="Téléphone" value={user.phone || "Non renseigné"} />
-              <Info icon={<ShieldCheck className="h-3.5 w-3.5" />} label="Type de compte" value={(user.accountType || "buyer").toUpperCase()} />
+              <Info icon={<ShieldCheck className="h-3.5 w-3.5" />} label="Type de compte" value={accountKindLabel(user.accountType)} />
               {notice && <p className="ibx-success-text pt-3">{notice}</p>}
             </div>
           )}

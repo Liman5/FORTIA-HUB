@@ -28,6 +28,7 @@ interface KycModalProps {
   feeConfig: RegistrationFeeConfig;
   onSubmitKyc: (kyc: KycSubmission) => void;
   userId?: string;
+  initialApplicantType?: "freelance" | "enterprise";
   /**
    * Dernière demande KYC de l'utilisateur. Si elle est « En attente »,
    * la modale affiche le SUIVI du dossier (statut, étapes) au lieu de
@@ -101,9 +102,10 @@ export const KycModal: React.FC<KycModalProps> = ({
   feeConfig,
   onSubmitKyc,
   userId,
+  initialApplicantType="freelance",
   existingSubmission = null
 }) => {
-  const [accountType, setAccountType] = useState<'freelance' | 'enterprise'>('freelance');
+  const [accountType, setAccountType] = useState<'freelance' | 'enterprise'>(existingSubmission?.applicantType==='enterprise'?'enterprise':initialApplicantType);
 
   // Common Personal Fields (Mandatory for ALL)
   const [lastName, setLastName] = useState('');

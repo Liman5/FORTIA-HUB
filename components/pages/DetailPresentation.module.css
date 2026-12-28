@@ -1,0 +1,37 @@
+.coursePage{max-width:72rem;margin-inline:auto;padding:clamp(.65rem,2.5vw,1.5rem);padding-bottom:7rem;color:var(--ibx-fg)}
+.courseArticle{border:1px solid var(--ibx-border);border-radius:1.15rem;background:var(--ibx-surface);overflow:hidden}
+.categoryBar{background:var(--ibx-surface-muted);color:var(--ibx-fg);display:flex;align-items:center;gap:.75rem;padding:.65rem 1rem;font-weight:700;font-size:.92rem;border-bottom:1px solid var(--ibx-border);overflow-wrap:anywhere}
+.backButton{display:grid;place-items:center;flex:none;width:2.75rem;height:2.75rem;border-radius:.75rem;background:var(--ibx-surface);border:1px solid var(--ibx-border);color:inherit;cursor:pointer}
+.backButton svg{width:1.2rem;height:1.2rem}
+.courseGrid,.productGrid{display:grid;grid-template-columns:minmax(0,1fr);gap:clamp(1.15rem,3vw,2rem)}
+.courseGrid{padding:clamp(.85rem,3vw,1.5rem)}
+.mediaColumn,.courseInfo,.productInfo{min-width:0;display:flex;flex-direction:column;gap:1rem}
+.cover,.productCover{display:grid;place-items:center;position:relative;overflow:hidden;min-height:9rem;border-radius:1rem;border:1px solid var(--ibx-border);background:var(--ibx-surface-muted);width:100%;padding:.6rem}
+.productCover{cursor:zoom-in}
+.productCover:disabled{cursor:default}
+.coverImage{display:block;object-fit:contain;width:auto;max-width:100%;height:auto;max-height:clamp(18rem,52vh,30rem);margin:auto;content-visibility:visible}
+.thumbnail{width:5rem;height:4rem;flex:none;display:grid;place-items:center;border:1px solid var(--ibx-border);border-radius:.5rem;background:var(--ibx-surface-muted);overflow:hidden;cursor:pointer}
+.thumbnailImage{width:100%;height:100%;object-fit:contain}
+.level,.accent{color:var(--ibx-warning)}
+.accent{flex:none}
+.level{font-size:.78rem;letter-spacing:.035em;text-transform:uppercase;font-weight:800;margin:0}
+.title{font-size:clamp(1.5rem,4vw,2.1rem);line-height:1.2;font-weight:800;color:var(--ibx-fg);margin:0;overflow-wrap:anywhere}
+.description{font-size:1rem;line-height:1.6;color:var(--ibx-fg-muted);overflow-wrap:anywhere;margin:0}
+.metrics{display:flex;gap:.5rem;flex-wrap:wrap}
+.metrics>span{display:inline-flex;align-items:center;gap:.4rem;font-size:.88rem;font-weight:650;color:var(--ibx-fg);border:1px solid var(--ibx-border);border-radius:.65rem;padding:.45rem .65rem}
+.tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.1rem;border-bottom:1px solid var(--ibx-border)}
+.tab{font-weight:700;font-size:clamp(.72rem,3.2vw,.9rem);padding:.75rem .15rem;border-bottom:3px solid transparent;min-height:2.75rem;color:var(--ibx-fg-muted);cursor:pointer;overflow-wrap:anywhere}
+.tab[aria-pressed=true]{border-color:var(--ibx-accent);color:var(--ibx-fg);background:var(--ibx-accent-soft)}
+.tabPanel{display:flex;flex-direction:column;gap:.85rem;color:var(--ibx-fg);font-size:.94rem;line-height:1.55;overflow-wrap:anywhere}
+.chapter{border:1px solid var(--ibx-border);padding:.75rem;border-radius:.65rem}
+.lesson{display:flex;align-items:center;gap:.55rem;padding:.55rem 0;margin:0}
+.lesson svg{flex:none}
+.duration{margin-left:auto;color:var(--ibx-fg-muted);flex:none}
+.purchase{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.85rem;border-top:1px solid var(--ibx-border);padding-top:1rem}
+.purchase strong,.productPrice{color:var(--ibx-fg);font-size:1.45rem;line-height:1.25;font-weight:850}
+.secondaryPrice,.helper{display:block;color:var(--ibx-fg-muted);font-size:.85rem;line-height:1.45;font-weight:500}
+.primaryButton{display:inline-flex;align-items:center;justify-content:center;gap:.55rem;border-radius:.75rem;padding:.8rem 1rem;background:#ffcf64;color:#0b2341;font-weight:750;min-height:2.85rem;cursor:pointer}
+.ratingButton{min-height:2rem;min-width:2rem;display:grid;place-items:center;cursor:pointer}
+.backButton:focus-visible,.tab:focus-visible,.primaryButton:focus-visible,.productCover:focus-visible,.thumbnail:focus-visible,.ratingButton:focus-visible{outline:2px solid var(--ibx-focus);outline-offset:3px}
+@media(min-width:960px){.courseGrid,.productGrid{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}}
+@media(max-width:360px){.primaryButton{width:100%}.tabPanel{font-size:.9rem}}

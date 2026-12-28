@@ -414,6 +414,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* KYC Modal */}
       <KycModal
+        key={(userProfile?.id||"guest")+":"+ (userProfile?.accountType||"buyer")}
+        initialApplicantType={userProfile?.accountType==="enterprise"?"enterprise":"freelance"}
         isOpen={isKycModalOpen}
         onClose={() => setKycModalOpen(false)}
         feeConfig={feeConfig}

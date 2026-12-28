@@ -6,10 +6,11 @@ export const metadata = {
   description: "Gérez vos formations, certificats, produits achetés et paramètres de compte.",
 };
 
-export default function Page() {
+export default async function Page({searchParams}:{searchParams:Promise<{verify?:string|string[]}>}) {
+  const {verify}=await searchParams;
   return (
     <AppShell>
-      <MemberPage />
+      <MemberPage verifyOnArrival={verify==="1"}/>
     </AppShell>
   );
 }

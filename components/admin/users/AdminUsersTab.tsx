@@ -5,6 +5,7 @@ import { Users, Search, RefreshCw, Eye, ShieldOff, Ban, RotateCcw, Trash2, Clock
 import type { PlatformUserRow, PlatformUsersResponse } from "@/lib/services/admin/platformUsers";
 import { getPlatformUser, listPlatformUsers, requestAdminDeletion, setPlatformUserStatus } from "@/lib/services/admin/platformUsers";
 import { AdminUserDetails } from "./AdminUserDetails";
+import { AdminCountryStats } from "./AdminCountryStats";
 import { AdminDeletionRequests } from "./AdminDeletionRequests";
 import { KycBadge, UserRoleBadges, UserStatusBadge, formatUserDate } from "./UserBadges";
 
@@ -62,6 +63,7 @@ export function AdminUsersTab() {
       <Header stats={data.stats} loading={loading} showDeletions={showDeletions}
         onToggleDeletions={() => setShowDeletions((v) => !v)} onReload={() => setReloadKey((v) => v + 1)} />
       <StatsBar stats={data.stats} />
+      <AdminCountryStats />
       {showDeletions && <AdminDeletionRequests onChanged={() => setReloadKey((v) => v + 1)} />}
       <Filters q={q} role={role} status={status} kyc={kyc} deletion={deletion} from={from} to={to} sort={sort}
         onQ={(v) => { setQ(v); setPage(1); }} onRole={(v) => { setRole(v); setPage(1); }}

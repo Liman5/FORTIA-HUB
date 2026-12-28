@@ -1,5 +1,7 @@
 import { z } from "zod";
-import { emailSchema, phoneSchema, shortText } from "./common";
+import { normalizeRegistrationPhone } from "@/lib/data/registrationPhone";
+import { registrationAccountType } from "@/lib/data/registrationAccount";
+import { emailSchema, shortText } from "./common";
 
 const strongPassword = z
   .string()
@@ -25,8 +27,10 @@ export const authActionSchema = z.discriminatedUnion("action", [
     email: emailSchema,
     password: strongPassword,
     name: shortText(2, 120),
-    phone: phoneSchema,
-    accountType: z.enum(["buyer", "freelance", "enterprise"]).optional(),
+    phone: z.string().trim().min(1,"Le numéro de téléphone est requis.").max(40).refine(value=>normalizeRegistrationPhone(value)!==null,"Numéro de téléphone invalide.").transform(value=>normalizeRegistrationPhone(value)!),
+    accountType: z.enum(["buyer", "freelance", "enterprise"]).transform(registrationAccountType).optional(),
+    legalVersion:z.string().trim().min(1).max(100),
+    acceptedLegal:z.literal(true),
     /**
      * Jeton signé renvoyé par verify-otp (preuve de vérification de l'e-mail).
      * Facultatif : exigé par la route uniquement lorsque la vérification

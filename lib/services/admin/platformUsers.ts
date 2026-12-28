@@ -149,6 +149,10 @@ export async function listPlatformUsers(filters: Record<string, string | number 
   return adminFetch<PlatformUsersResponse>(`/api/admin/platform-users?${params.toString()}`);
 }
 
+export async function getPlatformUserCountries(){
+  return adminFetch<import("@/lib/data/platformUserCountryStats").PlatformUserCountryStats>("/api/admin/platform-users/countries");
+}
+
 export async function getPlatformUser(id: string) {
   return adminFetch<{ user: PlatformUserDetail }>(`/api/admin/platform-users/${id}`);
 }

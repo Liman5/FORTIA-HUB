@@ -1,38 +1,38 @@
 "use client";
 
 import React, { useState } from 'react';
-import { 
-  Logo 
+import {
+  Logo
 } from './Logo';
-import { 
-  GraduationCap, 
-  ShoppingBag, 
-  Store, 
-  Users, 
-  Building2, 
-  Briefcase, 
-  BookOpen, 
-  Info, 
-  Award, 
-  Headphones, 
-  ShieldCheck, 
-  Mail, 
-  Phone, 
-  MapPin, 
-  Clock, 
-  CheckCircle2, 
-  ArrowRight, 
+import {
+  GraduationCap,
+  ShoppingBag,
+  Store,
+  Users,
+  Building2,
+  Briefcase,
+  BookOpen,
+  Info,
+  Award,
+  Headphones,
+  ShieldCheck,
+  Mail,
+  Phone,
+  MapPin,
+  Clock,
+  CheckCircle2,
+  ArrowRight,
   ArrowLeft,
   Home,
-  FileText, 
-  Lock, 
-  HelpCircle, 
-  Layers, 
-  ChevronDown, 
-  ChevronUp, 
-  ExternalLink, 
-  Zap, 
-  DollarSign, 
+  FileText,
+  Lock,
+  HelpCircle,
+  Layers,
+  ChevronDown,
+  ChevronUp,
+  ExternalLink,
+  Zap,
+  DollarSign,
 } from 'lucide-react';
 import { SiteContent } from '../types';
 
@@ -47,7 +47,6 @@ export const PlatformShowcaseView: React.FC<PlatformShowcaseViewProps> = ({
   onOpenAdminAuth,
   siteContent
 }) => {
-  const [activeLegalModal, setActiveLegalModal] = useState<'cgu' | 'privacy' | 'refund' | 'kyc' | null>(null);
   const [expandedSection, setExpandedSection] = useState<string | null>('product');
 
   const aboutText = siteContent?.footerAboutText || "FORTIA HUB est la plateforme web haut de gamme dédiée à la formation professionnelle certifiante, la vente de produits numériques d'élite, la marketplace freelance et l'accélération des entreprises africaines & internationales.";
@@ -61,7 +60,7 @@ export const PlatformShowcaseView: React.FC<PlatformShowcaseViewProps> = ({
 
   return (
     <div className="bg-[#021231] min-h-screen text-white pb-20">
-      
+
       {/* TOP NAVIGATION BAR */}
       <div className="bg-[#011638] border-b border-[#D69E25]/30 py-3 px-4 sm:px-6 lg:px-8 flex items-center justify-between">
         <button
@@ -167,7 +166,7 @@ export const PlatformShowcaseView: React.FC<PlatformShowcaseViewProps> = ({
 
         {/* 6 Feature Showcase Cards Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          
+
           {/* Card 1: Formations */}
           <div className="bg-[#011D46] border border-[#D69E25]/30 rounded-2xl p-6 space-y-4 hover:border-[#D69E25] transition shadow-lg flex flex-col justify-between">
             <div className="space-y-3">
@@ -375,7 +374,7 @@ export const PlatformShowcaseView: React.FC<PlatformShowcaseViewProps> = ({
 
         {/* 4 Groups Grid (Desktop & Mobile Responsive) */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
-          
+
           {/* GROUP 1: PRODUCT */}
           <div className="bg-[#011D46]/60 border border-[#D69E25]/30 rounded-2xl p-6 space-y-4 hover:border-[#D69E25]/60 transition shadow-lg">
             <div className="flex items-center gap-3 pb-3 border-b border-slate-800">
@@ -390,7 +389,7 @@ export const PlatformShowcaseView: React.FC<PlatformShowcaseViewProps> = ({
 
             <ul className="space-y-2.5 text-xs text-slate-300">
               <li>
-                <button 
+                <button
                   onClick={() => setActiveTab('courses')}
                   className="hover:text-[#D69E25] transition flex items-center justify-between w-full text-left py-1 cursor-pointer"
                 >
@@ -402,7 +401,7 @@ export const PlatformShowcaseView: React.FC<PlatformShowcaseViewProps> = ({
                 </button>
               </li>
               <li>
-                <button 
+                <button
                   onClick={() => setActiveTab('shop')}
                   className="hover:text-[#D69E25] transition flex items-center justify-between w-full text-left py-1 cursor-pointer"
                 >
@@ -414,7 +413,7 @@ export const PlatformShowcaseView: React.FC<PlatformShowcaseViewProps> = ({
                 </button>
               </li>
               <li>
-                <button 
+                <button
                   onClick={() => setActiveTab('vendor')}
                   className="hover:text-[#D69E25] transition flex items-center justify-between w-full text-left py-1 cursor-pointer"
                 >
@@ -426,7 +425,7 @@ export const PlatformShowcaseView: React.FC<PlatformShowcaseViewProps> = ({
                 </button>
               </li>
               <li>
-                <button 
+                <button
                   onClick={() => setActiveTab('freelance')}
                   className="hover:text-[#D69E25] transition flex items-center justify-between w-full text-left py-1 cursor-pointer"
                 >
@@ -438,7 +437,7 @@ export const PlatformShowcaseView: React.FC<PlatformShowcaseViewProps> = ({
                 </button>
               </li>
               <li>
-                <button 
+                <button
                   onClick={() => setActiveTab('services')}
                   className="hover:text-[#D69E25] transition flex items-center justify-between w-full text-left py-1 cursor-pointer"
                 >
@@ -450,7 +449,7 @@ export const PlatformShowcaseView: React.FC<PlatformShowcaseViewProps> = ({
                 </button>
               </li>
               <li>
-                <button 
+                <button
                   onClick={() => setActiveTab('enterprises')}
                   className="hover:text-[#D69E25] transition flex items-center justify-between w-full text-left py-1 cursor-pointer"
                 >
@@ -478,7 +477,7 @@ export const PlatformShowcaseView: React.FC<PlatformShowcaseViewProps> = ({
 
             <ul className="space-y-2.5 text-xs text-slate-300">
               <li>
-                <button 
+                <button
                   onClick={() => setActiveTab('about')}
                   className="hover:text-[#D69E25] transition flex items-center justify-between w-full text-left py-1 cursor-pointer"
                 >
@@ -490,7 +489,7 @@ export const PlatformShowcaseView: React.FC<PlatformShowcaseViewProps> = ({
                 </button>
               </li>
               <li>
-                <button 
+                <button
                   onClick={() => setActiveTab('about')}
                   className="hover:text-[#D69E25] transition flex items-center justify-between w-full text-left py-1 cursor-pointer"
                 >
@@ -502,7 +501,7 @@ export const PlatformShowcaseView: React.FC<PlatformShowcaseViewProps> = ({
                 </button>
               </li>
               <li>
-                <button 
+                <button
                   onClick={() => setActiveTab('vendor')}
                   className="hover:text-[#D69E25] transition flex items-center justify-between w-full text-left py-1 cursor-pointer"
                 >
@@ -514,7 +513,7 @@ export const PlatformShowcaseView: React.FC<PlatformShowcaseViewProps> = ({
                 </button>
               </li>
               <li>
-                <button 
+                <button
                   onClick={() => setActiveTab('ai-assistant')}
                   className="hover:text-[#D69E25] transition flex items-center justify-between w-full text-left py-1 cursor-pointer"
                 >
@@ -526,7 +525,7 @@ export const PlatformShowcaseView: React.FC<PlatformShowcaseViewProps> = ({
                 </button>
               </li>
               <li>
-                <a 
+                <a
                   href={`mailto:${email}`}
                   className="hover:text-[#D69E25] transition flex items-center justify-between w-full text-left py-1 cursor-pointer"
                 >
@@ -554,7 +553,7 @@ export const PlatformShowcaseView: React.FC<PlatformShowcaseViewProps> = ({
 
             <ul className="space-y-2.5 text-xs text-slate-300">
               <li>
-                <button 
+                <button
                   onClick={() => setActiveTab('blog')}
                   className="hover:text-[#D69E25] transition flex items-center justify-between w-full text-left py-1 cursor-pointer"
                 >
@@ -566,7 +565,7 @@ export const PlatformShowcaseView: React.FC<PlatformShowcaseViewProps> = ({
                 </button>
               </li>
               <li>
-                <button 
+                <button
                   onClick={() => setActiveTab('verifier')}
                   className="hover:text-[#D69E25] transition flex items-center justify-between w-full text-left py-1 cursor-pointer"
                 >
@@ -578,7 +577,7 @@ export const PlatformShowcaseView: React.FC<PlatformShowcaseViewProps> = ({
                 </button>
               </li>
               <li>
-                <button 
+                <button
                   onClick={() => setActiveTab('member')}
                   className="hover:text-[#D69E25] transition flex items-center justify-between w-full text-left py-1 cursor-pointer"
                 >
@@ -590,7 +589,7 @@ export const PlatformShowcaseView: React.FC<PlatformShowcaseViewProps> = ({
                 </button>
               </li>
               <li>
-                <button 
+                <button
                   onClick={() => setActiveTab('notifications')}
                   className="hover:text-[#D69E25] transition flex items-center justify-between w-full text-left py-1 cursor-pointer"
                 >
@@ -618,8 +617,7 @@ export const PlatformShowcaseView: React.FC<PlatformShowcaseViewProps> = ({
 
             <ul className="space-y-2.5 text-xs text-slate-300">
               <li>
-                <button 
-                  onClick={() => setActiveLegalModal('cgu')}
+                <a href="/conditions-utilisation"
                   className="hover:text-[#D69E25] transition flex items-center justify-between w-full text-left py-1 cursor-pointer"
                 >
                   <span className="flex items-center gap-2">
@@ -627,11 +625,10 @@ export const PlatformShowcaseView: React.FC<PlatformShowcaseViewProps> = ({
                     <span>Conditions Générales (CGU)</span>
                   </span>
                   <ArrowRight className="w-3 h-3 text-slate-500" />
-                </button>
+                </a>
               </li>
               <li>
-                <button 
-                  onClick={() => setActiveLegalModal('privacy')}
+                <a href="/politique-confidentialite"
                   className="hover:text-[#D69E25] transition flex items-center justify-between w-full text-left py-1 cursor-pointer"
                 >
                   <span className="flex items-center gap-2">
@@ -639,11 +636,10 @@ export const PlatformShowcaseView: React.FC<PlatformShowcaseViewProps> = ({
                     <span>Politique de Confidentialité</span>
                   </span>
                   <ArrowRight className="w-3 h-3 text-slate-500" />
-                </button>
+                </a>
               </li>
               <li>
-                <button 
-                  onClick={() => setActiveLegalModal('refund')}
+                <a href="/conditions-utilisation"
                   className="hover:text-[#D69E25] transition flex items-center justify-between w-full text-left py-1 cursor-pointer"
                 >
                   <span className="flex items-center gap-2">
@@ -651,11 +647,10 @@ export const PlatformShowcaseView: React.FC<PlatformShowcaseViewProps> = ({
                     <span>Politique de Remboursement</span>
                   </span>
                   <ArrowRight className="w-3 h-3 text-slate-500" />
-                </button>
+                </a>
               </li>
               <li>
-                <button 
-                  onClick={() => setActiveLegalModal('kyc')}
+                <a href="/politique-confidentialite"
                   className="hover:text-[#D69E25] transition flex items-center justify-between w-full text-left py-1 cursor-pointer"
                 >
                   <span className="flex items-center gap-2">
@@ -663,11 +658,11 @@ export const PlatformShowcaseView: React.FC<PlatformShowcaseViewProps> = ({
                     <span>Charte Sécurité KYC & Vendeurs</span>
                   </span>
                   <ArrowRight className="w-3 h-3 text-slate-500" />
-                </button>
+                </a>
               </li>
               {onOpenAdminAuth && (
                 <li className="pt-2 border-t border-slate-800">
-                  <button 
+                  <button
                     onClick={onOpenAdminAuth}
                     className="text-[#D69E25] font-bold hover:underline flex items-center gap-2 w-full text-left py-1 cursor-pointer"
                   >
@@ -733,73 +728,6 @@ export const PlatformShowcaseView: React.FC<PlatformShowcaseViewProps> = ({
           </div>
         </div>
       </section>
-
-      {/* LEGAL MODAL POPUPS */}
-      {activeLegalModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#011D46] border border-[#D69E25]/50 rounded-2xl max-w-2xl w-full p-6 space-y-4 relative shadow-2xl max-h-[85vh] overflow-y-auto text-slate-200">
-            <div className="flex justify-between items-center pb-3 border-b border-slate-700">
-              <h3 className="font-bold text-white text-base flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-[#D69E25]" />
-                <span>
-                  {activeLegalModal === 'cgu' && "Conditions Générales d'Utilisation (CGU)"}
-                  {activeLegalModal === 'privacy' && "Politique de Confidentialité & RGPD"}
-                  {activeLegalModal === 'refund' && "Politique de Remboursement & Licences"}
-                  {activeLegalModal === 'kyc' && "Charte de Sécurité & Conformité KYC"}
-                </span>
-              </h3>
-              <button 
-                onClick={() => setActiveLegalModal(null)}
-                className="p-1 rounded-lg bg-slate-800 text-slate-400 hover:text-white"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="space-y-3 text-xs leading-relaxed text-slate-300">
-              {activeLegalModal === 'cgu' && (
-                <>
-                  <p><strong>1. Objet :</strong> Les présentes CGU régissent l'accès et l'utilisation de la plateforme web FORTIA HUB, y compris l'accès aux formations, l'achat de produits numériques et l'utilisation de la marketplace vendeur.</p>
-                  <p><strong>2. Inscription :</strong> Tout utilisateur s'engage à fournir des informations véridiques lors de sa création de compte. Les identifiants sont personnels et confidentiels.</p>
-                  <p><strong>3. Propriété Intellectuelle :</strong> L'ensemble des cours, vidéos, e-books et ressources numériques est protégé par le droit d'auteur. Toute reproduction ou distribution non autorisée est strictement interdite.</p>
-                </>
-              )}
-
-              {activeLegalModal === 'privacy' && (
-                <>
-                  <p><strong>1. Collecte des Données :</strong> FORTIA HUB collecte uniquement les données strictement nécessaires au bon traitement de vos commandes et attestations (Nom, Prénom, Email, Numéro de Téléphone).</p>
-                  <p><strong>2. Sécurité :</strong> Vos données sont chiffrées et ne sont jamais vendues ou cédées à des tiers commercialement.</p>
-                  <p><strong>3. Droits :</strong> Vous disposez d'un droit d'accès, de rectification et de suppression de vos données personnelles sur simple demande au support client.</p>
-                </>
-              )}
-
-              {activeLegalModal === 'refund' && (
-                <>
-                  <p><strong>1. Produits Numériques :</strong> En raison de leur nature téléchargeable immédiatement après achat, les e-books, templates et cours numériques ne sont pas remboursables une fois le fichier téléchargé ou la formation visionnée à plus de 20%.</p>
-                  <p><strong>2. Support Client :</strong> En cas de problème technique avec un fichier ou une commande, notre support s'engage à vous fournir une copie de remplacement sous 24h.</p>
-                </>
-              )}
-
-              {activeLegalModal === 'kyc' && (
-                <>
-                  <p><strong>1. Vérification d'Identité (KYC) :</strong> Afin de garantir la sécurité des transactions sur la marketplace et l'annuaire des entreprises, les vendeurs et prestataires sont soumis à une vérification d'identité officielle.</p>
-                  <p><strong>2. Lutte contre la Fraude :</strong> Tout contenu suspect, contrefait ou trompeur sera immédiatement supprimé et le compte associé sera suspendu.</p>
-                </>
-              )}
-            </div>
-
-            <div className="pt-3 border-t border-slate-700 text-right">
-              <button
-                onClick={() => setActiveLegalModal(null)}
-                className="px-4 py-2 bg-[#D69E25] text-[#021231] font-bold text-xs rounded-xl hover:bg-amber-400 transition cursor-pointer"
-              >
-                Fermer
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
     </div>
   );
 };

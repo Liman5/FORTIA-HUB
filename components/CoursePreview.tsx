@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useState } from "react";
-import { Film, Trash2, UploadCloud } from "lucide-react";
+import { Film, Play, ChevronUp, Trash2, UploadCloud } from "lucide-react";
 import { COURSE_PREVIEW_MAX_BYTES, COURSE_PREVIEW_MAX_SECONDS } from "@/lib/data/coursePreviewPolicy";
 import styles from "./CoursePreview.module.css";
 
@@ -18,26 +18,43 @@ async function requestPreview(endpoint: string, payload?: Record<string, unknown
   return result as { url?: string; uploadUrl?: string; ticket?: string; seconds?: number };
 }
 
-export function PublicCoursePreview({ courseId }: { courseId: string }) {
+export function PublicCoursePreview({ courseId, poster }: { courseId: string; poster?: string }) {
   const endpoint = previewEndpoint(courseId);
+  const titleId = useId();
+  const playerId = useId();
   const [url, setUrl] = useState("");
+  const [expanded, setExpanded] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [pending, setPending] = useState(false);
   const [version, setVersion] = useState(0);
   useEffect(() => {
     let active = true;
     void requestPreview(endpoint).then(result => {
-      if (active) { setUrl(result.url || ""); setFailed(false); }
-    }).catch(() => { if (active && version > 0) setFailed(true); });
+      if (active) { setUrl(result.url || ""); setFailed(!result.url && version > 0); setPending(false); }
+    }).catch(() => { if (active) { if (version > 0) setFailed(true); setPending(false); } });
     return () => { active = false; };
   }, [endpoint, version]);
 
-  if (!url) return null;
-  return <section className={styles.publicCard} aria-labelledby="course-preview-title">
-    <div className={styles.heading}><Film aria-hidden="true" />
-      <div><h2 id="course-preview-title">Démo vidéo</h2><p>Un court aperçu proposé par le formateur avant de commencer.</p></div>
+  function open() {
+    setExpanded(true); setFailed(false); setPending(true);
+    setVersion(value => value + 1);
+  }
+
+  if (!url && !expanded) return null;
+  return <section className={styles.publicCard} aria-labelledby={titleId}>
+    <div className={styles.previewTop}>
+      <div className={styles.previewSymbol} aria-hidden="true"><Film /></div>
+      <div className={styles.previewCopy}><h2 id={titleId}>Démo vidéo</h2><p>Découvrez un extrait proposé par le formateur.</p></div>
+      <button type="button" className={styles.previewToggle} aria-expanded={expanded} aria-controls={playerId}
+        aria-label={expanded ? "Masquer la démo" : "Afficher la démo vidéo"}
+        onClick={() => expanded ? setExpanded(false) : open()}>
+        {expanded ? <ChevronUp aria-hidden="true" /> : <Play aria-hidden="true" />}
+      </button>
     </div>
-    {failed ? <button type="button" className={styles.secondary} onClick={() => setVersion(value => value + 1)}>Relancer la vidéo</button> :
-      <video key={url} src={url} controls playsInline preload="none" aria-label="Extrait vidéo du cours" onError={() => setFailed(true)} />}
+    <div id={playerId} hidden={!expanded}>
+      {expanded && (pending ? <p role="status" className={styles.previewStatus}>Chargement de la démo…</p> : failed ? <div className={styles.previewStatus} role="alert">La démo est indisponible. <button type="button" className={styles.secondary} onClick={open}>Réessayer</button></div> :
+      <video key={url + version} src={url} poster={poster || undefined} controls playsInline preload="none" aria-label="Extrait vidéo du cours" onError={() => setFailed(true)} />)}
+    </div>
   </section>;
 }
 

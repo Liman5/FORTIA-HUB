@@ -40,7 +40,7 @@ public class MainActivity extends BridgeActivity {
       @Override public void onPageCommitVisible(WebView webView, String url) { firstPagePainted = true; }
     });
     offline.installWorkerFallback();
-    offline.openIfOffline(view);
+    offline.openOnColdStart(view);
     applySafeViewport(view);
   }
 
@@ -52,7 +52,8 @@ public class MainActivity extends BridgeActivity {
       // A real foreground reopening gets the same single branded launch.
       // Never reload an already-open lesson solely to show the logo.
       showReopeningSplash();
-      if (offline != null) offline.openIfOffline(view);
+      // The existing WebView stays exactly where the user left it on resume.
+      // A temporary loss of network validation is not a reason to navigate.
       view.post(() -> view.evaluateJavascript("window.dispatchEvent(new Event('fortia:native-foreground'))", null));
     }
     startedBefore = true;

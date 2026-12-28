@@ -217,3 +217,25 @@
   padding-inline: .65rem;
 }
 @media (min-width: 1024px) { .desktopServices { display: inline-flex; } }
+
+/* Mobile standalone apps have no browser refresh button. Keep it visible in
+   the header, separate from notifications, without introducing another row. */
+.mobileRefresh{display:none}
+@media(max-width:767px){
+  .mobileRefresh{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;flex:0 0 46px;min-width:46px;min-height:44px;gap:1px;border-radius:.57rem;color:#d9e5f5;padding:2px}
+  .mobileRefresh span{font-size:9px;line-height:1.1;font-weight:650;white-space:nowrap}
+  .mobileRefresh:hover,.mobileRefresh:active{background:#18385e;color:#f5cf80}
+  .mobileRefresh:focus-visible{outline:2px solid #e9bb61;outline-offset:1px}
+}
+@media(max-width:420px){.headerRow{padding-inline:8px;gap:4px}.headerActions{gap:2px}.headerActions .utility{min-width:34px}}
+@media(max-width:380px){
+  .headerRow{padding-inline:4px;gap:3px}
+  .headerActions{gap:1px}
+  .headerActions .utility{min-width:31px;padding:3px}
+  .brand{gap:4px}
+  .brand img{width:25px;height:25px}
+  .brand strong{font-size:.78rem}
+  .brand small{font-size:.42rem;letter-spacing:.01em}
+}
+
+@media(max-width:345px){.headerRow{padding-inline:3px;gap:2px}.brand img{width:23px;height:23px}.brand strong{font-size:.73rem}.brand small{display:none}}

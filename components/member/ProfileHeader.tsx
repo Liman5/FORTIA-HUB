@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { BadgeCheck, Camera, ShieldCheck, GraduationCap, ShoppingBag, Award, Heart } from "lucide-react";
+import { accountKindLabel } from "@/lib/data/registrationAccount";
 import type { UserProfile } from "@/lib/types";
 import styles from "./MemberExperience.module.css";
 
@@ -36,7 +37,8 @@ export function ProfileHeader({
     <div className={styles.bio}>
       <Link className={styles.photo} href="/settings?modifier=1#coordonnees" aria-label="Modifier mon profil">{user.avatar ? <img src={user.avatar} alt="" /> : initials}<i><Camera size={17}/></i></Link>
       <div><h2>{name} {verified&&<BadgeCheck size={20} fill="#1766e6" color="white" aria-label="Identité vérifiée"/>}</h2>
-        {professional&&<strong>Compte professionnel</strong>}
+        {<strong>Compte {accountKindLabel(user.accountType).toLowerCase()}</strong>}
+        {professional&&<small>Activité professionnelle</small>}
         {(!verified||!professional)&&<button type="button" disabled={verified||!onOpenKyc} onClick={onOpenKyc}>{verification}</button>}
         {qualified&&!professional&&<small>{badgeType==="gold"?"Entreprise vérifiée":"Profil qualifié"}</small>}
       </div>

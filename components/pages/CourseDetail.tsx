@@ -19,6 +19,7 @@ import { useAppStore } from "@/lib/store/AppStore";
 import { formatPricePair } from "@/lib/data/currency";
 import { useDisplayMoneyConfig } from "@/lib/store/useDisplayCurrency";
 
+import styles from "./DetailPresentation.module.css";
 import { ReviewsSection } from "@/components/reviews/ReviewsSection";
 import { ContactInstructorButton } from "@/components/messaging/ContactInstructorButton";
 export interface CourseDetailData {
@@ -104,66 +105,61 @@ export function CourseDetail({
   const owned =
     hasAccess || userProfile?.enrolledCourseIds?.includes(course.id);
   return (
-    <main className="max-w-5xl mx-auto px-2 sm:px-6 py-4 pb-28 text-[#071b39] dark:text-slate-100">
-      <article className="overflow-hidden rounded-2xl bg-white dark:bg-slate-900 shadow-lg">
-        <header className="bg-[#061e41] text-white flex gap-3 items-center py-3 px-4 text-sm">
-          <button onClick={() => router.back()} aria-label="Retour">
+    <main className={styles.coursePage}>
+      <article className={styles.courseArticle}>
+        <header className={styles.categoryBar}>
+          <button type="button" onClick={() => router.back()} aria-label="Retour" className={styles.backButton}>
             <ArrowLeft />
           </button>
           {course.categoryLabel}
         </header>
-        <div className="grid lg:grid-cols-2 gap-4 p-3 sm:p-5">
-          <div>
-            <div className="aspect-video bg-[#061e41] rounded-xl overflow-hidden grid place-items-center">
+        <div className={styles.courseGrid}>
+          <div className={styles.mediaColumn}>
+            <div className={styles.cover}>
               {course.image ? (
                 <img
-                  className="h-full w-full object-contain min-h-0"
+                  className={styles.coverImage}
                   src={course.image}
-                  alt=""
+                  alt={course.title}
                 />
               ) : (
-                <BookOpen className="text-amber-400" size={50} />
+                <BookOpen className={styles.accent} size={50} />
               )}
             </div>
-            <PublicCoursePreview courseId={course.id} />
+            <PublicCoursePreview courseId={course.id} poster={course.image} />
           </div>
-          <section className="min-w-0">
-            <p className="text-amber-700 dark:text-amber-400 font-bold uppercase text-xs">
+          <section className={styles.courseInfo}>
+            <p className={styles.level}>
               {course.level}
             </p>
-            <h1 className="font-extrabold text-2xl leading-tight my-2 wrap-anywhere">
+            <h1 className={styles.title}>
               {course.title}
             </h1>
-            <p className="text-sm opacity-85">{course.description}</p>
-            <div className="flex flex-wrap items-center gap-2 text-sm my-4">
-              <Star size={17} fill="#ffbc19" stroke="#ffbc19" />
+            <p className={styles.description}>{course.description}</p>
+            <div className={styles.metrics}>
+              <span><Star size={17} fill="currentColor" className={styles.accent} aria-hidden="true" />
               {course.reviewsCount
                 ? course.rating.toFixed(1) +
                   " (" +
                   course.reviewsCount +
                   " avis)"
                 : "Aucun avis"}
-              <UserCheck className="ml-3 text-amber-600" size={18} />
-              {course.studentsCount} inscrits
+              </span><span><UserCheck className={styles.accent} size={18} aria-hidden="true" />
+              {course.studentsCount} inscrits</span>
             </div>
-            <nav className="flex justify-between gap-2 text-xs sm:text-sm border-b border-slate-300">
+            <nav className={styles.tabs} aria-label="Informations de la formation">
               {["Aperçu", "Programme", "Formateur", "Avis"].map((t) => (
                 <button
                   key={t}
                   aria-pressed={t === tab}
                   onClick={() => select(t)}
-                  className={
-                    "py-3 font-bold border-b-2 " +
-                    (tab === t
-                      ? "border-amber-500"
-                      : "border-transparent opacity-70")
-                  }
+                  className={styles.tab}
                 >
                   {t}
                 </button>
               ))}
             </nav>
-            <div className="py-4 space-y-3 text-sm">
+            <div className={styles.tabPanel}>
               {tab === "Aperçu" && (
                 <>
                   {course.fullDescription !== course.description && (
@@ -188,7 +184,7 @@ export function CourseDetail({
                       <div key={i} className="flex gap-2 items-center">
                         <CheckCircle2
                           size={17}
-                          className="text-amber-600 shrink-0"
+                          className={styles.accent}
                         />
                         {s}
                       </div>
@@ -197,15 +193,15 @@ export function CourseDetail({
               )}
               {tab === "Programme" &&
                 course.chapters.map((c) => (
-                  <details key={c.id}>
+                  <details key={c.id} className={styles.chapter}>
                     <summary className="font-bold cursor-pointer">
                       {c.title}
                     </summary>
                     {c.lessons.map((l) => (
-                      <p key={l.id} className="flex items-center gap-2 py-2">
+                      <p key={l.id} className={styles.lesson}>
                         {!owned && <Lock size={14} />}
                         {l.title}
-                        <small className="ml-auto">{l.duration}</small>
+                        <small className={styles.duration}>{l.duration}</small>
                       </p>
                     ))}
                   </details>
@@ -223,7 +219,7 @@ export function CourseDetail({
                 <ReviewsSection type="course" targetId={course.id} />
               )}
             </div>
-            <footer className="flex items-center justify-between flex-wrap gap-3 border-t border-slate-200 pt-4">
+            <footer className={styles.purchase}>
               <strong>
                 {owned
                   ? isFree
@@ -231,13 +227,13 @@ export function CourseDetail({
                     : progress + " %"
                   : displayPrice.primary}
                 {!owned && (
-                  <small className="block opacity-70">
+                  <small className={styles.secondaryPrice}>
                     {displayPrice.secondary}
                   </small>
                 )}
               </strong>
               <button
-                className="inline-flex gap-2 items-center rounded-xl px-4 py-3 font-bold text-sm bg-linear-to-b from-amber-300 to-amber-500 text-[#051934]"
+                className={styles.primaryButton}
                 onClick={owned ? openPlayer : buy}
               >
                 {owned ? (
