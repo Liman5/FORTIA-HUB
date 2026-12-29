@@ -80,3 +80,20 @@ svg.coverImage { width: min(100%, 16rem); padding: .25rem 0; }
   .favorite { min-width: 1.85rem; min-height: 1.85rem; }
 }
 @media (prefers-reduced-motion: reduce) { .card { transition: none; } }
+
+
+/* Installed app cards: a generous cover, simple information hierarchy and tonal actions. */
+:global(html[data-android="true"]) .card{border:none;border-radius:18px;box-shadow:var(--fa-shadow);background:var(--fa-surface)}
+:global(html[data-android="true"]) .cover{aspect-ratio:4/3;margin:4px 4px 0;border-radius:15px;overflow:hidden}
+:global(html[data-android="true"]) .card[data-variant="horizontal"] .cover{aspect-ratio:auto;margin:5px 0 5px 5px;min-height:7rem}
+:global(html[data-android="true"]) .type{border-radius:99px;font-size:.61rem;left:6px;top:6px;padding:4px 6px;gap:3px}
+:global(html[data-android="true"]) .favorite{min-width:34px;min-height:34px}
+:global(html[data-android="true"]) .play{right:7px;bottom:7px}
+:global(html[data-android="true"]) .body,:global(html[data-android="true"]) .card[data-variant="compact"] .body{padding:9px 10px 10px}
+:global(html[data-android="true"]) .title,:global(html[data-android="true"]) .card[data-variant="compact"] .title{font-size:.85rem;line-height:1.25;min-height:2.5em}
+:global(html[data-android="true"]) .category{font-size:.65rem}
+:global(html[data-android="true"]) .author{font-size:.68rem}
+:global(html[data-android="true"]) .footer{border:0;padding-top:4px;align-items:flex-end}
+:global(html[data-android="true"]) .price{font-size:.91rem}
+:global(html[data-android="true"]) .cta{border-radius:999px;background:var(--fa-soft);min-width:36px;min-height:36px;padding:5px 9px}
+@media(max-width:375px){:global(html[data-android="true"]) .body,:global(html[data-android="true"]) .card[data-variant="compact"] .body{padding:8px}:global(html[data-android="true"]) .price{font-size:.8rem}}

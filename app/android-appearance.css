@@ -1,0 +1,21 @@
+/* Presentation only. FortiaAndroid/ is the installed APK marker, not an authorization mechanism.
+   Browser/PWA layouts never inherit this palette or navigation appearance. */
+html[data-android="true"] {
+  --fa-bg:#f3f5f8; --fa-surface:#fff; --fa-soft:#e8edf4; --fa-ink:#122a48;
+  --fa-muted:#52647b; --fa-line:#dce3ec; --fa-accent:#8a5c0e; --fa-selection:#f7e6bc;
+  --fa-shadow:0 3px 14px #1632500b;
+  --ibx-bg:var(--fa-bg);--ibx-surface:var(--fa-surface);
+  --ibx-surface-muted:var(--fa-soft);--ibx-surface-strong:#dce4ed;
+  --ibx-fg:var(--fa-ink);--ibx-fg-muted:var(--fa-muted);--ibx-border:var(--fa-line);
+  --ibx-radius-md:14px;--ibx-radius-lg:20px;
+}
+html.dark[data-android="true"]{
+  --fa-bg:#071426;--fa-surface:#12263e;--fa-soft:#1c3552;--fa-ink:#f4f7fd;
+  --fa-muted:#b8c9dc;--fa-line:#30445b;--fa-accent:#f5cc76;--fa-selection:#473d2f;
+  --fa-shadow:0 3px 14px #0003;--ibx-surface-strong:#2c4562;
+}
+html[data-android="true"] body,
+html[data-android="true"] .fortia-app-shell{
+  background:var(--fa-bg)!important;color:var(--fa-ink);
+}
+html[data-android="true"] .fortia-app-shell main{min-width:0}

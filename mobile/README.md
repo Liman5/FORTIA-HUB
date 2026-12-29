@@ -53,3 +53,20 @@ couper réellement Internet, relancer, ouvrir la vidéo depuis la bibliothèque.
 Vérifier le retour en ligne et l'isolation après changement de compte. La
 simulation Chromium sans service worker et les tests JVM de l'origine ne
 remplacent pas cette recette sur WebView Android réel.
+## Présentation Android distincte du web
+
+L'APK conserve l'URL de production et les services partagés de Fortia Hub.
+Le marqueur de présentation `FortiaAndroid/1` est déjà ajouté par Capacitor.
+Dès le démarrage, `data-android="true"` active une palette et des variantes
+d'interface dédiées dans `app/android-appearance.css` et les modules CSS
+des écrans. Chrome Android, PWA et bureau gardent la présentation web.
+
+Ne pas dupliquer les pages métier et ne jamais utiliser ce marqueur comme
+preuve d'identité, autorisation ou contrôle de paiement. Les variantes
+conservent les fonctions existantes, les autorisations et les routes.
+Les modifications de présentation sont publiées sur Vercel, sans APK
+supplémentaire si le code Android natif et son contrat ne changent pas.
+
+Recette : `node scripts/test-android-appearance-ui.cjs` depuis la racine
+avec Playwright Chromium (modes clair/sombre, 320/390/768 px, comparaison
+APK contre navigateur Android).

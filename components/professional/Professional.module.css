@@ -436,3 +436,13 @@
 .walletDialogBody .walletNotice,.walletDialogBody .walletSuccess{border-radius:9px;padding:10px;background:var(--pro-soft);font-size:13px}
 .walletDialogBody .walletSuccess{border:1px solid #15975d}
 .walletDialogBody .walletNotice{border:1px solid #d59c36}
+
+
+/* App-only professional workspace. Keep dashboard data and wallet rules identical. */
+:global(html[data-android="true"]) .scope{--pro-ink:var(--fa-ink);--pro-bg:var(--fa-surface);--pro-soft:var(--fa-soft);--pro-border:var(--fa-line);--pro-muted:var(--fa-muted);--pro-gold:var(--fa-accent);padding:12px 12px 90px}
+:global(html[data-android="true"]) .hero{border-radius:22px;box-shadow:none}
+:global(html[data-android="true"]) .panel,:global(html[data-android="true"]) .metric{border-radius:20px;border:0;background:var(--fa-surface);box-shadow:var(--fa-shadow)}
+:global(html[data-android="true"]) .metric{padding:12px;gap:8px}
+:global(html[data-android="true"]) .nav,:global(html[data-android="true"]) .filter{border:0;border-radius:16px;background:var(--fa-soft)}
+:global(html[data-android="true"]) .walletDialog{border-radius:24px}
+:global(html[data-android="true"]) .walletSubmit{border-radius:999px;min-height:48px}

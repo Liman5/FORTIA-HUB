@@ -4,6 +4,7 @@ import { ActiveSectionProvider } from "@/lib/store/useActiveSection";
 import { ThemeProvider } from "@/lib/store/ThemeProvider";
 import "./globals.css";
 import "./atelier.css";
+import "./android-appearance.css";
 import { CampaignRuntime } from "@/components/campaign/Runtime";
 import { AndroidRuntime } from "@/components/AndroidRuntime";
 
@@ -45,6 +46,7 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="fr" className="dark" suppressHydrationWarning>
+      <head><script dangerouslySetInnerHTML={{__html:'if(navigator.userAgent.includes("FortiaAndroid/"))document.documentElement.dataset.android="true";'}} /></head>
       <body className="min-h-screen bg-[#021231] font-sans antialiased text-slate-100">
         <ThemeProvider>
           <AppStoreProvider>

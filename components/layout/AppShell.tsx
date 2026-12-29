@@ -340,7 +340,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [notifications]);
 
   return (
-    <div className={`min-h-screen bg-[#021231] font-sans antialiased text-slate-100 flex flex-col ${isImmersivePage ? "" : navStyles.shellSpaced}`}>
+    <div className={`fortia-app-shell min-h-screen bg-[#021231] font-sans antialiased text-slate-100 flex flex-col ${isImmersivePage ? "" : navStyles.shellSpaced}`}>
       {/* Écran de chargement anti-flash : tant que la session n'est pas vérifiée
           (n'affiche jamais « reconnectez-vous » par erreur au rechargement) */}
       {sessionChecking && hasStoredSession && (

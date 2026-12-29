@@ -1,5 +1,6 @@
 const assert=require("node:assert/strict"),path=require("node:path"),{build}=require("esbuild");
 const root=path.resolve(__dirname,".."),{chromium}=require(process.env.FORTIA_PLAYWRIGHT_CORE||"playwright-core");
+const native=process.env.FORTIA_NATIVE_UI==="1",nativeCss=require("node:fs").readFileSync(path.join(root,"app/android-appearance.css"),"utf8");
 (async()=>{
  const bundle=await build({stdin:{contents:`import React from "react";import {createRoot} from "react-dom/client";import RegisterPage from "./app/register/page";createRoot(document.getElementById("root")!).render(<RegisterPage/>);`,resolveDir:root,loader:"tsx"},bundle:true,platform:"browser",jsx:"automatic",write:false,outfile:"fixture.js",loader:{".module.css":"local-css"},plugins:[{name:"fixture",setup(b){
  b.onResolve({filter:/^next\/link$/},()=>({path:"link",namespace:"mock"}));
@@ -24,7 +25,7 @@ const root=path.resolve(__dirname,".."),{chromium}=require(process.env.FORTIA_PL
     }
     if(url.pathname==="/api/auth/onboarding"){answers.push(route.request().postDataJSON());return route.fulfill({json:{success:true}});}
     if(url.pathname==="/member")return route.fulfill({contentType:"text/html",body:"<h1>Member fixture</h1>"});
-    if(url.pathname==="/register")return route.fulfill({contentType:"text/html",body:`<!doctype html><html lang="fr" class="${dark?"dark":""}"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>*{box-sizing:border-box}body{margin:0;font:16px Arial}button,input,select{font:inherit}a{color:inherit;text-decoration:none}h1,h2,p{margin:0}${css}</style></head><body><div id="root"></div><script>${js}</script></body></html>`});
+    if(url.pathname==="/register")return route.fulfill({contentType:"text/html",body:`<!doctype html><html lang="fr" class="${dark?"dark":""}" ${native?'data-android="true"':""}><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>*{box-sizing:border-box}body{margin:0;font:16px Arial}button,input,select{font:inherit}a{color:inherit;text-decoration:none}h1,h2,p{margin:0}${nativeCss}${css}</style></head><body><div id="root"></div><script>${js}</script></body></html>`});
     return route.fulfill({status:404,body:""});
    });
    await page.goto("https://fixture.invalid/register");

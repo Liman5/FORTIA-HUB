@@ -4,6 +4,7 @@ const path = require("node:path");
 const { build } = require("esbuild");
 const { chromium } = require(process.env.FORTIA_PLAYWRIGHT_CORE || "playwright-core");
 const root = path.resolve(__dirname, "..");
+const native=process.env.FORTIA_NATIVE_UI==="1",nativeCss=fs.readFileSync(path.join(root,"app/android-appearance.css"),"utf8");
 const source = `
 import React from "react";
 import {createRoot} from "react-dom/client";
@@ -43,7 +44,7 @@ const mocks={
    let media=0, previews=0, available=true;
    await page.route("https://fixture.invalid/**",async r=>{
     const url=new URL(r.request().url());
-    if(["/course","/product"].includes(url.pathname))return r.fulfill({contentType:"text/html",body:`<!doctype html><html class="${dark?"dark":"light"}"><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>${globalCss.css}${moduleCss}</style></head><body><div id=root></div><script src="/fixture.js"></script></body></html>`});
+    if(["/course","/product"].includes(url.pathname))return r.fulfill({contentType:"text/html",body:`<!doctype html><html class="${dark?"dark":"light"}" ${native?'data-android="true"':""}><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>${globalCss.css}${nativeCss}${moduleCss}</style></head><body><div id=root></div><script src="/fixture.js"></script></body></html>`});
     if(url.pathname==="/fixture.js")return r.fulfill({contentType:"text/javascript",body:js});
     if(url.pathname.endsWith(".svg"))return r.fulfill({contentType:"image/svg+xml",body:`<svg xmlns="http://www.w3.org/2000/svg" width="${url.pathname.includes("portrait")?300:600}" height="${url.pathname.includes("portrait")?500:300}"><rect width="100%" height="100%" fill="#a0b6c7"/></svg>`});
     if(url.pathname.includes("/api/academy/previews/")){previews++;return r.fulfill({status:available?200:404,contentType:"application/json",body:JSON.stringify(available?{url:"https://fixture.invalid/video.mp4"}:{error:"missing"})})}
@@ -56,8 +57,8 @@ const mocks={
    await page.getByRole("heading",{name:"Démo vidéo"}).waitFor();
    assert.ok(await overflow());
    const banner=await page.locator("article header").evaluate(el=>({fg:getComputedStyle(el).color,bg:getComputedStyle(el).backgroundColor}));
-   assert.equal(banner.fg,dark?"rgb(241, 243, 246)":"rgb(34, 43, 56)");
-   assert.equal(banner.bg,dark?"rgb(42, 49, 60)":"rgb(240, 242, 245)");
+   assert.equal(banner.fg,native?(dark?"rgb(244, 247, 253)":"rgb(18, 42, 72)"):(dark?"rgb(241, 243, 246)":"rgb(34, 43, 56)"));
+   assert.equal(banner.bg,native?(dark?"rgb(18, 38, 62)":"rgb(255, 255, 255)"):(dark?"rgb(42, 49, 60)":"rgb(240, 242, 245)"));
    const image=page.getByRole("img",{name:"Maîtrise en développement web"});
    await image.evaluate(img=>img.decode());
    const box=await image.boundingBox();assert.ok(Math.abs(box.width/box.height-.6)<.015);

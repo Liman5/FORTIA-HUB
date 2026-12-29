@@ -69,3 +69,19 @@
 
 .legalConsent{border:1px solid var(--line);border-radius:.7rem;padding:.75rem;background:var(--soft);display:grid;gap:.45rem;font-size:.83rem;line-height:1.5;color:var(--ink)}
 .legalConsent label{display:flex;gap:.6rem;align-items:flex-start;text-align:left}.legalConsent input{width:1.1rem;height:1.1rem;flex:none;accent-color:var(--focus);margin-top:.15rem}.legalConsent a{font-weight:750;color:var(--accent);text-decoration:underline;text-underline-offset:.12rem}.legalConsent small,.legalConsent p{color:var(--muted);font-size:.75rem;margin:0}.legalConsent button{color:var(--accent)}
+
+
+/* APK account screens: full-height page, clean compact brand mark, pill actions. */
+:global(html[data-android="true"]) .page{--canvas:var(--fa-bg);--paper:var(--fa-surface);--soft:var(--fa-soft);--ink:var(--fa-ink);--muted:var(--fa-muted);--line:var(--fa-line);background:var(--canvas);padding:max(10px,env(safe-area-inset-top)) 12px max(24px,env(safe-area-inset-bottom))}
+:global(html[data-android="true"]) .wrap{margin:0 auto;max-width:38rem}
+:global(html[data-android="true"]) .layout{display:block;border:0;box-shadow:none;background:transparent;border-radius:0}
+:global(html[data-android="true"]) .brand{padding:14px 8px;background:transparent;color:var(--fa-ink);border-radius:0}
+:global(html[data-android="true"]) .brand::after{display:none}
+:global(html[data-android="true"]) .brandContent{display:none}
+:global(html[data-android="true"]) .brandLockup img{width:52px;height:52px;border-radius:15px;box-shadow:var(--fa-shadow)}
+:global(html[data-android="true"]) .brandLockup b{color:var(--fa-accent)}
+:global(html[data-android="true"]) .brandName small{color:var(--fa-muted)}
+:global(html[data-android="true"]) .card{background:var(--fa-surface);padding:16px;border-radius:24px;gap:16px}
+:global(html[data-android="true"]) .inputWrap{border:0;border-radius:15px;min-height:50px}
+:global(html[data-android="true"]) .primary{min-height:50px;border-radius:999px}
+:global(html[data-android="true"]) .typeCard{border-radius:16px}

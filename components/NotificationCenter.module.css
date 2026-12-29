@@ -89,3 +89,15 @@
 .headsUpDismiss{min-width:44px;min-height:44px;color:#d2deed;display:grid;place-items:center;border-radius:10px}
 .headsUpDismiss:hover,.headsUpAction:hover{background:#1a3658}
 .headsUp :is(button,a):focus-visible{outline:2px solid #e7bb63;outline-offset:-2px}
+
+
+/* App notification centre, a native-style inbox rather than a website card. */
+:global(html[data-android="true"]) .page{padding:12px;gap:12px}
+:global(html[data-android="true"]) .hero{background:var(--fa-surface);color:var(--fa-ink);box-shadow:none;border-radius:20px;padding:12px}
+:global(html[data-android="true"]) .heroIcon{background:var(--fa-soft);color:var(--fa-accent);border-radius:16px}
+:global(html[data-android="true"]) .subtitle{color:var(--fa-muted)}
+:global(html[data-android="true"]) .segment{border:0;border-radius:17px}
+:global(html[data-android="true"]) .filter[aria-pressed=true]{border:0;border-radius:13px;box-shadow:var(--fa-shadow)}
+:global(html[data-android="true"]) .list,:global(html[data-android="true"]) .device{border:0;border-radius:20px;box-shadow:var(--fa-shadow)}
+:global(html[data-android="true"]) .tray{border-radius:24px}
+:global(html[data-android="true"]) .badge{border-color:var(--fa-surface)}

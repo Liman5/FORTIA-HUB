@@ -760,3 +760,19 @@
     font-size: 0.66rem;
   }
 }
+
+
+/* Native-style learning screen; the player, access checks and lesson controls are unchanged. */
+:global(html[data-android="true"]) .page{--learn-background:var(--fa-bg);--learn-surface:var(--fa-surface);--learn-ink:var(--fa-ink);--learn-muted:var(--fa-muted);--learn-border:var(--fa-line)}
+:global(html[data-android="true"]) .masthead{background:var(--fa-surface);border-color:var(--fa-line);color:var(--fa-ink)}
+:global(html[data-android="true"]) .masthead h1{color:var(--fa-ink);font-size:clamp(1.2rem,4.9vw,1.8rem)}
+:global(html[data-android="true"]) .masthead .eyebrow{color:var(--fa-accent)}
+:global(html[data-android="true"]) .backLinks a,:global(html[data-android="true"]) .byline{color:var(--fa-muted)}
+:global(html[data-android="true"]) .frame,:global(html[data-android="true"]) .layout{padding-inline:10px}
+:global(html[data-android="true"]) .workspace,:global(html[data-android="true"]) .syllabus{border:0;border-radius:20px;box-shadow:var(--fa-shadow)}
+:global(html[data-android="true"]) .workspace{padding:7px}
+:global(html[data-android="true"]) .tabs{padding:4px;gap:3px;border:0;border-radius:14px;background:var(--fa-soft)}
+:global(html[data-android="true"]) .tabs button{border-radius:11px;min-height:44px}
+:global(html[data-android="true"]) .tabs button[aria-pressed="true"]{color:var(--fa-ink);background:var(--fa-surface);box-shadow:var(--fa-shadow)}
+:global(html[data-android="true"]) .media,:global(html[data-android="true"]) .docMedia{border-radius:16px}
+:global(html[data-android="true"]) .primary,:global(html[data-android="true"]) .secondary{min-height:44px;border-radius:999px}

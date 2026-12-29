@@ -230,3 +230,46 @@
 }
 
 @media(max-width:345px){.headerRow{padding-inline:3px;gap:2px}.brand img{width:23px;height:23px}.brand strong{font-size:.73rem}.brand small{display:none}}
+
+
+/* Android app chrome: Material-inspired tonal navigation, no website chrome changes. */
+:global(html[data-android="true"]) .shellSpaced{padding-bottom:calc(4.65rem + env(safe-area-inset-bottom))}
+:global(html[data-android="true"]) .header{
+  background:var(--fa-surface);color:var(--fa-ink);border-color:var(--fa-line);box-shadow:none;
+}
+:global(html[data-android="true"]) .headerRow{min-height:3.55rem;padding-inline:12px;gap:6px}
+:global(html[data-android="true"]) .brand{gap:7px;color:var(--fa-ink)}
+:global(html[data-android="true"]) .brand img{width:35px;height:35px;border-radius:11px}
+:global(html[data-android="true"]) .brand strong{font-size:1.02rem;letter-spacing:-.025em;font-weight:850}
+:global(html[data-android="true"]) .brand strong b{color:var(--fa-accent)}
+:global(html[data-android="true"]) .brand small{display:none}
+:global(html[data-android="true"]) .headerActions{gap:3px}
+:global(html[data-android="true"]) .utility{min-width:40px;min-height:44px;border-radius:999px;color:var(--fa-ink)}
+:global(html[data-android="true"]) .utility:is(:hover,:active){background:var(--fa-soft);color:var(--fa-ink)}
+:global(html[data-android="true"]) .headerActions :global(.sidebar-menu-btn){background:var(--fa-soft);color:var(--fa-ink)}
+:global(html[data-android="true"]) .mobileSearch{padding:0 12px 10px}
+:global(html[data-android="true"]) .searchField{height:46px;border:0;border-radius:26px;background:var(--fa-soft);color:var(--fa-muted);padding-inline:16px}
+:global(html[data-android="true"]) .searchField input{font-size:.91rem;color:var(--fa-ink)}
+:global(html[data-android="true"]) .searchField input::placeholder{color:var(--fa-muted)}
+:global(html[data-android="true"]) .searchField button{color:var(--fa-muted)}
+:global(html[data-android="true"]) .bottom{background:var(--fa-surface);color:var(--fa-muted);border-color:var(--fa-line);box-shadow:none;padding:6px 4px max(6px,env(safe-area-inset-bottom))}
+:global(html[data-android="true"]) .bottomGrid{gap:0;max-width:40rem}
+:global(html[data-android="true"]) .navItem{min-height:54px;gap:4px;padding:0;font-size:clamp(.62rem,2.75vw,.75rem);font-weight:650;border-radius:12px;color:var(--fa-muted);background:none}
+:global(html[data-android="true"]) .navItem[aria-current="page"]{color:var(--fa-ink);background:none;font-weight:790}
+:global(html[data-android="true"]) .navIcon{width:48px;max-width:100%;height:29px;border-radius:20px}
+:global(html[data-android="true"]) .navIcon>svg{width:21px;height:21px}
+:global(html[data-android="true"]) .navItem[aria-current="page"] .navIcon{color:var(--fa-ink);background:var(--fa-selection)}
+:global(html[data-android="true"]) .navItem:active .navIcon{background:var(--fa-soft)}
+:global(html[data-android="true"]) .cartBadge,:global(html[data-android="true"]) .messageBadge{top:0;right:3px}
+@media(max-width:380px){
+  :global(html[data-android="true"]) .headerRow{padding-inline:8px;gap:2px}
+  :global(html[data-android="true"]) .brand img{width:29px;height:29px}
+  :global(html[data-android="true"]) .brand strong{font-size:.91rem}
+  :global(html[data-android="true"]) .headerActions{gap:0}
+  :global(html[data-android="true"]) .headerActions .utility{min-width:35px;padding:3px}
+}
+@media(min-width:1024px){
+  :global(html[data-android="true"]) .desktopSearch{display:none}
+  :global(html[data-android="true"]) .desktopServices{display:none}
+  :global(html[data-android="true"]) .mobileSearch{display:flex}
+}

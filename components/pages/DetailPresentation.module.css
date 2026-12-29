@@ -35,3 +35,19 @@
 .backButton:focus-visible,.tab:focus-visible,.primaryButton:focus-visible,.productCover:focus-visible,.thumbnail:focus-visible,.ratingButton:focus-visible{outline:2px solid var(--ibx-focus);outline-offset:3px}
 @media(min-width:960px){.courseGrid,.productGrid{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}}
 @media(max-width:360px){.primaryButton{width:100%}.tabPanel{font-size:.9rem}}
+
+
+/* App detail screens keep the entire image and all actions, with a cleaner reading surface. */
+:global(html[data-android="true"]) .coursePage{padding:12px 12px 5.2rem;max-width:56rem}
+:global(html[data-android="true"]) .courseArticle{border:0;border-radius:20px;background:var(--fa-surface);box-shadow:var(--fa-shadow)}
+:global(html[data-android="true"]) .categoryBar{background:var(--fa-surface);color:var(--fa-ink);padding:6px 10px;gap:8px}
+:global(html[data-android="true"]) .backButton{border:0;background:var(--fa-soft);border-radius:999px}
+:global(html[data-android="true"]) .courseGrid,:global(html[data-android="true"]) .productGrid{gap:14px}
+:global(html[data-android="true"]) .courseGrid{padding:10px}
+:global(html[data-android="true"]) .cover,:global(html[data-android="true"]) .productCover{border:0;border-radius:18px;background:var(--fa-soft);padding:5px}
+:global(html[data-android="true"]) .title{font-size:clamp(1.32rem,5vw,2rem);letter-spacing:-.025em}
+:global(html[data-android="true"]) .metrics>span{border:0;background:var(--fa-soft);border-radius:999px;font-size:.77rem}
+:global(html[data-android="true"]) .tabs{background:var(--fa-soft);border:0;border-radius:16px;padding:4px;gap:3px}
+:global(html[data-android="true"]) .tab{border-radius:12px;border:0}
+:global(html[data-android="true"]) .tab[aria-pressed=true]{background:var(--fa-surface);box-shadow:var(--fa-shadow);color:var(--fa-ink)}
+:global(html[data-android="true"]) .primaryButton{border-radius:999px;min-height:48px}

@@ -392,3 +392,41 @@
     mask-image: linear-gradient(90deg, transparent, #000 13%);
   }
 }
+
+
+/* Installed app: compact editorial deck, quick-launch icons and edge-to-edge rails. */
+:global(html[data-android="true"]) .page{
+  --home-bg:var(--fa-bg);--home-surface:var(--fa-surface);--home-subtle:var(--fa-soft);
+  --home-ink:var(--fa-ink);--home-muted:var(--fa-muted);--home-border:var(--fa-line);--home-link:var(--fa-accent);--home-shadow:var(--fa-shadow);
+}
+:global(html[data-android="true"]) .flow{gap:1.22rem;padding:12px 12px 24px;max-width:56rem}
+:global(html[data-android="true"]) .heroStack{grid-template-columns:minmax(0,1fr);gap:10px}
+:global(html[data-android="true"]) .intro{
+  padding:15px;min-height:132px;grid-template-columns:minmax(0,1.35fr) minmax(68px,.65fr);
+  border-radius:22px;box-shadow:none;background:linear-gradient(122deg,#0b2850,#183e6a);border:0;
+}
+:global(html[data-android="true"]) .intro h1,:global(html[data-android="true"]) .heroWithBanner .intro h1{font-size:clamp(1.2rem,5.25vw,1.8rem);line-height:1.1;letter-spacing:-.03em;max-width:20ch}
+:global(html[data-android="true"]) .intro p{font-size:.73rem;line-height:1.35;max-width:28ch;margin-top:6px;color:#d4e1f0}
+:global(html[data-android="true"]) .kicker{font-size:.55rem;letter-spacing:.08em}
+:global(html[data-android="true"]) .introAction{min-height:42px;border-radius:999px;padding:7px 12px;font-size:.72rem;margin-top:9px}
+:global(html[data-android="true"]) .introPhoto{width:44%;object-position:right center;object-fit:contain;mask-image:linear-gradient(90deg,transparent,#000 13%)}
+:global(html[data-android="true"]) .banners{padding:0;border:none;border-radius:20px;box-shadow:none;background:transparent}
+:global(html[data-android="true"]) .bannerArt{border-radius:19px;aspect-ratio:2.6/1}
+:global(html[data-android="true"]) .bannerControls{gap:2px;margin-top:2px}
+:global(html[data-android="true"]) .bannerControls>button{min-width:36px;min-height:36px}
+:global(html[data-android="true"]) .shortcuts{gap:5px;padding:9px 3px;background:var(--fa-surface);border-radius:20px}
+:global(html[data-android="true"]) .shortcut{display:grid;justify-items:center;align-content:start;min-height:84px;border:0;box-shadow:none;background:transparent;gap:5px;padding:3px 2px;text-align:center}
+:global(html[data-android="true"]) .shortcutArt{width:45px;height:43px;border-radius:16px;padding:4px}
+:global(html[data-android="true"]) .shortcut strong{font-size:clamp(.66rem,2.75vw,.86rem);line-height:1.15;overflow-wrap:anywhere}
+:global(html[data-android="true"]) .shortcut small{font-size:.64rem;margin-top:2px}
+:global(html[data-android="true"]) .sectionHeader{align-items:center;margin-bottom:.5rem;gap:7px}
+:global(html[data-android="true"]) .sectionHeader h2{font-size:clamp(1rem,4.5vw,1.38rem);line-height:1.16}
+:global(html[data-android="true"]) .sectionHeader p{font-size:.78rem;line-height:1.4}
+:global(html[data-android="true"]) .seeAll{min-height:40px;padding:4px 0;font-size:.74rem}
+:global(html[data-android="true"]) .rail{gap:10px;padding:2px 0 5px;scroll-snap-type:x mandatory}
+:global(html[data-android="true"]) .contentTile{width:calc((100% - 10px)/2);max-width:16rem;min-width:0}
+:global(html[data-android="true"]) .categoryTile{width:clamp(75px,24%,104px);padding:5px 3px;border:0;box-shadow:none;background:transparent;font-size:.72rem}
+:global(html[data-android="true"]) .categoryArt{height:56px;border-radius:18px;background:var(--fa-soft)}
+:global(html[data-android="true"]) .directoryTile{border-radius:20px;box-shadow:none}
+:global(html[data-android="true"]) .freeSection{border:0;border-radius:22px;padding:12px;background:var(--fa-soft)}
+:global(html[data-android="true"]) .railPrev,:global(html[data-android="true"]) .railNext{display:none}

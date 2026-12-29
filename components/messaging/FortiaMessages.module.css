@@ -446,3 +446,13 @@
 @media (prefers-reduced-motion: reduce) {
   .workspace *, .workspace *::before { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+
+/* App-only chat treatment, retaining the user's chosen chat theme and all controls. */
+:global(html[data-android="true"]) .listHeader,:global(html[data-android="true"]) .threadHeader{padding-block:10px;min-height:56px}
+:global(html[data-android="true"]) .searchField{border-radius:999px;min-height:44px}
+:global(html[data-android="true"]) .roleFilters{border-radius:18px;padding:4px;border:0}
+:global(html[data-android="true"]) .bubble{border-radius:18px 18px 18px 5px;padding:.6rem .75rem .45rem}
+:global(html[data-android="true"]) .messageLine[data-mine="true"] .bubble{border-radius:18px 18px 5px 18px}
+:global(html[data-android="true"]) .composer{padding-inline:10px}
+:global(html[data-android="true"]) .composerInput{border-radius:22px;min-height:44px}

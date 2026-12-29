@@ -86,3 +86,16 @@
 @keyframes fadeIn{from{opacity:0}to{opacity:1}}
 
 .search input::placeholder{color:var(--sub);opacity:1}
+
+
+/* Android directory surfaces and side menu. */
+:global(html[data-android="true"]) .page{padding:12px;gap:14px}
+:global(html[data-android="true"]) .hero{background:var(--fa-surface);color:var(--fa-ink);padding:14px;border-radius:20px}
+:global(html[data-android="true"]) .hero h1{font-size:clamp(1.32rem,5vw,1.9rem);margin:.25rem 0;line-height:1.14}
+:global(html[data-android="true"]) .hero p{font-size:.8rem;color:var(--fa-muted)}
+:global(html[data-android="true"]) .hero .eyebrow,:global(html[data-android="true"]) .heroIcon{color:var(--fa-accent)}
+:global(html[data-android="true"]) .search{border:0;background:var(--fa-soft);border-radius:24px;min-height:46px}
+:global(html[data-android="true"]) .card,:global(html[data-android="true"]) .feature,:global(html[data-android="true"]) .businessCta{border:0;border-radius:20px;box-shadow:var(--fa-shadow)}
+:global(html[data-android="true"]) .primary,:global(html[data-android="true"]) .secondary{border-radius:999px}
+:global(html[data-android="true"]) .drawer{width:min(88vw,25rem);border-radius:24px 0 0 24px}
+:global(html[data-android="true"]) .navLink{min-height:48px;border-radius:14px}
