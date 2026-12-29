@@ -8,8 +8,9 @@
 // (aucun HTML injecté depuis un avis).
 // ============================================================
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Star, ShieldCheck, Flag, MessageSquare, Trash2, Send, Loader2 } from "lucide-react";
+import { confirmAndroidPopup } from "../ui/AndroidPopup";
 import type { ReviewItem, ReviewStatsPayload } from "@/lib/services/reviewsClient";
 
 export const RATING_LABELS: Record<number, string> = {
@@ -122,6 +123,9 @@ export function ReviewForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const removing=useRef(false);
+  const lifetime=useRef<AbortController|null>(null);
+  useEffect(()=>{const c=new AbortController();lifetime.current=c;return()=>c.abort();},[type,targetId,existing?.id]);
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -148,12 +152,14 @@ export function ReviewForm({
   };
 
   const remove = async () => {
-    if (!existing) return;
-    if (!window.confirm("Supprimer définitivement votre avis ?")) return;
+    if (!existing||busy||removing.current) return;
+    removing.current=true;
+    if (!await confirmAndroidPopup({title:"Supprimer votre avis ?",message:"Supprimer définitivement votre avis ?",tone:"danger",confirmLabel:"Supprimer",signal:lifetime.current?.signal})) {removing.current=false;return;}
     setBusy(true);
     setError("");
     const { deleteMyReview } = await import("@/lib/services/reviewsClient");
     const result = await deleteMyReview(existing.id, type);
+    removing.current=false;
     setBusy(false);
     if (!result.success) {
       setError(result.error || "Suppression impossible.");

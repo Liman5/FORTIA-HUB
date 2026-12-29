@@ -11,3 +11,10 @@
 :global(html.dark) .trigger{border-color:#38516e;background:#20344c;color:#f1f5fb}:global(html.dark) .trigger:hover,:global(html.dark) .trigger[aria-expanded=true]{background:#2d465f}
 :global(html.dark) .popup{--menu-bg:#15263b;--menu-ink:#f2f6fc;--menu-muted:#b7c9dc;--menu-edge:#384e67;--menu-hover:#263e58;--menu-danger:#ffb4bb;color-scheme:dark}
 @media(prefers-reduced-motion:no-preference){.popup[open]{animation:reveal .13s ease-out}@keyframes reveal{from{opacity:0;translate:0 3px}to{opacity:1;translate:0 0}}}
+
+:global(html[data-android="true"]) .popup{border-radius:22px;padding:8px;width:min(320px,calc(100vw - 24px));border-color:var(--fa-line);background:var(--fa-surface);color:var(--fa-ink);box-shadow:0 18px 50px #07172b40}
+:global(html[data-android="true"]) .popup::backdrop{background:#07172b50;backdrop-filter:blur(2px)}
+:global(html[data-android="true"]) .header{padding:4px 8px 8px;font-size:14px}
+:global(html[data-android="true"]) .close{height:44px;width:44px;border-radius:14px;background:var(--fa-soft)}
+:global(html[data-android="true"]) .list>a,:global(html[data-android="true"]) .list>button{min-height:48px;font-size:14px;border-radius:12px;padding:10px}
+:global(html[data-android="true"]) .trigger{min-height:44px;border-radius:14px}

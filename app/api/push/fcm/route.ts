@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/services/authSession";
 import { prisma } from "@/lib/prisma";
 import { isFcmConfigured } from "@/lib/services/fcmPush";
+import { storedFcmUserAgent } from "@/lib/server/mobileUpdate";
 
 export const dynamic = "force-dynamic";
 
@@ -40,12 +41,12 @@ export async function POST(request: NextRequest) {
         userId: currentUser.id,
         token,
         platform: String(body?.platform || "web").slice(0, 20),
-        userAgent: String(request.headers.get("user-agent") || "").slice(0, 300),
+        userAgent: storedFcmUserAgent(request.headers.get("user-agent") || "", String(body?.platform || "web").slice(0, 20), body?.versionCode),
       },
       update: {
         userId: currentUser.id,
         platform: String(body?.platform || "web").slice(0, 20),
-        userAgent: String(request.headers.get("user-agent") || "").slice(0, 300),
+        userAgent: storedFcmUserAgent(request.headers.get("user-agent") || "", String(body?.platform || "web").slice(0, 20), body?.versionCode),
       },
       select: { id: true },
     });

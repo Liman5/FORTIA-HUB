@@ -71,6 +71,17 @@ test("Native registration is deduplicated, associated through the server, then d
     assert.equal(await registerNativePush(),false);
     assert.equal(values.size,0);
     assert.equal(listeners.size,0);
+    // Previous APKs send no FortiaBuild marker, but App.getInfo reports the
+    // true installed build, including older 1.0.6.
+    Object.assign(replacements.window.Capacitor.Plugins, {
+      App: { getInfo: async () => ({ id: "com.fortiahub.app", build: "7", version: "1.0.6" }) }
+    });
+    setNativePushOwner("user-test");
+    assert.equal(await registerNativePush(), true);
+    const withBuild = recorded.filter(r=>r.method==="POST").at(-1);
+    assert.deepEqual(JSON.parse(withBuild!.body!),{token,platform:"android",versionCode:7});
+    assert.equal(detachNativePushForLogout(),token);
+    await disconnectNativePush(false);
   } finally {
     setNativePushOwner(null);
     for (const key of Object.keys(replacements)) {

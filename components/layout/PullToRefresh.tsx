@@ -3,6 +3,7 @@
 import {useEffect,useRef,useState,type ReactNode} from "react";
 import {ArrowDown,RefreshCw} from "lucide-react";
 import styles from "./PullToRefresh.module.css";
+import { confirmAndroidPopup } from "../ui/AndroidPopup";
 
 const THRESHOLD=64;
 const MAX_PULL=96;
@@ -38,6 +39,7 @@ export function PullToRefresh({children,pathname,enabled}:{children:ReactNode;pa
     let touch:{id:number;x:number;y:number;pull:number;dragging:boolean}|null=null;
     let busy=false;
     let reloadTimer:number|undefined;
+    const lifetime=new AbortController();
     function reset(){touch=null;setDistance(0);}
     function sync(){
       if(coarse.matches)root.setAttribute("data-fortia-pull","");
@@ -66,15 +68,17 @@ export function PullToRefresh({children,pathname,enabled}:{children:ReactNode;pa
       touch.pull=Math.min(MAX_PULL,Math.max(0,dy*.55));
       setDistance(touch.pull);
     }
-    function end(e:TouchEvent){
+    async function end(e:TouchEvent){
       if(!touch)return;
       const ended=Array.from(e.changedTouches).some(p=>p.identifier===touch?.id);
       if(!ended)return;
       const release=touch.dragging&&touch.pull>=THRESHOLD&&atTop()&&e.touches.length===0;
       reset();
       if(!release||busy)return;
-      if(dirty.current&&!window.confirm("Actualiser cette page ? Les modifications non enregistrées peuvent être perdues."))return;
-      busy=true;setRefreshing(true);setDistance(THRESHOLD);
+      busy=true;
+      if(dirty.current&&!await confirmAndroidPopup({title:"Actualiser cette page ?",message:"Actualiser cette page ? Les modifications non enregistrées peuvent être perdues.",tone:"info",confirmLabel:"Actualiser",signal:lifetime.signal})){busy=false;return;}
+      if(lifetime.signal.aborted)return;
+      setRefreshing(true);setDistance(THRESHOLD);
       reloadTimer=window.setTimeout(()=>window.location.reload(),240);
     }
     sync();coarse.addEventListener("change",sync);
@@ -83,6 +87,7 @@ export function PullToRefresh({children,pathname,enabled}:{children:ReactNode;pa
     el.addEventListener("touchend",end,{passive:true});
     el.addEventListener("touchcancel",reset,{passive:true});
     return()=>{
+      lifetime.abort();
       if(reloadTimer!==undefined)clearTimeout(reloadTimer);
       coarse.removeEventListener("change",sync);root.removeAttribute("data-fortia-pull");
       el.removeEventListener("touchstart",start);el.removeEventListener("touchmove",move);

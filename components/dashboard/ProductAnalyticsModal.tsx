@@ -1,5 +1,6 @@
 "use client";
 
+import { useAndroidOverlay } from "../ui/useAndroidOverlay";
 import React, { useEffect, useMemo, useState } from "react";
 import { X, Loader2, Eye, MousePointerClick, ShoppingCart, Wallet } from "lucide-react";
 import type { ProductAnalytics } from "@/lib/data/analyticsTypes";
@@ -22,6 +23,7 @@ export function ProductAnalyticsModal({
   productId: string;
   onClose: () => void;
 }) {
+  const panelRef=useAndroidOverlay<HTMLDivElement>(onClose);
   const { siteContent } = useAppStore();
   const money = useDisplayMoneyConfig(siteContent);
   const [data, setData] = useState<ProductAnalytics | null>(null);
@@ -55,9 +57,11 @@ export function ProductAnalyticsModal({
   }, [data, metric]);
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/70 p-3 sm:p-6">
+    <div className="fortia-android-popup-overlay fixed inset-0 z-[80] flex items-center justify-center bg-black/70 p-3 sm:p-6">
       <div
-        className="ibx-card relative max-h-[90vh] w-full max-w-3xl overflow-y-auto p-4 sm:p-5"
+        className="fortia-android-analytics-panel ibx-card relative max-h-[90vh] w-full max-w-3xl overflow-y-auto p-4 sm:p-5"
+        ref={panelRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label="Statistiques du produit"

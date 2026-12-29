@@ -1,4 +1,5 @@
 "use client";
+import { readInstalledBuild } from "./mobileUpdate";
 
 type Permission = NotificationPermission | "unsupported";
 export type NativeListener = { remove(): Promise<void> | void };
@@ -19,7 +20,8 @@ type NativeEvent = {
   error?: string;
   canGoBack?: boolean;
   isActive?: boolean;
-  notification?: { data?: { url?: string } };
+  data?: { url?: string; kind?: string; tag?: string };
+  notification?: { data?: { url?: string; kind?: string; tag?: string } };
 };
 type NativePush = {
   addListener(event: string, callback: (value: NativeEvent) => void): ListenerResult;
@@ -32,6 +34,7 @@ type NativePush = {
 type NativeApp = {
   addListener: NativePush["addListener"];
   exitApp(): Promise<void>;
+  getInfo?(): Promise<{ id: string; build: string; version: string }>;
 };
 type Plugins = { App?: NativeApp; PushNotifications?: NativePush };
 export const nativeInboxEvent = "fortia:native-push-received";
@@ -157,10 +160,23 @@ export function registerNativePush(): Promise<boolean> {
       const result = await value;
       if (!result || !current()) return false;
       storeToken(result);
+      const app = nativePlugins()?.App;
+      let versionCode: number | null = null;
+      if (app?.getInfo) {
+        let buildTimer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          versionCode = readInstalledBuild(await Promise.race([
+            app.getInfo(),
+            new Promise<null>(resolve => { buildTimer = setTimeout(() => resolve(null), 1500); }),
+          ]));
+        } catch { /* Registration must continue even if native metadata is unavailable. */ }
+        finally { if (buildTimer !== undefined) clearTimeout(buildTimer); }
+      }
+      if (!current()) return false;
       const response = await fetch("/api/push/fcm", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token: result, platform: "android" }),
+        body: JSON.stringify({ token: result, platform: "android", ...(versionCode !== null ? { versionCode } : {}) }),
         signal: controller.signal,
       });
       return response.ok && current();

@@ -1,5 +1,6 @@
 "use client";
 
+import { useAndroidOverlay } from "../ui/useAndroidOverlay";
 import React, { useMemo, useState } from "react";
 import { X, Copy, Check, Download, QrCode } from "lucide-react";
 import { encodeQrCode, qrCodeToSvg } from "@/lib/utils/qrCode";
@@ -17,6 +18,7 @@ interface StoreQrCodeProps {
  * et la boutique en ligne.
  */
 export function StoreQrCode({ storeName, path, onClose }: StoreQrCodeProps) {
+  const panelRef=useAndroidOverlay<HTMLDivElement>(onClose);
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState("");
 
@@ -72,9 +74,11 @@ export function StoreQrCode({ storeName, path, onClose }: StoreQrCodeProps) {
   };
 
   return (
-    <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/70 p-3 sm:p-6">
+    <div className="fortia-android-popup-overlay fixed inset-0 z-[90] flex items-center justify-center bg-black/70 p-3 sm:p-6">
       <div
-        className="relative w-full max-w-lg overflow-hidden rounded-2xl border border-slate-700 bg-[#011D46] text-white shadow-2xl"
+        className="fortia-android-qr-panel relative w-full max-w-lg overflow-hidden rounded-2xl border border-slate-700 bg-[#011D46] text-white shadow-2xl"
+        ref={panelRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={`QR code de la boutique ${storeName}`}

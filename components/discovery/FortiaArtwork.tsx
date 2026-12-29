@@ -1,5 +1,21 @@
-import { useId, type ReactNode } from "react";
+"use client";
+
+import { useId, useSyncExternalStore, type ReactNode } from "react";
 import { fortiaMotif, type FortiaArtKind, type FortiaMotif } from "@/lib/data/fortiaArtwork";
+
+// Only explicitly opted-in artwork slots change in the native Android shell.
+type MobileArtworkVariant = "category" | "formation" | "digital-shop" | "services" | "gift";
+function subscribeNativeArtwork() { return () => {}; } // The native UA cannot change within this document.
+function readNativeArtwork() { return typeof navigator !== "undefined" && navigator.userAgent.includes("FortiaAndroid/"); }
+function readServerArtwork() { return false; }
+const mobileCategoryArtwork: Record<FortiaMotif, string> = {
+  chip: "chip", laptop: "laptop", briefcase: "business", megaphone: "megaphone",
+  calculator: "calculator", palette: "palette", sheet: "sheet", video: "video",
+  book: "book", calendar: "calendar", code: "code", languages: "languages",
+  shop: "shop", camera: "camera", project: "project", gift: "gift",
+  pdf: "book", slides: "layers", archive: "digital-shop", headphones: "video",
+  template: "layers", layers: "layers", document: "book", coin: "coin",
+};
 
 const colors: Record<FortiaMotif, [string, string, string, string]> = {
   chip: ["#e0ebff", "#8faff6", "#4168b8", "#183871"],
@@ -29,12 +45,17 @@ const colors: Record<FortiaMotif, [string, string, string, string]> = {
 };
 
 export function FortiaArtwork({
-  label, slug, kind = "category", format, className,
+  label, slug, kind = "category", format, className, mobileArtwork,
 }: {
-  label: string; slug?: string | null; kind?: FortiaArtKind; format?: string | null; className?: string;
+  label: string; slug?: string | null; kind?: FortiaArtKind; format?: string | null; className?: string; mobileArtwork?: MobileArtworkVariant;
 }) {
   const motif = fortiaMotif({ label, slug, kind, format });
   const id = useId();
+  const native = useSyncExternalStore(subscribeNativeArtwork, readNativeArtwork, readServerArtwork);
+  if (native && mobileArtwork) {
+    const asset = mobileArtwork === "category" ? mobileCategoryArtwork[motif] : mobileArtwork;
+    return <img className={className} src={"/fortia-mobile-art/" + asset + ".svg"} alt="" aria-hidden="true" width={120} height={100} decoding="async" />;
+  }
   const [tint, light, mid, ink] = colors[motif];
   const fill = "url(#" + id + "-material)";
   const paper = "#fdfbff";

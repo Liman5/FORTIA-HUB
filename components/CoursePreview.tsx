@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Film, Play, ChevronUp, Trash2, UploadCloud } from "lucide-react";
 import { COURSE_PREVIEW_MAX_BYTES, COURSE_PREVIEW_MAX_SECONDS } from "@/lib/data/coursePreviewPolicy";
 import styles from "./CoursePreview.module.css";
+import { confirmAndroidPopup } from "./ui/AndroidPopup";
 
 function previewEndpoint(courseId: string) {
   return "/api/academy/previews/" + encodeURIComponent(courseId);
@@ -67,6 +68,9 @@ export function CourseEditorPreview({ courseId }: { courseId: string | null }) {
   const [phase, setPhase] = useState<"prepare" | "transfer" | "verify" | "remove" | "">("");
   const [feedback, setFeedback] = useState<{ error: boolean; message: string } | null>(null);
   const endpoint = courseId ? previewEndpoint(courseId) : "";
+  const removing=useRef(false);
+  const lifetime=useRef<AbortController|null>(null);
+  useEffect(()=>{const c=new AbortController();lifetime.current=c;return()=>c.abort();},[endpoint]);
 
   useEffect(() => {
     if (!endpoint) return;
@@ -112,7 +116,9 @@ export function CourseEditorPreview({ courseId }: { courseId: string | null }) {
   }
 
   async function remove() {
-    if (!courseId || phase || !window.confirm("Retirer la démo de cette formation ? Les leçons restent intactes.")) return;
+    if (!courseId || phase || removing.current) return;
+    removing.current=true;
+    if(!await confirmAndroidPopup({title:"Retirer la démo ?",message:"Retirer la démo de cette formation ? Les leçons restent intactes.",tone:"danger",confirmLabel:"Retirer",signal:lifetime.current?.signal})){removing.current=false;return;}
     setPhase("remove"); setFeedback(null);
     try {
       await requestPreview(endpoint, { action: "remove" });
@@ -120,7 +126,7 @@ export function CourseEditorPreview({ courseId }: { courseId: string | null }) {
       setFeedback({ error: false, message: "La démo a été retirée." });
     } catch (error) {
       setFeedback({ error: true, message: error instanceof Error ? error.message : "Impossible de retirer la démo." });
-    } finally { setPhase(""); }
+    } finally { removing.current=false;setPhase(""); }
   }
 
   return <section id="cours-demo" className={styles.editorCard} aria-labelledby={input + "-title"}>

@@ -23,10 +23,10 @@ export function buildAcademyCategoryUrl(slug: string): string {
 }
 
 const quickLinks = [
-  { href: "/academy", label: "Formations", detail: "Apprendre", art: "Développement personnel", slug: "developpement-personnel", tone: "blue" },
-  { href: "/marketplace", label: "Produits numériques", detail: "Télécharger", art: "Commerce", slug: "commerce", tone: "mint" },
-  { href: "/services", label: "Services", detail: "Commander", art: "Business", slug: "business", tone: "lilac" },
-  { href: "/gratuit", label: "Gratuit", detail: "Accès libre", art: "Ressources", slug: "gratuit", tone: "sand" },
+  { href: "/academy", label: "Formations", detail: "Apprendre", art: "Développement personnel", slug: "developpement-personnel", tone: "blue", mobileArtwork: "formation" },
+  { href: "/marketplace", label: "Produits numériques", detail: "Télécharger", art: "Commerce", slug: "commerce", tone: "mint", mobileArtwork: "digital-shop" },
+  { href: "/services", label: "Services", detail: "Commander", art: "Business", slug: "business", tone: "lilac", mobileArtwork: "services" },
+  { href: "/gratuit", label: "Gratuit", detail: "Accès libre", art: "Ressources", slug: "gratuit", tone: "sand", mobileArtwork: "gift" },
 ] as const;
 
 const resources = [
@@ -236,7 +236,7 @@ function CategoryTiles({ entries, href, label }: { entries: { id: string; label:
       {entries.map((category) => (
         <Link href={href(category.id)} key={category.id} className={styles.categoryTile}>
           <span className={styles.categoryArt}>
-            {category.image ? <img src={category.image} alt="" loading="lazy" /> : <FortiaArtwork label={category.label} slug={category.id} kind="category" />}
+            {category.image ? <img src={category.image} alt="" loading="lazy" /> : <FortiaArtwork label={category.label} slug={category.id} kind="category" mobileArtwork="category" />}
           </span>
           <span>{category.label}</span>
           <small>{category.count} {label === "catégories de formation" ? (category.count === 1 ? "formation" : "formations") : (category.count === 1 ? "ressource" : "ressources")}</small>
@@ -293,7 +293,7 @@ export function HomePage() {
         <nav aria-label="Explorer Fortia Hub" className={styles.shortcuts}>
           {quickLinks.map((shortcut) => (
             <Link key={shortcut.href} href={shortcut.href} className={styles.shortcut} data-tone={shortcut.tone}>
-              <FortiaArtwork label={shortcut.art} slug={shortcut.slug} kind="category" className={styles.shortcutArt} />
+              <FortiaArtwork label={shortcut.art} slug={shortcut.slug} kind="category" className={styles.shortcutArt} mobileArtwork={shortcut.mobileArtwork} />
               <span><strong>{shortcut.label}</strong><small>{shortcut.detail}</small></span>
             </Link>
           ))}
@@ -388,7 +388,7 @@ export function HomePage() {
               <Rail label="les ressources numériques">
                 {resourceTiles.map((tile) => (
                   <Link href={"/marketplace/ressources?type=" + encodeURIComponent(tile.type)} key={tile.type} className={styles.categoryTile}>
-                    <span className={styles.categoryArt}><FortiaArtwork label={tile.label} kind="product" format={tile.type} /></span>
+                    <span className={styles.categoryArt}><FortiaArtwork label={tile.label} kind="product" format={tile.type} mobileArtwork="category" /></span>
                     <span>{tile.label}</span>
                     <small>{tile.price === 0 ? "Gratuit" : "Dès " + formatPricePair(tile.price ?? 0, money).primary}</small>
                   </Link>

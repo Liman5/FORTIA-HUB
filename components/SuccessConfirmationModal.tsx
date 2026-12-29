@@ -3,6 +3,7 @@
 import React from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { CheckCircle2 } from "lucide-react";
+import { androidPopupActive, nativeDialogBack } from "./ui/AndroidPopup";
 
 interface SuccessConfirmationModalProps {
   isOpen: boolean;
@@ -21,6 +22,9 @@ export const SuccessConfirmationModal: React.FC<SuccessConfirmationModalProps> =
   title,
   message,
 }) => {
+  const [android, setAndroid] = React.useState(false);
+  React.useEffect(() => { setAndroid(androidPopupActive()); }, []);
+  if (android) return isOpen ? <AndroidSuccess onClose={onClose} title={title} message={message} /> : null;
   return (
     <AnimatePresence>
       {isOpen && (
@@ -63,3 +67,34 @@ export const SuccessConfirmationModal: React.FC<SuccessConfirmationModalProps> =
     </AnimatePresence>
   );
 };
+
+function AndroidSuccess({onClose,title,message}: Omit<SuccessConfirmationModalProps,"isOpen">) {
+  const ref=React.useRef<HTMLDialogElement>(null);
+  const closeRef=React.useRef(onClose);
+  closeRef.current=onClose;
+  React.useEffect(()=>{
+    const dialog=ref.current;
+    if(!dialog)return;
+    const previous=document.activeElement instanceof HTMLElement?document.activeElement:null;
+    if(!dialog.open)dialog.showModal();
+    dialog.querySelector("button")?.focus({preventScroll:true});
+    const stop=nativeDialogBack(dialog,()=>closeRef.current());
+    return ()=>{
+      stop();
+      if(dialog.open)dialog.close();
+      if(previous?.isConnected)previous.focus({preventScroll:true});
+    };
+  },[]);
+  return <dialog ref={ref} className="fortia-android-popup" data-tone="success" aria-label={title} onCancel={event=>{event.preventDefault();onClose();}} onClick={event=>{
+    if(event.target!==event.currentTarget)return;
+    const bounds=event.currentTarget.getBoundingClientRect();
+    if(event.clientX<bounds.left||event.clientX>bounds.right||event.clientY<bounds.top||event.clientY>bounds.bottom)onClose();
+  }}>
+    <div className="fortia-android-popup-panel">
+      <span className="fortia-android-popup-emblem" aria-hidden="true">✓</span>
+      <h2>{title}</h2>
+      <p>{message}</p>
+      <div className="fortia-android-popup-actions"><button type="button" className="fortia-android-popup-primary" onClick={onClose}>Compris</button></div>
+    </div>
+  </dialog>;
+}

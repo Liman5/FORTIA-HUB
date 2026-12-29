@@ -1,6 +1,7 @@
 "use client";
 import React from "react";
 import { LogOut, ShieldCheck, X } from "lucide-react";
+import { nativeDialogBack } from "../ui/AndroidPopup";
 import styles from "./LogoutConfirmDialog.module.css";
 
 export const logoutConfirmationEvent = "fortia:logout-confirmation";
@@ -17,7 +18,9 @@ export function LogoutConfirmDialog({ onCancel, onConfirm }: { onCancel:()=>void
     if(!element)return;
     if(!element.open)element.showModal();
     cancelButton.current?.focus();
+    const stopBack=nativeDialogBack(element,onCancel);
     return ()=>{
+      stopBack();
       if(element.open)element.close();
       if(previouslyFocused?.isConnected)previouslyFocused.focus();
     };

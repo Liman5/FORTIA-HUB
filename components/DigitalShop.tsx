@@ -229,12 +229,12 @@ export const DigitalShop: React.FC<DigitalShopProps> = ({
         {categories.length > 0 && (
           <div className={styles.categories} role="group" aria-label="Catégories des produits numériques">
             <button className={styles.tile} type="button" aria-pressed={!selectedCategory} onClick={() => handleCategorySelect("")}>
-              <FortiaArtwork label="Tout le catalogue" kind="product" className={styles.tileArtwork} />
+              <FortiaArtwork label="Tout le catalogue" kind="product" className={styles.tileArtwork} mobileArtwork="category" />
               <span>Tout le catalogue</span>
             </button>
             {categories.map((item) => (
               <button className={styles.tile} type="button" key={item.slug} aria-pressed={selectedCategory === item.slug} onClick={() => handleCategorySelect(item.slug)}>
-                <FortiaArtwork label={item.label} slug={item.slug} className={styles.tileArtwork} />
+                <FortiaArtwork label={item.label} slug={item.slug} className={styles.tileArtwork} mobileArtwork="category" />
                 <span>{item.label}<small className={styles.tileCount}>{item.count} produit{item.count > 1 ? "s" : ""}</small></span>
               </button>
             ))}

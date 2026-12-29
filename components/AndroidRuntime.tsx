@@ -2,6 +2,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/lib/store/domains/contexts";
 import { getNotifSettings } from "@/lib/services/appNotifications";
+import { AndroidUpdateManager } from "./AndroidUpdateManager";
+import { isMobileUpdateNotice, nativeUpdateEvent } from "@/lib/services/mobileUpdate";
 import {
   isNativeAndroid, nativePlugins, nativePushAvailable, nativeNotificationUrl, nativeInboxEvent,
   readNativePermission, registerNativePush, setNativePushOwner,
@@ -53,14 +55,19 @@ export function AndroidRuntime() {
       track(() => app.addListener("appStateChange", event => {
         if (!event.isActive) return;
         update();
+        window.dispatchEvent(new Event("fortia:native-foreground"));
         void readNativePermission().then(permission => {
           if (!disposed && ownerRef.current && permission === "granted" && getNotifSettings().enabled)
             void registerNativePush();
         });
       }));
     }
-    if (push) track(() => push.addListener("pushNotificationReceived", () => { if(ownerRef.current)window.dispatchEvent(new Event(nativeInboxEvent)); }));
+    if (push) track(() => push.addListener("pushNotificationReceived", event => {
+      if (isMobileUpdateNotice(event.data || event.notification?.data)) window.dispatchEvent(new Event(nativeUpdateEvent));
+      if (ownerRef.current) window.dispatchEvent(new Event(nativeInboxEvent));
+    }));
     if (push) track(() => push.addListener("pushNotificationActionPerformed", event => {
+      if (isMobileUpdateNotice(event.notification?.data || event.data)) { window.dispatchEvent(new Event(nativeUpdateEvent)); return; }
       const target = nativeNotificationUrl(event.notification?.data?.url);
       if (!target) return;
       // Cold-start taps can arrive before server session verification completes.
@@ -87,9 +94,8 @@ export function AndroidRuntime() {
     return () => { live = false; };
   }, [owner, sessionChecking]);
 
-  if (!offline) return null;
-  return <aside role="status" className="fixed z-[110] left-3 right-3 bottom-24 mx-auto max-w-md bg-[#061e41] text-white rounded-xl shadow-lg p-3 text-sm flex items-center justify-between">
+  return <><AndroidUpdateManager />{offline && <aside role="status" className="fixed z-[110] left-3 right-3 bottom-24 mx-auto max-w-md bg-[#061e41] text-white rounded-xl shadow-lg p-3 text-sm flex items-center justify-between">
     <a href="/offline-library.html" className="font-bold text-amber-300">Hors connexion · Ouvrir mes supports téléchargés</a>
     <button aria-label="Fermer" className="px-3" onClick={() => show(false)}>×</button>
-  </aside>;
+  </aside>}</>;
 }

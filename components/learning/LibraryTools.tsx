@@ -2,6 +2,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Archive, ArchiveRestore, Download, Ellipsis, FolderX, Play, Trash2, X } from "lucide-react";
 import menu from "./CourseActions.module.css";
+import { alertAndroidPopup, confirmAndroidPopup, nativeDialogBack } from "../ui/AndroidPopup";
 import { listOffline, deleteLessonOffline, loadOfflineVideoUrl, type LoadedOfflineVideo, type OfflineListRecord } from "@/lib/services/offlineVideo";
 import { activeOfflineOwner, offlineLeaseState, verifiedOfflineOwner, OFFLINE_LEASE_EVENT } from "@/lib/services/offlineSession";
 import { weight } from "@/lib/data/studio";
@@ -13,6 +14,9 @@ export function LibraryTools({owner,mode,change}:{owner:string;mode:string;chang
   const [current,play]=useState<LoadedOfflineVideo&{key:string;started:number;owner:string}>();
   const [msg,report]=useState("");
   const [busy,busyWith]=useState("");
+  const removingRef=useRef(false);
+  const popupLifetime=useRef<AbortController|null>(null);
+  useEffect(()=>{const c=new AbortController();popupLifetime.current=c;return()=>c.abort();},[owner]);
   useEffect(()=>{
     let live=true;
     const update=()=>{
@@ -44,9 +48,11 @@ export function LibraryTools({owner,mode,change}:{owner:string;mode:string;chang
     }catch(e){report((e as Error).message)}finally{busyWith("");}
   };
   const remove=async(r:OfflineListRecord)=>{
-    if(busy||!confirm("Supprimer uniquement cette copie sur cet appareil ?"))return;
-    try{await deleteLessonOffline(owner,r.courseId,r.lessonId);play(undefined);set(items.filter(x=>x.key!==r.key));}
-    catch(e){report((e as Error).message);}
+    if(busy||removingRef.current)return;
+    removingRef.current=true;busyWith(r.key);
+    try{if(!await confirmAndroidPopup({title:"Supprimer la copie locale ?", message:"Supprimer uniquement cette copie sur cet appareil ?", signal:popupLifetime.current?.signal, tone:"danger", confirmLabel:"Supprimer"}))return;
+      await deleteLessonOffline(owner,r.courseId,r.lessonId);play(undefined);set(items.filter(x=>x.key!==r.key));}
+    catch(e){report((e as Error).message);}finally{removingRef.current=false;busyWith("");}
   };
   const labels={ready:"Enregistrée",partial:"Interrompue",expired:"Expirée",broken:"Indisponible",unverified:"À renouveler en ligne"};
   return <div className={library.scope}><div className={library.modes} role="group" aria-label="Filtrer les formations">{["En cours","Archives","Hors connexion"].map(t=><button type="button" key={t} aria-pressed={mode===t} onClick={()=>{play(undefined);change(t)}}>{t}</button>)}</div>
@@ -73,6 +79,8 @@ export function CourseActions({id,owner,title,href,archived,changed}:{id:string;
   const [opened,setOpened]=useState(false);
   const [busy,setBusy]=useState(false);
   const busyRef=useRef(false);
+  const popupLifetime=useRef<AbortController|null>(null);
+  useEffect(()=>{const c=new AbortController();popupLifetime.current=c;return()=>c.abort();},[owner,id]);
 
   function place(){
     const panel=dialog.current,button=trigger.current;
@@ -97,22 +105,23 @@ export function CourseActions({id,owner,title,href,archived,changed}:{id:string;
   }
   useEffect(()=>{
     if(!opened)return;
+    const stopBack=dialog.current?nativeDialogBack(dialog.current,close):()=>{};
     window.addEventListener("resize",place);window.visualViewport?.addEventListener("resize",place);
     window.addEventListener("scroll",place,{passive:true});
-    return()=>{window.removeEventListener("resize",place);window.visualViewport?.removeEventListener("resize",place);window.removeEventListener("scroll",place);};
+    return()=>{stopBack();window.removeEventListener("resize",place);window.visualViewport?.removeEventListener("resize",place);window.removeEventListener("scroll",place);};
   },[opened]);
 
   async function update(state:string){
     close();
     if(busyRef.current)return;
-    if(state==="hidden"&&(!confirm("Voulez-vous supprimer définitivement cette formation de votre bibliothèque ? La carte disparaîtra. Vos droits, votre progression et vos reçus seront conservés.")||prompt("Saisissez le titre exact : "+title)!==title))return;
     busyRef.current=true;setBusy(true);
-    try{const r=await fetch("/api/academy/library",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({owner,course:id,state,title})});if(!r.ok)throw Error();changed(state)}catch{alert("Modification non enregistrée. Réessayez en ligne.")}finally{busyRef.current=false;setBusy(false);}
+    try{if(state==="hidden"&&!await confirmAndroidPopup({title:"Supprimer de la bibliothèque ?",message:"Voulez-vous supprimer définitivement cette formation de votre bibliothèque ? La carte disparaîtra. Vos droits, votre progression et vos reçus seront conservés.",tone:"danger", confirmLabel:"Supprimer",exactText:title,signal:popupLifetime.current?.signal}))return;
+    const r=await fetch("/api/academy/library",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({owner,course:id,state,title})});if(!r.ok)throw Error();changed(state)}catch{await alertAndroidPopup({title:"Modification non enregistrée",message:"Modification non enregistrée. Réessayez en ligne.",signal:popupLifetime.current?.signal,tone:"danger"})}finally{busyRef.current=false;setBusy(false);}
   }
   async function removeLocal(){
-    close();if(busyRef.current||!confirm("Retirer les copies de cet appareil ?"))return;
+    close();if(busyRef.current)return;
     busyRef.current=true;setBusy(true);
-    try{for(const r of await listOffline(owner,id))await deleteLessonOffline(owner,id,r.lessonId)}catch(e){alert((e as Error).message)}finally{busyRef.current=false;setBusy(false);}
+    try{if(!await confirmAndroidPopup({title:"Retirer les copies ?",message:"Retirer les copies de cet appareil ?",signal:popupLifetime.current?.signal,tone:"danger",confirmLabel:"Retirer"}))return;for(const r of await listOffline(owner,id))await deleteLessonOffline(owner,id,r.lessonId)}catch(e){await alertAndroidPopup({title:"Action impossible",message:(e as Error).message,signal:popupLifetime.current?.signal,tone:"danger"})}finally{busyRef.current=false;setBusy(false);}
   }
   return <>
     <button type="button" ref={trigger} className={menu.trigger} aria-haspopup="dialog" aria-expanded={opened} aria-label={"Actions : "+title} disabled={busy} onClick={show}><Ellipsis size={19} aria-hidden="true"/> Actions</button>

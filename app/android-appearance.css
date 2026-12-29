@@ -19,3 +19,55 @@ html[data-android="true"] .fortia-app-shell{
   background:var(--fa-bg)!important;color:var(--fa-ink);
 }
 html[data-android="true"] .fortia-app-shell main{min-width:0}
+
+/* Explicitly opted-in Android dialogs; no effect on browser/PWA. */
+html[data-android="true"] .fortia-android-popup {
+  position:fixed; inset:0; margin:auto; width:min(420px,calc(100% - 28px)); max-width:none;
+  max-height:calc(100dvh - max(32px,env(safe-area-inset-top)) - max(32px,env(safe-area-inset-bottom)));
+  padding:0; overflow:auto; overscroll-behavior:contain; border:1px solid var(--fa-line);
+  border-radius:26px; background:var(--fa-surface); color:var(--fa-ink);
+  box-shadow:0 24px 64px #06173355; color-scheme:light;
+}
+html.dark[data-android="true"] .fortia-android-popup {color-scheme:dark}
+html[data-android="true"] .fortia-android-popup::backdrop {background:#07172ba6;backdrop-filter:blur(3px)}
+html[data-android="true"] .fortia-android-popup-panel {padding:24px 20px 20px;text-align:center}
+html[data-android="true"] .fortia-android-popup-emblem {
+  display:grid;place-items:center;width:66px;height:66px;margin:0 auto 16px;border-radius:22px;
+  background:linear-gradient(145deg,#ffdf89,#d19a31);color:#102b49;font-size:36px;font-weight:900;
+  box-shadow:inset 0 2px 4px #ffffff80,inset 0 -3px 7px #744b1460,0 8px 14px #c18f4236;
+}
+html[data-android="true"] .fortia-android-popup[data-tone="danger"] .fortia-android-popup-emblem {background:linear-gradient(145deg,#ffdbd7,#fca3a8);color:#8a2030}
+html[data-android="true"] .fortia-android-popup[data-tone="success"] .fortia-android-popup-emblem {background:linear-gradient(145deg,#cef8db,#68c99a);color:#155b3e}
+html[data-android="true"] .fortia-android-popup h2 {margin:0;font-size:21px;line-height:1.2;font-weight:850;color:var(--fa-ink);overflow-wrap:anywhere;text-wrap:balance}
+html[data-android="true"] .fortia-android-popup p {margin:12px 0 20px;font-size:14px;line-height:1.55;color:var(--fa-muted);overflow-wrap:anywhere}
+html[data-android="true"] .fortia-android-popup label {display:block;text-align:left;font-size:13px;font-weight:700;overflow-wrap:anywhere}
+html[data-android="true"] .fortia-android-popup input {display:block;width:100%;max-width:100%;min-height:46px;padding:10px;margin:8px 0 16px;border:1px solid var(--fa-line);border-radius:12px;color:var(--fa-ink);background:var(--fa-soft);font-size:16px}
+html[data-android="true"] .fortia-android-popup-actions {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,125px),1fr));gap:8px}
+html[data-android="true"] .fortia-android-popup-actions button {min-height:48px;padding:10px;border-radius:14px;font-size:14px;font-weight:800;line-height:1.3;cursor:pointer}
+html[data-android="true"] .fortia-android-popup-primary {background:#e9b94f;color:#102b49;border:1px solid #d4a13c}
+html[data-android="true"] .fortia-android-popup[data-tone="danger"] .fortia-android-popup-primary {background:#a72539;color:white;border-color:#a72539}
+html[data-android="true"] .fortia-android-popup-secondary {background:var(--fa-soft);color:var(--fa-ink);border:1px solid var(--fa-line)}
+html[data-android="true"] .fortia-android-popup button:disabled {opacity:.45;cursor:not-allowed}
+html[data-android="true"] .fortia-android-popup :is(button,input):focus-visible {outline:3px solid var(--fa-accent);outline-offset:2px}
+@media(prefers-reduced-motion:no-preference){
+  html[data-android="true"] .fortia-android-popup[open]{animation:fortia-android-popup-reveal .18s ease-out}
+  @keyframes fortia-android-popup-reveal{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}
+}
+
+/* Explicit QR/analytics overlays, not a global dialog selector. */
+html[data-android="true"] .fortia-android-popup-overlay {position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:14px;background:#07172ba6;backdrop-filter:blur(3px);overflow:auto}
+html[data-android="true"] :is(.fortia-android-qr-panel,.fortia-android-analytics-panel) {
+  width:min(100%,420px);max-height:calc(100dvh - max(32px,env(safe-area-inset-top)) - max(32px,env(safe-area-inset-bottom)));
+  overflow:auto;overscroll-behavior:contain;background:var(--fa-surface);color:var(--fa-ink)!important;
+  border:1px solid var(--fa-line);border-radius:26px;box-shadow:0 24px 64px #06173355;
+}
+html[data-android="true"] .fortia-android-qr-panel :is([class*="text-slate-300"],[class*="text-slate-200"],[class*="text-slate-100"],[class*="text-white"]){color:var(--fa-ink)!important}
+html[data-android="true"] .fortia-android-qr-panel :is([class*="text-emerald-300"],[class*="text-emerald-400"]){color:#14683e!important}
+html.dark[data-android="true"] .fortia-android-qr-panel :is([class*="text-emerald-300"],[class*="text-emerald-400"]){color:#81e1ae!important}
+html[data-android="true"] .fortia-android-qr-panel :is([class*="text-amber-300"],[class*="text-red-200"],[class*="text-[#D69E25]"]){color:var(--fa-accent)!important}
+html[data-android="true"] .fortia-android-qr-panel :is([class*="bg-[#021231]"],[class*="bg-white/5"]){background:var(--fa-soft);color:var(--fa-ink);border-color:var(--fa-line)}
+html[data-android="true"] .fortia-android-qr-panel :is([class*="border-slate-700"],[class*="border-slate-800"]){border-color:var(--fa-line)}
+html[data-android="true"] .fortia-android-qr-panel :is(p,ul,span){font-size:13px;line-height:1.45}
+html[data-android="true"] :is(.fortia-android-qr-panel,.fortia-android-analytics-panel) button[aria-label="Fermer"] {height:44px;width:44px;display:grid;place-items:center;border:1px solid var(--fa-line);background:var(--fa-soft);color:var(--fa-ink);border-radius:14px}
+html[data-android="true"] .fortia-android-qr-panel button{min-height:44px;font-size:14px;border-radius:14px}
+html[data-android="true"] :is(.fortia-android-qr-panel,.fortia-android-analytics-panel) button:focus-visible{outline:3px solid var(--fa-accent);outline-offset:2px}

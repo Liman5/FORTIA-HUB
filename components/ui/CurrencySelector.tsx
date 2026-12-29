@@ -1,9 +1,10 @@
 "use client";
-import { useId, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import { useDisplayCurrency } from "@/lib/store/useDisplayCurrency";
 import { DISPLAY_CURRENCIES, DISPLAY_FX_REFERENCE_DATE, type DisplayCurrency } from "@/lib/data/currency";
 import { Coins, Info, X } from "lucide-react";
 import styles from "./CurrencySelector.module.css";
+import { nativeDialogBack } from "./AndroidPopup";
 
 export function CurrencySelector({ className = "" }: { className?: string }) {
   const { currency, setCurrency } = useDisplayCurrency();
@@ -11,6 +12,7 @@ export function CurrencySelector({ className = "" }: { className?: string }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const infoRef = useRef<HTMLButtonElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  useEffect(()=>{const dialog=dialogRef.current;if(dialog)return nativeDialogBack(dialog,()=>dialog.close());},[]);
   const openInfo = () => {
     const dialog = dialogRef.current;
     if (dialog && !dialog.open) {

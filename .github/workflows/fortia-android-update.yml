@@ -1,0 +1,67 @@
+name: Fortia Android Release Update
+on:
+  release:
+    types: [published]
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  android-update:
+    if: github.repository == 'Liman5/FORTIA-HUB' && github.event.release.prerelease == true && github.event.release.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Register verified Android release and notify outdated native devices
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          const event = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
+          const tag = event.release?.tag_name || "";
+          if (!/^v(?:0|[1-9]\d{0,3})\.(?:0|[1-9]\d{0,3})\.(?:0|[1-9]\d{0,3})-test\.[1-9]\d{0,3}$/.test(tag)) {
+            console.log("Not an Android test release. No notifications.");
+            process.exit(0);
+          }
+          const endpoint = "https://www.fortiahub.com/api/mobile/update/publish";
+          const pause = ms => new Promise(r => setTimeout(r, ms));
+          let cursor, total = 0, failed = 0, skipped = 0;
+          for (let batch = 0; batch < 150; batch++) {
+            let result;
+            for (let attempt = 0; attempt < 6; attempt++) {
+              // Request a fresh, short-lived identity for each call. Never output the token.
+              const oidcUrl = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
+              if (oidcUrl.protocol !== "https:") throw new Error("Invalid OIDC endpoint");
+              oidcUrl.searchParams.set("audience", endpoint);
+              const identity = await fetch(oidcUrl, {
+                headers: { Authorization: "Bearer " + process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN },
+                signal: AbortSignal.timeout(10000),
+              });
+              if (!identity.ok) throw new Error("OIDC identity unavailable");
+              const credential = (await identity.json()).value;
+              if (typeof credential !== "string") throw new Error("OIDC identity unavailable");
+              try {
+                const r = await fetch(endpoint, {
+                  method: "POST", headers: { Authorization: "Bearer " + credential, "Content-Type": "application/json" },
+                  body: JSON.stringify(cursor ? { cursor } : {}), redirect: "error", signal: AbortSignal.timeout(65000),
+                });
+                if (r.ok) { result = await r.json(); break; }
+                if (r.status === 401 || r.status === 400) throw new Error("Release identity or request refused");
+                console.log("Update service not ready (HTTP " + r.status + ").");
+              } catch (e) {
+                if (String(e?.message || "").includes("identity or request refused")) throw e;
+                console.log("Update service temporary failure.");
+              }
+              await pause(Math.min(30000, 5000 * (attempt + 1)));
+            }
+            if (!result?.success) throw new Error("Update service unavailable after retries");
+            total += Number(result.sent || 0); failed += Number(result.failed || 0); skipped += Number(result.skipped || 0);
+            if (!result.nextCursor) {
+              console.log("Android update: " + total + " accepted, " + failed + " attempted/failed, " + skipped + " skipped.");
+              if (failed) process.exitCode = 1;
+              break;
+            }
+            if (typeof result.nextCursor !== "string" || result.nextCursor === cursor) throw new Error("Invalid batch cursor");
+            cursor = result.nextCursor;
+            if (batch === 149) throw new Error("Batch limit reached; rerun the same workflow to continue (idempotent)");
+          }
+          NODE

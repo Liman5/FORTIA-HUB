@@ -327,7 +327,7 @@ export const CourseCatalog: React.FC<CourseCatalogProps> = ({
               aria-pressed={selectedCategory === cat.id}
               className={styles.tile}
             >
-              <FortiaArtwork label={cat.label} slug={cat.id} className={styles.tileArtwork} />
+              <FortiaArtwork label={cat.label} slug={cat.id} className={styles.tileArtwork} mobileArtwork="category" />
               <span>{cat.label}{cat.count > 0 && <small className={styles.tileCount}>{cat.count} formation{cat.count > 1 ? "s" : ""}</small>}</span>
             </button>
           ))}

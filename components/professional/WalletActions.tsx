@@ -6,6 +6,7 @@ import {professionalCanWithdraw} from "@/lib/data/professionalWorkspace";
 import {mobileMoneyProviders,normalizeMobileMoneyNumber} from "@/lib/data/walletPayout";
 import {apiWritePlatform} from "@/lib/services/platformWrite";
 import s from "./Professional.module.css";
+import { nativeDialogBack } from "../ui/AndroidPopup";
 type DialogType="withdraw"|"destination"|"conditions";
 export default function WalletActions({data,courseOnly,initialStore,initialOpen=false}:{data:ProData;courseOnly:boolean;initialStore?:string;initialOpen?:boolean}){
   const stores=data.stores.filter(store=>store.status==="active");
@@ -37,7 +38,8 @@ export default function WalletActions({data,courseOnly,initialStore,initialOpen=
     if(!mode||!el)return;
     const previous=document.activeElement instanceof HTMLElement?document.activeElement:null;
     if(!el.open)el.showModal();
-    return ()=>{if(el.open)el.close();if(previous?.isConnected)previous.focus();};
+    const stopBack=nativeDialogBack(el,close);
+    return ()=>{stopBack();if(el.open)el.close();if(previous?.isConnected)previous.focus();};
   },[mode]);
   function open(next:DialogType){resetOtp();setRequestSent(false);setMode(next);setEditing(false);setFeedback("");setOk(false);setName("");setNumber("");}
   function close(){if(!inFlight.current)setMode(null);}

@@ -87,7 +87,7 @@ export function CategoryHub({ kind }: { kind: Kind }) {
               {visible.map(item => (
                 <li key={item.id}>
                   <Link href={item.href} className={styles.item}>
-                    <FortiaArtwork label={item.label} slug={item.id} kind={kind === "resource" ? "product" : "category"} className={styles.art} />
+                    <FortiaArtwork label={item.label} slug={item.id} kind={kind === "resource" ? "product" : "category"} className={styles.art} mobileArtwork="category" />
                     <span className={styles.itemText}>
                       <strong>{item.label}</strong>
                       {item.count !== null && <small>{item.count} contenu{item.count !== 1 ? "s" : ""}</small>}

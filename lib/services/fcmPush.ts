@@ -200,3 +200,48 @@ export async function sendFcmToUser(
 
   return { sent, failed };
 }
+
+
+/** Native Android software-update event; this sender deliberately has no web payload. */
+export async function createMobileUpdateSender(versionCode: number) {
+  if (!Number.isSafeInteger(versionCode) || versionCode < 1 || versionCode > 2100000000) return null;
+  const sa = serviceAccount();
+  if (!sa || sa.projectId !== "fortia-hub") return null;
+  const accessToken = await getAccessToken(sa);
+  if (!accessToken) return null;
+  const tag = "fortia-mobile-update-" + versionCode;
+  const link = "https://www.fortiahub.com/?mobile-update=1";
+  return async (row: { id: string; token: string }): Promise<boolean> => {
+    try {
+      const response = await fetch(
+        "https://fcm.googleapis.com/v1/projects/" + sa.projectId + "/messages:send",
+        {
+          method: "POST",
+          signal: AbortSignal.timeout(5000),
+          headers: { Authorization: "Bearer " + accessToken, "Content-Type": "application/json" },
+          body: JSON.stringify({ message: {
+            token: row.token,
+            notification: { title: "Nouvelle mise à jour disponible", body: "Ouvrez Fortia Hub pour installer la dernière version." },
+            data: { url: link, tag, kind: "mobile-update", versionCode: String(versionCode) },
+            android: {
+              priority: "HIGH",
+              ttl: "86400s",
+              notification: { icon: "ic_fortia_notification", color: "#D69E25", channel_id: "fortia_updates", visibility: "PRIVATE", tag },
+            },
+          } }),
+        }
+      );
+      if (response.ok) {
+        await prisma.fcmToken.updateMany({ where: { id: row.id, token: row.token }, data: { lastUsedAt: new Date() } }).catch(() => null);
+        return true;
+      }
+      const detail = await response.text().catch(() => "");
+      if (response.status === 404 || /UNREGISTERED/i.test(detail)) {
+        await prisma.fcmToken.deleteMany({ where: { id: row.id, token: row.token } }).catch(() => null);
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  };
+}

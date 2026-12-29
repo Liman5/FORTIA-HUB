@@ -17,13 +17,16 @@ if($LASTEXITCODE){exit $LASTEXITCODE}
 $nativeCfg=Join-Path $PSScriptRoot 'android/app/src/main/assets/capacitor.config.json'
 $cfg=Get-Content -LiteralPath $nativeCfg -Raw | ConvertFrom-Json
 $firebaseConfig = 'android/app/google-services.json'
-$cfg.appendUserAgent = ' FortiaAndroid/1'
+$gradle = Get-Content -LiteralPath 'android/app/build.gradle' -Raw
+$version = [regex]::Match($gradle, '(?m)^\s*versionCode\s+([1-9][0-9]*)\s*$')
+if (!$version.Success) { throw 'versionCode Android introuvable.' }
+$cfg.appendUserAgent = ' FortiaAndroid/1 FortiaBuild/' + $version.Groups[1].Value
 if (Test-Path -LiteralPath $firebaseConfig) {
   $firebase = Get-Content -LiteralPath $firebaseConfig -Raw | ConvertFrom-Json
   if ($firebase.project_info.project_id -ne 'fortia-hub' -or -not ($firebase.client | Where-Object { $_.client_info.android_client_info.package_name -eq 'com.fortiahub.app' })) {
     throw 'Configuration Firebase incorrecte : projet fortia-hub et package com.fortiahub.app requis.'
   }
-  $cfg.appendUserAgent = ' FortiaAndroid/1 FCMReady'
+  $cfg.appendUserAgent += ' FCMReady'
 }
 [IO.File]::WriteAllText($nativeCfg,($cfg|ConvertTo-Json -Depth 10),[Text.UTF8Encoding]::new($false))
 if ($Task -eq 'sync'){exit 0}
