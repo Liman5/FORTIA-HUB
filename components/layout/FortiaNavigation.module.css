@@ -284,3 +284,20 @@
   :global(html[data-android="true"]) .bottom{inset-inline:6px;padding-inline:3px}
   :global(html[data-android="true"]) .navItem{font-size:.60rem}
 }
+
+/* Only the installed Android app opens the dedicated search surface. */
+:global(html[data-android="true"]) .nativeSearchTrigger {
+  display:flex; flex:1; align-items:center; gap:12px; min-width:0;
+  min-height:48px; padding:0 16px; border:1px solid var(--fa-line);
+  background:var(--fa-soft); border-radius:999px; color:var(--fa-muted);
+  text-align:left; font-size:.93rem; font-weight:500;
+  -webkit-tap-highlight-color:transparent;
+}
+:global(html[data-android="true"]) .nativeSearchTrigger svg { flex:none; color:var(--fa-accent); }
+:global(html[data-android="true"]) .nativeSearchTrigger span {
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+:global(html[data-android="true"]) .nativeSearchTrigger:active { background:var(--fa-selection); }
+:global(html[data-android="true"]) .nativeSearchTrigger:focus-visible {
+  outline:2px solid var(--fa-accent); outline-offset:2px;
+}

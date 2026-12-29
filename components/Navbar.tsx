@@ -4,6 +4,7 @@ import React, { useMemo, useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useTheme } from "@/lib/store/ThemeProvider";
+import { isNativeAndroid } from "@/lib/services/nativePush";
 import styles from "./layout/FortiaNavigation.module.css";
 import noticeStyles from "./NotificationCenter.module.css";
 import { isUnreadPersonal, orderNotifications, formatNotificationDate, notificationBadge } from "@/lib/data/notificationInbox";
@@ -230,7 +231,13 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         {!isLandingPage && !hideSearch && (
           <div className={styles.mobileSearch}>
-            <div className={styles.searchField}>
+            {mounted && isNativeAndroid() && onOpenSearch ? (
+              <button id="app-search-trigger-android" type="button" className={styles.nativeSearchTrigger}
+                aria-label="Rechercher une formation, un produit ou un service" aria-haspopup="dialog" onClick={onOpenSearch}>
+                <Search size={20} aria-hidden="true" />
+                <span>{searchQuery || "Formation, produit, service…"}</span>
+              </button>
+            ) : <div className={styles.searchField}>
               <Search size={17} aria-hidden="true" />
               <input
                 id="app-search-input-mobile"
@@ -244,7 +251,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 autoComplete="off"
               />
               {searchQuery && <button type="button" onClick={() => setSearchQuery("")} aria-label="Effacer la recherche"><X size={15} aria-hidden="true" /></button>}
-            </div>
+            </div>}
           </div>
         )}
       </header>

@@ -46,6 +46,7 @@ export function AndroidRuntime() {
     if (app) {
       track(() => app.addListener("backButton", event => {
         if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+        else if (!window.dispatchEvent(new Event("fortia:native-back", { cancelable: true }))) return;
         else if (event.canGoBack) history.back();
         else void app.exitApp().catch(() => {});
       }));

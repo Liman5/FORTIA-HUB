@@ -10,12 +10,13 @@
 // Navigation clavier : ↑ ↓ pour parcourir, Entrée pour ouvrir, Échap pour fermer.
 // ============================================================
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { motion, useReducedMotion } from "motion/react";
 import {
   Search,
+  ArrowLeft,
   X,
   ShoppingBag,
   Store,
@@ -28,6 +29,8 @@ import {
   ArrowRight,
   CornerDownLeft,
 } from "lucide-react";
+import { isNativeAndroid } from "@/lib/services/nativePush";
+import nativeStyles from "./SearchResultsModal.module.css";
 import { courseDetailHref } from "@/lib/data/courseLearnLink";
 import { useAppStore } from "@/lib/store/AppStore";
 import { useDisplayMoneyConfig } from "@/lib/store/useDisplayCurrency";
@@ -73,6 +76,10 @@ export function SearchResultsModal({ onClose, onNavigate }: SearchResultsModalPr
   // La SAISIE se fait dans la barre de l'EN-TÊTE (état `searchQuery` du store) :
   // ce modal ne fait qu'afficher les résultats correspondants.
   const query = searchQuery || "";
+  const native = isNativeAndroid();
+  const nativeInput = useRef<HTMLInputElement>(null);
+  const nativeSurface = useRef<HTMLDivElement>(null);
+  const [nativeViewport, setNativeViewport] = useState<{ height: number; top: number }>();
   const [activeIndex, setActiveIndex] = useState(0);
 
   // Position du modal : il commence SOUS l'en-tête (#app-header) pour que la barre
@@ -80,6 +87,7 @@ export function SearchResultsModal({ onClose, onNavigate }: SearchResultsModalPr
   const [headerOffset, setHeaderOffset] = useState(64);
 
   useEffect(() => {
+    if (native) return;
     const measure = () => {
       const header = document.getElementById("app-header");
       if (header) setHeaderOffset(Math.max(0, Math.round(header.getBoundingClientRect().bottom)));
@@ -94,11 +102,12 @@ export function SearchResultsModal({ onClose, onNavigate }: SearchResultsModalPr
       window.removeEventListener("resize", measure);
       window.removeEventListener("scroll", measure);
     };
-  }, [query]);
+  }, [query, native]);
 
   // À l'ouverture, le curseur reste dans la barre de recherche de l'en-tête
   // (utile pour le raccourci Ctrl/⌘ + K) : on ne crée aucun champ dans le modal.
   useEffect(() => {
+    if (native) return;
     const timer = window.setTimeout(() => {
       const desktop = document.getElementById("app-search-input") as HTMLInputElement | null;
       const mobile = document.getElementById("app-search-input-mobile") as HTMLInputElement | null;
@@ -106,16 +115,38 @@ export function SearchResultsModal({ onClose, onNavigate }: SearchResultsModalPr
       else if (mobile && mobile.offsetParent !== null) mobile.focus();
     }, 60);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [native]);
+
+  useLayoutEffect(() => {
+    if (!native) return;
+    // Focus during the tap's React commit, not after an animation/timer.
+    nativeInput.current?.focus({ preventScroll: true });
+    const viewport = window.visualViewport;
+    const measure = () => setNativeViewport({ height: viewport?.height ?? window.innerHeight, top: viewport?.offsetTop ?? 0 });
+    measure();
+    viewport?.addEventListener("resize", measure);
+    viewport?.addEventListener("scroll", measure);
+    window.addEventListener("resize", measure);
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      viewport?.removeEventListener("resize", measure);
+      viewport?.removeEventListener("scroll", measure);
+      window.removeEventListener("resize", measure);
+      document.body.style.overflow = previous;
+    };
+  }, [native]);
 
   const q = query.trim().toLowerCase();
   const matches = (haystack: string) => haystack.toLowerCase().includes(q);
 
   const close = () => {
+    if (native) { nativeInput.current?.blur(); document.getElementById("app-search-trigger-android")?.focus({ preventScroll: true }); }
     onClose();
   };
 
   const go = (path: string) => {
+    if (native) nativeInput.current?.blur();
     router.push(path);
     onNavigate();
   };
@@ -378,6 +409,8 @@ export function SearchResultsModal({ onClose, onNavigate }: SearchResultsModalPr
         close();
         return;
       }
+      if (native && event.target !== nativeInput.current) return;
+      if (native && event.isComposing) return;
       if (event.key === "ArrowDown") {
         event.preventDefault();
         setActiveIndex((current) => (entries.length ? (current + 1) % entries.length : 0));
@@ -391,6 +424,7 @@ export function SearchResultsModal({ onClose, onNavigate }: SearchResultsModalPr
         return;
       }
       if (event.key === "Enter") {
+        if (native && !q) { event.preventDefault(); return; }
         const entry = entries[safeIndex];
         if (entry) {
           event.preventDefault();
@@ -400,12 +434,75 @@ export function SearchResultsModal({ onClose, onNavigate }: SearchResultsModalPr
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [entries, safeIndex]);
+  }, [entries, safeIndex, native, q]);
+
+  useEffect(() => {
+    if (!native) return;
+    const back = (event: Event) => { event.preventDefault(); close(); };
+    window.addEventListener("fortia:native-back", back);
+    return () => window.removeEventListener("fortia:native-back", back);
+  }, [native, onClose]);
 
   // Rendu dans un PORTAL attaché à <body> : le modal est ainsi au-dessus de TOUT
   // (en-tête collant, barre du bas, assistant IA, bannières) et ne peut plus être
   // mélangé ou rogné par un conteneur de page.
   if (typeof document === "undefined") return null;
+
+  if (native) return createPortal(
+    <div ref={nativeSurface} className={nativeStyles.surface} role="dialog" aria-modal="true" aria-label="Recherche Fortia Hub"
+      style={nativeViewport ? { height: nativeViewport.height, top: nativeViewport.top } : undefined}
+      onKeyDown={event => {
+        if (event.key !== "Tab") return;
+        const focusable = Array.from(nativeSurface.current?.querySelectorAll<HTMLElement>("button:not([disabled]), input") || []);
+        const first = focusable[0], last = focusable.at(-1);
+        if (event.shiftKey && document.activeElement === first && last) { event.preventDefault(); last.focus(); }
+        else if (!event.shiftKey && document.activeElement === last && first) { event.preventDefault(); first.focus(); }
+      }}>
+      <header className={nativeStyles.toolbar}>
+        <button type="button" onClick={close} aria-label="Fermer la recherche" className={nativeStyles.back}>
+          <ArrowLeft size={24} aria-hidden="true" />
+        </button>
+        <div className={nativeStyles.field}>
+          <Search size={20} aria-hidden="true" />
+          <input ref={nativeInput} type="search" value={query} onChange={event => setSearchQuery(event.target.value)}
+            autoComplete="off" enterKeyHint="search" aria-label="Rechercher une formation, un produit ou un service"
+            placeholder="Rechercher sur Fortia Hub" />
+          {query && <button type="button" aria-label="Effacer la recherche" onMouseDown={event => event.preventDefault()}
+            onClick={() => { setSearchQuery(""); nativeInput.current?.focus({ preventScroll: true }); }}><X size={20} aria-hidden="true" /></button>}
+        </div>
+      </header>
+      <div className={nativeStyles.results} aria-label="Résultats de recherche">
+        <div className={nativeStyles.summary}>
+          <h2>{q ? "Résultats de recherche" : "Explorer Fortia Hub"}</h2>
+          <p aria-live="polite">{q ? total + (total > 1 ? " résultats" : " résultat") : "Formations, produits, boutiques, services et plus"}</p>
+        </div>
+        {total === 0 ? <div className={nativeStyles.empty}>
+          <span><Search size={32} aria-hidden="true" /></span>
+          <h3>Aucun résultat</h3>
+          <p>Essayez un autre mot-clé pour trouver ce que vous cherchez.</p>
+        </div> : groups.map(group => (
+          <section key={group.name} className={nativeStyles.group} aria-label={group.name}>
+            <h3><group.icon size={17} aria-hidden="true" />{group.name}</h3>
+            <div className={nativeStyles.rows}>{group.items.map(item => {
+              const index = indexOfEntry.get(item.key) ?? -1;
+              return <button key={item.key} type="button" className={nativeStyles.result}
+                data-active={q && safeIndex === index ? "true" : undefined} onClick={item.run}>
+                <span className={nativeStyles.thumbnail}>
+                  {item.image ? <img src={item.image} alt="" loading="lazy" onError={event => {event.currentTarget.style.display="none";}} /> : null}
+                  <item.groupIcon size={22} aria-hidden="true" />
+                </span>
+                <span className={nativeStyles.resultText}><strong>{item.title}</strong><small>{item.subtitle}</small></span>
+                <ArrowRight size={18} aria-hidden="true" className={nativeStyles.arrow} />
+              </button>;
+            })}</div>
+          </section>
+        ))}
+        {q && <button type="button" className={nativeStyles.seeAll} onClick={() => { setSearchQuery(query); go("/marketplace"); }}>
+          Voir tout dans la boutique <ArrowRight size={18} aria-hidden="true" />
+        </button>}
+      </div>
+    </div>, document.body
+  );
 
   return createPortal(
     <div

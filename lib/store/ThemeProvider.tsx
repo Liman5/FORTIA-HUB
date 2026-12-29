@@ -68,6 +68,11 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
     // N'écrase la préférence stockée qu'une fois celle-ci restaurée
     if (!themeRestored) return;
+    // A stable Android-only marker makes the rendered mode available to the
+    // native observer even when localStorage or Capacitor is unavailable.
+    if (navigator.userAgent.includes("FortiaAndroid/")) {
+      root.dataset.fortiaTheme = isDarkMode ? "dark" : "light";
+    }
     try {
       localStorage.setItem("fortia_theme_dark", String(isDarkMode));
     } catch (e) {}

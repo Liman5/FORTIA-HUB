@@ -13,6 +13,16 @@ import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.drawable.Drawable;
 import android.os.SystemClock;
+import android.os.Handler;
+import android.os.Looper;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebMessageCompat;
+import androidx.webkit.WebViewFeature;
+import java.util.Collections;
+import java.io.InputStream;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import android.util.Log;
 import com.getcapacitor.WebViewListener;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -36,12 +46,33 @@ public class MainActivity extends BridgeActivity {
   private ViewGroup safeContainer;
   private StatusInsetBackground safeBackground;
   private StatusInsetBackground splashBackground;
+  private View statusPanel;
+  private View navigationPanel;
+  private View navigationLeftPanel;
+  private View navigationRightPanel;
+  private String appearanceObserver;
+  private final Handler appearanceHandler = new Handler(Looper.getMainLooper());
+  private boolean appearanceActive;
+  private boolean appearanceReadPending;
+  private long appearanceReadStarted;
+  private long appearanceReadToken;
+  private Insets currentNavigationInsets = Insets.NONE;
+  private final Runnable appearanceCheck = new Runnable() {
+    @Override public void run() {
+      if (!appearanceActive || getBridge() == null) return;
+      WebView view = getBridge().getWebView();
+      restoreWebTheme(view, view.getUrl());
+      appearanceHandler.postDelayed(this, 1500);
+    }
+  };
   private boolean darkStatusBar = true;
   private long statusRevision;
   private static final String STATUS_PREFS = "fortia_native_appearance";
   private static final String STATUS_KEY = "dark";
   private static final String READ_WEB_THEME =
-    "(()=>{try{return localStorage.getItem('fortia_theme_dark')}catch(e){return null}})()";
+    "(()=>{const root=document.documentElement;const shown=root&&root.dataset.fortiaTheme;" +
+    "if(shown==='dark')return 'true';if(shown==='light')return 'false';" +
+    "try{return localStorage.getItem('fortia_theme_dark')}catch(e){return null}})()";
   private void createFortiaNotificationChannel() {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
     NotificationManager manager = getSystemService(NotificationManager.class);
@@ -68,10 +99,16 @@ public class MainActivity extends BridgeActivity {
     // accessible even if WebView has never installed the service worker.
     offline = new OfflineLibraryClient(getBridge(), this);
     getBridge().setWebViewClient(offline);
+    installAppearanceObserver(view);
     getBridge().addWebViewListener(new WebViewListener() {
       @Override public void onPageCommitVisible(WebView webView, String url) {
         firstPagePainted = true;
+        injectAppearanceObserver(webView, url);
         restoreWebTheme(webView, url);
+      }
+      @Override public void onPageLoaded(WebView webView) {
+        injectAppearanceObserver(webView, webView.getUrl());
+        restoreWebTheme(webView, webView.getUrl());
       }
     });
     offline.installWorkerFallback();
@@ -99,8 +136,23 @@ public class MainActivity extends BridgeActivity {
     applyStatusTheme();
     if (getBridge() != null) {
       WebView view = getBridge().getWebView();
-      restoreWebTheme(view, view.getUrl());
+      injectAppearanceObserver(view, view.getUrl());
+      appearanceActive = true;
+      appearanceHandler.removeCallbacks(appearanceCheck);
+      appearanceHandler.post(appearanceCheck);
     }
+  }
+
+  @Override public void onPause() {
+    appearanceActive = false;
+    appearanceHandler.removeCallbacks(appearanceCheck);
+    super.onPause();
+  }
+
+  @Override public void onDestroy() {
+    appearanceActive = false;
+    appearanceHandler.removeCallbacksAndMessages(null);
+    super.onDestroy();
   }
 
   @Override public void onConfigurationChanged(Configuration configuration) {
@@ -124,28 +176,104 @@ public class MainActivity extends BridgeActivity {
     applyStatusTheme();
   }
 
+  private void installAppearanceObserver(WebView view) {
+    try (InputStream stream = getResources().openRawResource(R.raw.fortia_appearance);
+         ByteArrayOutputStream buffer = new ByteArrayOutputStream()) {
+      byte[] block = new byte[2048];
+      int n;
+      while ((n = stream.read(block)) != -1) buffer.write(block, 0, n);
+      appearanceObserver = buffer.toString(StandardCharsets.UTF_8.name());
+      if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return;
+      // This channel has no privileged capability: it accepts only the appearance
+      // of the main document at our canonical HTTPS origin, never any account data.
+      WebViewCompat.addWebMessageListener(view, "FortiaAppearanceBridge",
+        Collections.singleton(OfflineLibraryPolicy.ORIGIN),
+        (webView, message, origin, isMainFrame, reply) -> {
+          if (!isMainFrame || !OfflineLibraryPolicy.site(origin.toString()) ||
+              !OfflineLibraryPolicy.site(webView.getUrl())) return;
+          if (message.getType() != WebMessageCompat.TYPE_STRING) return;
+          Boolean dark = StatusBarTheme.parseMessage(message.getData());
+          if (dark != null) setStatusTheme(dark);
+        });
+      if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+        WebViewCompat.addDocumentStartJavaScript(view, appearanceObserver,
+          Collections.singleton(OfflineLibraryPolicy.ORIGIN));
+      }
+    } catch (Exception error) {
+      // Older WebViews and a failed observer still have the foreground read.
+      Log.w("FortiaAppearance", "Appearance observer unavailable");
+    }
+  }
+
+  private void injectAppearanceObserver(WebView view, String url) {
+    if (appearanceObserver != null && OfflineLibraryPolicy.site(url)) {
+      view.evaluateJavascript(appearanceObserver, null);
+    }
+  }
+
   private void restoreWebTheme(WebView view, String url) {
     // Same trusted HTTPS origin for both online and packaged local reader.
     if (!OfflineLibraryPolicy.site(url)) return;
+    long now = SystemClock.uptimeMillis();
+    if (appearanceReadPending && now - appearanceReadStarted < 3000) return;
+    appearanceReadPending = true;
+    appearanceReadStarted = now;
+    long token = ++appearanceReadToken;
     long revision = statusRevision;
     view.evaluateJavascript(READ_WEB_THEME, value -> {
-      if (revision != statusRevision || !OfflineLibraryPolicy.site(view.getUrl())) return;
+      if (token != appearanceReadToken) return;
+      appearanceReadPending = false;
+      if (revision != statusRevision || !OfflineLibraryPolicy.site(view.getUrl()) || !url.equals(view.getUrl())) return;
       Boolean dark = StatusBarTheme.parseStored(value);
-      if (dark != null) setStatusTheme(dark);
+      if (dark != null && dark != darkStatusBar) setStatusTheme(dark);
     });
   }
 
   private void applyStatusTheme() {
     Window window = getWindow();
-    if (Build.VERSION.SDK_INT < 35) window.setStatusBarColor(Color.TRANSPARENT);
-    if (Build.VERSION.SDK_INT >= 29) window.setStatusBarContrastEnforced(false);
+    int color = StatusBarTheme.background(darkStatusBar);
+    int navigationColor = StatusBarTheme.navigationBackground(darkStatusBar, Build.VERSION.SDK_INT);
+    if (Build.VERSION.SDK_INT < 35) {
+      window.setStatusBarColor(color);
+      window.setNavigationBarColor(navigationColor);
+      if (Build.VERSION.SDK_INT >= 28) window.setNavigationBarDividerColor(navigationColor);
+    }
+    if (Build.VERSION.SDK_INT >= 29) {
+      window.setStatusBarContrastEnforced(false);
+      window.setNavigationBarContrastEnforced(false);
+    }
     WindowCompat.getInsetsController(window, window.getDecorView())
       .setAppearanceLightStatusBars(!darkStatusBar);
+    WindowCompat.getInsetsController(window, window.getDecorView())
+      .setAppearanceLightNavigationBars(!darkStatusBar);
+    if (statusPanel != null) statusPanel.setBackgroundColor(color);
+    if (navigationPanel != null) navigationPanel.setBackgroundColor(navigationColor);
+    if (navigationLeftPanel != null) navigationLeftPanel.setBackgroundColor(navigationColor);
+    if (navigationRightPanel != null) navigationRightPanel.setBackgroundColor(navigationColor);
     if (splashBackground != null) splashBackground.setDark(darkStatusBar);
     if (safeBackground != null) {
       safeBackground.setDark(darkStatusBar);
       safeContainer.invalidate();
     }
+  }
+
+  private View createInsetPanel(int gravity, boolean vertical) {
+    View panel = new View(this);
+    panel.setClickable(false);
+    panel.setFocusable(false);
+    panel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    addContentView(panel, new FrameLayout.LayoutParams(vertical ? ViewGroup.LayoutParams.MATCH_PARENT : 0,
+      vertical ? 0 : ViewGroup.LayoutParams.MATCH_PARENT, gravity));
+    return panel;
+  }
+
+  private void resizeInsetPanel(View panel, int size, boolean vertical) {
+    if (panel == null) return;
+    ViewGroup.LayoutParams params = panel.getLayoutParams();
+    if ((vertical ? params.height : params.width) == size) return;
+    if (vertical) params.height = size;
+    else params.width = size;
+    panel.setLayoutParams(params);
   }
 
   /** Paint the actual edge-to-edge inset, without drawing over or resizing web content. */
@@ -154,16 +282,28 @@ public class MainActivity extends BridgeActivity {
     private final Paint paint = new Paint();
     private final int base;
     private boolean dark;
+    private Insets navigation = Insets.NONE;
     StatusInsetBackground(ViewGroup container, int base, boolean dark) {
       this.container = container; this.base = base; this.dark = dark;
     }
     void setDark(boolean value) { dark = value; invalidateSelf(); }
+    void setNavigationInsets(Insets value) { navigation = value; invalidateSelf(); }
     @Override public void draw(Canvas canvas) {
       paint.setColor(base);
       canvas.drawRect(getBounds(), paint);
       paint.setColor(StatusBarTheme.background(dark));
       canvas.drawRect(getBounds().left, getBounds().top, getBounds().right,
         Math.min(getBounds().bottom, getBounds().top + container.getPaddingTop()), paint);
+      // A second paint path backs the edge panels on manufacturer-specific
+      // Window decor layouts. Never use keyboard-inclusive container padding.
+      paint.setColor(StatusBarTheme.navigationBackground(dark, Build.VERSION.SDK_INT));
+      if (navigation.bottom > 0) canvas.drawRect(getBounds().left,
+        Math.max(getBounds().top, getBounds().bottom - navigation.bottom),
+        getBounds().right, getBounds().bottom, paint);
+      if (navigation.left > 0) canvas.drawRect(getBounds().left, getBounds().top,
+        Math.min(getBounds().right, getBounds().left + navigation.left), getBounds().bottom, paint);
+      if (navigation.right > 0) canvas.drawRect(Math.max(getBounds().left,
+        getBounds().right - navigation.right), getBounds().top, getBounds().right, getBounds().bottom, paint);
     }
     @Override public void setAlpha(int alpha) {}
     @Override public void setColorFilter(ColorFilter filter) {}
@@ -179,6 +319,7 @@ public class MainActivity extends BridgeActivity {
         safeContainer.getPaddingRight(), safeContainer.getPaddingBottom());
     }
     splashBackground = new StatusInsetBackground(overlay, getColor(R.color.ic_launcher_background), darkStatusBar);
+    splashBackground.setNavigationInsets(currentNavigationInsets);
     overlay.setBackground(splashBackground);
     overlay.setClickable(true);
     overlay.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
@@ -187,6 +328,13 @@ public class MainActivity extends BridgeActivity {
     int size = Math.round(112 * getResources().getDisplayMetrics().density);
     overlay.addView(logo, new FrameLayout.LayoutParams(size, size, Gravity.CENTER));
     addContentView(overlay, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    // The branding overlay is added above existing content; keep the system
+    // bar panels above it for the duration of the reopening splash.
+    if (statusPanel != null) statusPanel.bringToFront();
+    if (navigationPanel != null) navigationPanel.bringToFront();
+    if (navigationLeftPanel != null) navigationLeftPanel.bringToFront();
+    if (navigationRightPanel != null) navigationRightPanel.bringToFront();
+    applyStatusTheme();
     overlay.postDelayed(() -> {
       if (overlay.getParent() instanceof ViewGroup) ((ViewGroup) overlay.getParent()).removeView(overlay);
       if (reopeningSplash == overlay) { reopeningSplash = null; splashBackground = null; }
@@ -200,7 +348,10 @@ public class MainActivity extends BridgeActivity {
     WindowCompat.setDecorFitsSystemWindows(window, false);
     View decor = window.getDecorView();
 
-    WindowCompat.getInsetsController(window, decor).setAppearanceLightNavigationBars(false);
+    statusPanel = createInsetPanel(Gravity.TOP, true);
+    navigationPanel = createInsetPanel(Gravity.BOTTOM, true);
+    navigationLeftPanel = createInsetPanel(Gravity.LEFT, false);
+    navigationRightPanel = createInsetPanel(Gravity.RIGHT, false);
 
     // Reserve real native layout space in the WebView's parent, not padding
     // within the WebView itself. In particular, CSS fixed/sticky elements and
@@ -215,6 +366,18 @@ public class MainActivity extends BridgeActivity {
     final int imeType = WindowInsetsCompat.Type.ime();
 
     ViewCompat.setOnApplyWindowInsetsListener(decor, (v, windows) -> {
+      // Paint only the real system bars. The keyboard may enlarge the native
+      // bottom padding, but must never enlarge the navigation-bar color.
+      int statusHeight = windows.getInsets(WindowInsetsCompat.Type.statusBars() |
+        WindowInsetsCompat.Type.displayCutout()).top;
+      Insets navigation = windows.getInsets(WindowInsetsCompat.Type.navigationBars());
+      currentNavigationInsets = navigation;
+      safeBackground.setNavigationInsets(navigation);
+      if (splashBackground != null) splashBackground.setNavigationInsets(navigation);
+      resizeInsetPanel(statusPanel, statusHeight, true);
+      resizeInsetPanel(navigationPanel, navigation.bottom, true);
+      resizeInsetPanel(navigationLeftPanel, navigation.left, false);
+      resizeInsetPanel(navigationRightPanel, navigation.right, false);
       Insets safe = SafeViewportInsets.resolve(
         windows.getInsets(barTypes),
         windows.getInsets(imeType),
