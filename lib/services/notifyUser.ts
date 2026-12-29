@@ -4,6 +4,7 @@
 // Helper unique : crée la notification en base puis envoie le
 // Web Push à tous les appareils de l'utilisateur (best-effort).
 // ============================================================
+import {createHash} from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { sendPushToUser } from "./webPush";
 import { sendFcmToUser } from "./fcmPush";
@@ -109,4 +110,15 @@ export async function broadcastNotification(data: NotifyUserData): Promise<strin
     console.warn("[NOTIFY] Création de la notification globale impossible:", e?.message);
     return null;
   }
+}
+
+// Stable event identity, independent of the e-mail provider; only active owner receives it.
+export async function notifyUserOnce(userId:string,eventId:string,data:NotifyUserData):Promise<void>{
+ try{
+  const user=await prisma.user.findUnique({where:{id:userId},select:{isActive:true,isDemo:true,accountStatus:true}});
+  if(!user?.isActive||user.isDemo||user.accountStatus!=="active")return;
+  const id="event-"+createHash("sha256").update(userId+"|"+eventId).digest("hex");
+  const claim=await prisma.notification.createMany({data:[{id,userId,title:data.title,message:data.message,type:data.type==="error"?"warning":data.type||"info",linkTab:data.linkTab||"",isGlobal:false,isRead:false}],skipDuplicates:true});
+  if(claim.count===1)await deliverUserPush(userId,data,id);
+ }catch{console.warn("[NOTIFY] Notification événementielle indisponible.");}
 }

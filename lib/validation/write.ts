@@ -120,6 +120,9 @@ export const writeActionSchemas: Record<string, z.ZodTypeAny> = {
       payoutMethod: z.string().trim().max(60).optional(),
       accountDetails: z.string().trim().max(200).optional(),
       payoutRevision: z.string().max(40).optional(),
+      phase: z.enum(["request-code","confirm"]).optional(),
+      challengeId: uuidSchema.optional(),
+      otpCode: z.string().regex(/^\d{6}$/).optional(),
     })
     .passthrough(),
 

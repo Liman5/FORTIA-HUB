@@ -18,6 +18,7 @@ import { WriteError, requireStoreAccess } from "@/lib/server/writeAuthorization"
 import { isSaleScope, saveCommissionRule, type SaleScope } from "@/lib/server/commissions";
 
 import type { WriteHandlerContext } from "../types";
+import { lockWithdrawalAccount, withdrawalBinding, prepareWithdrawalOtp, deliverWithdrawalOtp, consumeWithdrawalOtp } from "@/lib/server/withdrawalChallenge";
 
 export async function handleFinanceAction(
   action: string,
@@ -78,22 +79,40 @@ export async function handleFinanceAction(
         const amountUsd=Number(data.amountUsd);
         if(!Number.isSafeInteger(money(amountUsd))||money(amountUsd)/100!==amountUsd||amountUsd<20)throw new WriteError(400,"Minimum de retrait de 20 USD, au centime près.");
         if(!auth.user||auth.user.kycStatus!=="approuve"||!professionalOwnsStore(store,auth.user))throw new WriteError(403,"Vérification du compte requise.");
-        const created=await prisma.$transaction(async tx=>{
+        const user=auth.user;
+        const issuing=data.phase==="request-code";
+        const outcome=await prisma.$transaction(async tx=>{
+          await lockWithdrawalAccount(tx,user.id);
+          const account=await tx.user.findUnique({where:{id:user.id},select:{email:true,kycStatus:true,isActive:true,accountStatus:true,name:true}});
+          if(!account||!account.email||account.kycStatus!=="approuve"||!account.isActive||account.accountStatus!=="active")throw new WriteError(403,"Vérification du compte requise.");
           const balance=await payoutGuard(tx,store.id,true);
           if(balance.reconciliationRequired)throw new WriteError(409,"Retenues à rapprocher avant retrait.");
-          if(money(amountUsd)>balance.available)throw new WriteError(409,"Solde retirable prouvé insuffisant. L’historique non rapproché reste conservé.");
+          if(money(amountUsd)>balance.available)throw new WriteError(409,"Solde retirable prouvé insuffisant. L'historique non rapproché reste conservé.");
           const current=await tx.store.findUnique({where:{id:store.id},select:{vendorId:true,ownerEmail:true,payoutInfo:true}});
-          if(!current||!auth.user||!professionalOwnsStore(current,auth.user))throw new WriteError(403,"Boutique non autorisée.");
+          if(!current||!professionalOwnsStore(current,user))throw new WriteError(403,"Boutique non autorisée.");
           const destination=walletDestination(current.payoutInfo);
           if(!destination||destination.revision!==data.payoutRevision||!current.payoutInfo)throw new WriteError(409,"Configurez ou actualisez votre Mobile Money avant le retrait.");
           const payoutMethod=destination.provider;
           const accountDetails=current.payoutInfo.accountNumber+" | "+current.payoutInfo.accountName;
           const duplicate=await tx.payoutRequest.findFirst({where:{storeId:store.id,amountUsd,payoutMethod,accountDetails,requestedAt:{gte:new Date(Date.now()-60000)}}});
           if(duplicate)throw new WriteError(409,"Ce retrait a déjà été demandé.");
+          const binding=withdrawalBinding(user.id,account.email,store.id,money(amountUsd),destination.revision,payoutMethod,accountDetails);
+          if(issuing) {
+            const challenge=await prepareWithdrawalOtp(tx,user.id,binding);
+            return {challenge,email:account.email,lastFour:destination.lastFour};
+          }
+          if(!await consumeWithdrawalOtp(tx,user.id,binding,data.challengeId,data.otpCode))return {invalid:true};
           const rate=resolveMoneyConfig(await tx.siteContent.findFirst({select:{fcfaRate:true}})).rate;
-          return tx.payoutRequest.create({data:{storeId:store.id,storeName:store.name,vendorName:auth.user?.name||data.vendorName||"",amountUsd,amountFcfa:Math.round(amountUsd*rate),payoutMethod,accountDetails,status:"En_attente"}});
+          const created=await tx.payoutRequest.create({data:{storeId:store.id,storeName:store.name,vendorName:account.name,amountUsd,amountFcfa:Math.round(amountUsd*rate),payoutMethod,accountDetails,status:"En_attente"}});
+          return {created};
         });
-        return NextResponse.json({ success: true, id: created.id });
+        if(outcome.challenge){
+          const {value,code}=outcome.challenge;
+          if(!await deliverWithdrawalOtp(user.id,outcome.email!,value,code,amountUsd,outcome.lastFour!))throw new WriteError(503,"Impossible d'envoyer le code. Réessayez dans une minute.");
+          return NextResponse.json({success:true,id:value.id});
+        }
+        if(outcome.invalid)throw new WriteError(409,"Code invalide, expiré ou déjà utilisé. Demandez un nouveau code si nécessaire.");
+        return NextResponse.json({ success: true, id: outcome.created!.id });
       }
 
     case "approve-payout": {

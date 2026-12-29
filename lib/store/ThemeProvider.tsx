@@ -73,6 +73,21 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     } catch (e) {}
   }, [isDarkMode, themeRestored]);
 
+  // On the installed Android app only, appearance is independent of page-level
+  // browser/PWA theme-color overrides. Older APKs have no plugin; they keep working.
+  useEffect(() => {
+    if (!themeRestored || !navigator.userAgent.includes("FortiaAndroid/")) return;
+    const syncNativeTheme = () => {
+      const plugin = (window as Window & { Capacitor?: { Plugins?: {
+        FortiaStatusTheme?: { setTheme(options: { dark: boolean }): Promise<void> }
+      } } }).Capacitor?.Plugins?.FortiaStatusTheme;
+      if (plugin) void plugin.setTheme({ dark: isDarkMode }).catch(() => {});
+    };
+    syncNativeTheme();
+    window.addEventListener("fortia:native-foreground", syncNativeTheme);
+    return () => window.removeEventListener("fortia:native-foreground", syncNativeTheme);
+  }, [isDarkMode, themeRestored]);
+
   /**
    * Next.js réinjecte ses métadonnées (<meta>) à chaque navigation : sans
    * surveillance, la barre d'état revenait au navy du thème par défaut dès

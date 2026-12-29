@@ -34,7 +34,7 @@ export default function ForgotPasswordPage() {
         return;
       }
 
-      setSuccess(data.message || "Email de réinitialisation envoyé.");
+      setSuccess(data.message || "Si un compte existe, vous recevrez un email de réinitialisation.");
       setEmail("");
     } catch {
       setError("Erreur réseau. Vérifiez votre connexion et réessayez.");
@@ -57,7 +57,7 @@ export default function ForgotPasswordPage() {
             </h1>
             <p className="text-xs text-slate-400">
               Saisissez votre adresse e-mail : un lien de réinitialisation vous sera envoyé par
-              Supabase.
+              FORTIA HUB (si un compte correspond à cette adresse).
             </p>
           </div>
 
@@ -83,6 +83,7 @@ export default function ForgotPasswordPage() {
                 <input
                   type="email"
                   required
+                  autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="votre@email.com"

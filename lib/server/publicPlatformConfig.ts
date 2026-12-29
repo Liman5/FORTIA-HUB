@@ -14,7 +14,7 @@
 export const PUBLIC_PLATFORM_CONFIG_KEYS: readonly string[] = [];
 
 /** Préfixes de clés strictement réservées au serveur / à l'administration. */
-const SENSITIVE_KEY_PREFIXES = ["2fa:", "otp:", "private:onboarding:", "private:legal:", "private:legal-acceptance:"] as const;
+const SENSITIVE_KEY_PREFIXES = ["2fa:", "otp:", "private:onboarding:", "private:legal:", "private:legal-acceptance:", "private:withdrawal-otp:", "private:password-reset:", "private:email-notice:"] as const;
 
 /** Une clé est-elle sensible (secret 2FA ou code de vérification) ? */
 export function isSensitivePlatformConfigKey(key: string): boolean {

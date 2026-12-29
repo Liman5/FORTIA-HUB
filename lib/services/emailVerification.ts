@@ -1,206 +1,127 @@
-// ============================================================
-// FORTIA HUB — VÉRIFICATION D'ADRESSE E-MAIL (OTP)
-// ------------------------------------------------------------
-// Le code à 6 chiffres est généré et vérifié UNIQUEMENT côté serveur :
-//   • code aléatoire cryptographique (crypto.randomInt) ;
-//   • stockage d'un HASH salé (SHA-256) dans la table platformConfig
-//     (clé `otp:email:<adresse normalisée>`) — aucune migration ;
-//   • expiration 10 minutes, 5 essais maximum ;
-//   • comparaison à temps constant (timingSafeEqual) ;
-//   • après succès, un JETON SIGNÉ (JWT HS256, 30 min, purpose
-//     `email-verified`) autorise l'inscription.
-// Le code n'est JAMAIS renvoyé au navigateur.
-// ============================================================
-import { createHash, randomBytes, randomInt, timingSafeEqual } from "crypto";
-import { SignJWT, jwtVerify } from "jose";
-import { prisma } from "@/lib/prisma";
-import { logger } from "@/lib/server/logger";
+import "server-only";
+// Server-only registration email confirmation. No user-facing code or token is logged.
+import {createHmac,randomBytes,randomInt,timingSafeEqual} from "node:crypto";
+import {SignJWT,jwtVerify} from "jose";
+import type {Prisma} from "@prisma/client";
+import {prisma} from "@/lib/prisma";
 
-const OTP_KEY_PREFIX = "otp:email:";
-const OTP_TTL_MS = 10 * 60 * 1000;
-const OTP_MAX_ATTEMPTS = 5;
-const TOKEN_PURPOSE = "email-verified";
-const TOKEN_TTL_SECONDS = 30 * 60;
+const OTP_PREFIX="otp:email:";
+const PROOF_PREFIX="otp:signup-proof:";
+const OTP_TTL_MS=10*60*1000;
+const RESEND_COOLDOWN_MS=60*1000;
+const OTP_MAX_ATTEMPTS=5;
+const TOKEN_PURPOSE="email-verified";
+const TOKEN_TTL_SECONDS=30*60;
 
-interface StoredOtp {
-  /** Signature d'index requise pour être sérialisé dans une colonne JSON Prisma. */
-  [key: string]: string | number;
-  hash: string;
-  salt: string;
-  expiresAt: number;
-  attempts: number;
-  createdAt: number;
+type StoredOtp={version:2;hash:string;salt:string;expiresAt:number;attempts:number;createdAt:number};
+type Proof={purpose:typeof TOKEN_PURPOSE;jti:string;expiresAt:number};
+export class EmailOtpCooldownError extends Error {constructor(){super("Patientez une minute avant de demander un nouveau code.");this.name="EmailOtpCooldownError";}}
+export function normalizeEmail(email:string){return String(email||"").trim().toLowerCase();}
+export function isEmailVerificationRequired():boolean{
+  const mode=String(process.env.EMAIL_VERIFICATION_MODE||"").trim().toLowerCase();
+  if(mode!=="off")return true;
+  return !!String(process.env.RESEND_API_KEY||"").trim();
 }
-
-export function normalizeEmail(email: string): string {
-  return String(email || "").trim().toLowerCase();
-}
-
-/**
- * La vérification d'adresse e-mail (code OTP) est-elle EXIGÉE ?
- *
- * Interrupteur TEMPORAIRE de phase de test, sans modifier le reste du code :
- *   • `EMAIL_VERIFICATION_MODE="off"` **et** aucune `RESEND_API_KEY` → désactivée ;
- *   • dès qu'une clé Resend est présente, la vérification redevient
- *     obligatoire, même si le mode vaut "off" (impossible d'oublier de la
- *     réactiver après le branchement du domaine) ;
- *   • valeur absente, vide ou inconnue → obligatoire (comportement sûr).
- */
-export function isEmailVerificationRequired(): boolean {
-  const mode = String(process.env.EMAIL_VERIFICATION_MODE || "").trim().toLowerCase();
-  if (mode !== "off") return true;
-  return !!String(process.env.RESEND_API_KEY || "").trim();
-}
-
-function otpKey(email: string): string {
-  return OTP_KEY_PREFIX + normalizeEmail(email);
-}
-
-function signingKey(): Uint8Array {
-  const secret = process.env.JWT_SECRET;
-  if (!secret || secret.length < 32) {
-    throw new Error(
-      "JWT_SECRET est manquant ou trop court : la vérification d'adresse e-mail est indisponible."
-    );
-  }
+const otpKey=(email:string)=>OTP_PREFIX+normalizeEmail(email);
+const proofKey=(email:string)=>PROOF_PREFIX+normalizeEmail(email);
+function signingKey(){
+  const secret=process.env.JWT_SECRET;
+  if(!secret||secret.length<32)throw new Error("Configuration de vérification e-mail indisponible.");
   return new TextEncoder().encode(secret);
 }
-
-function hashOtp(code: string, salt: string): string {
-  return createHash("sha256").update(`${salt}:${code}`).digest("hex");
+function digest(email:string,code:string,salt:string){
+  return createHmac("sha256",signingKey()).update(JSON.stringify([TOKEN_PURPOSE,email,salt,code])).digest("hex");
 }
-
-/** Comparaison à temps constant de deux empreintes hexadécimales. */
-function safeEqualHex(left: string, right: string): boolean {
-  if (typeof left !== "string" || typeof right !== "string") return false;
-  if (!/^[0-9a-f]+$/i.test(left) || !/^[0-9a-f]+$/i.test(right)) return false;
-  const leftBuffer = Buffer.from(left, "hex");
-  const rightBuffer = Buffer.from(right, "hex");
-  if (leftBuffer.length !== rightBuffer.length || leftBuffer.length === 0) return false;
-  return timingSafeEqual(leftBuffer, rightBuffer);
+function sameHex(a:string,b:string){
+  if(!/^[a-f0-9]{64}$/i.test(a)||!/^[a-f0-9]{64}$/i.test(b))return false;
+  return timingSafeEqual(Buffer.from(a,"hex"),Buffer.from(b,"hex"));
 }
-
-async function readStoredOtp(email: string): Promise<StoredOtp | null> {
-  try {
-    const row = await prisma.platformConfig.findUnique({
-      where: { key: otpKey(email) },
-      select: { value: true },
-    });
-    const value = row?.value as Partial<StoredOtp> | null;
-    if (!value || typeof value.hash !== "string" || typeof value.salt !== "string") return null;
-    return {
-      hash: value.hash,
-      salt: value.salt,
-      expiresAt: Number(value.expiresAt) || 0,
-      attempts: Number(value.attempts) || 0,
-      createdAt: Number(value.createdAt) || 0,
-    };
-  } catch (error) {
-    logger.error("otp_read_failed", { message: (error as Error)?.message });
-    return null;
-  }
+function decode(value:unknown):StoredOtp|null {
+  if(!value||typeof value!=="object")return null;
+  const v=value as Partial<StoredOtp>;
+  if(v.version!==2||typeof v.hash!=="string"||typeof v.salt!=="string"||!Number.isSafeInteger(v.expiresAt)||!Number.isSafeInteger(v.attempts)||!Number.isSafeInteger(v.createdAt)||v.attempts!<0)return null;
+  return v as StoredOtp;
 }
-
-async function deleteStoredOtp(email: string): Promise<void> {
-  try {
-    await prisma.platformConfig.deleteMany({ where: { key: otpKey(email) } });
-  } catch (error) {
-    logger.warn("otp_delete_failed", { message: (error as Error)?.message });
-  }
+async function lockConfig(tx:Prisma.TransactionClient,key:string){
+  await tx.$queryRaw`SELECT id FROM platform_config WHERE key = ${key} FOR UPDATE`;
+  return tx.platformConfig.findUnique({where:{key},select:{value:true}});
 }
-
-/**
- * Génère un nouveau code, enregistre son hash et renvoie le code à envoyer
- * par e-mail. Aucun appelant ne doit renvoyer ce code au navigateur.
- */
-export async function issueEmailOtp(email: string): Promise<string> {
-  const code = String(randomInt(100000, 1000000));
-  const salt = randomBytes(16).toString("hex");
-  const now = Date.now();
-  const stored: StoredOtp = {
-    hash: hashOtp(code, salt),
-    salt,
-    expiresAt: now + OTP_TTL_MS,
-    attempts: 0,
-    createdAt: now,
-  };
-
-  await prisma.platformConfig.upsert({
-    where: { key: otpKey(email) },
-    create: {
-      key: otpKey(email),
-      value: stored,
-      description: "Code de vérification d'adresse e-mail (hash salé, usage unique)",
-    },
-    update: { value: stored },
+export async function issueEmailOtp(email:string):Promise<string>{
+  const normalized=normalizeEmail(email);
+  const code=String(randomInt(100000,1000000));
+  const salt=randomBytes(16).toString("hex");
+  const now=Date.now();
+  const stored:StoredOtp={version:2,hash:digest(normalized,code,salt),salt,expiresAt:now+OTP_TTL_MS,attempts:0,createdAt:now};
+  await prisma.$transaction(async tx=>{
+    const key=otpKey(normalized);
+    const inserted=await tx.platformConfig.createMany({data:[{key,value:stored,description:"Confirmation e-mail de l'inscription, empreinte HMAC"}],skipDuplicates:true});
+    if(!inserted.count){
+      const previous=decode((await lockConfig(tx,key))?.value);
+      if(previous&&now-previous.createdAt<RESEND_COOLDOWN_MS)throw new EmailOtpCooldownError();
+      await tx.platformConfig.upsert({where:{key},create:{key,value:stored,description:"Confirmation e-mail de l'inscription, empreinte HMAC"},update:{value:stored}});
+    }
+    // Resending a code supersedes a still-unused registration proof.
+    await tx.platformConfig.deleteMany({where:{key:proofKey(normalized)}});
   });
-
   return code;
 }
-
-export type VerifyOtpResult =
-  | { ok: true; verificationToken: string; email: string }
-  | { ok: false; reason: "missing" | "expired" | "invalid" | "too_many_attempts" };
-
-/** Vérifie un code saisi ; en cas de succès renvoie un jeton d'inscription signé. */
-export async function verifyEmailOtp(email: string, code: string): Promise<VerifyOtpResult> {
-  const normalized = normalizeEmail(email);
-  const stored = await readStoredOtp(normalized);
-  if (!stored) return { ok: false, reason: "missing" };
-
-  if (Date.now() > stored.expiresAt) {
-    await deleteStoredOtp(normalized);
-    return { ok: false, reason: "expired" };
-  }
-
-  if (stored.attempts >= OTP_MAX_ATTEMPTS) {
-    await deleteStoredOtp(normalized);
-    return { ok: false, reason: "too_many_attempts" };
-  }
-
-  const candidate = hashOtp(String(code).trim(), stored.salt);
-  if (!safeEqualHex(candidate, stored.hash)) {
-    const attempts = stored.attempts + 1;
-    if (attempts >= OTP_MAX_ATTEMPTS) {
-      await deleteStoredOtp(normalized);
-      return { ok: false, reason: "too_many_attempts" };
+/** Invalidate only the exact challenge whose send failed, not a newer request. */
+export async function revokeIssuedEmailOtp(email:string,code:string):Promise<void>{
+  const normalized=normalizeEmail(email);
+  await prisma.$transaction(async tx=>{
+    const key=otpKey(normalized),stored=decode((await lockConfig(tx,key))?.value);
+    if(stored&&sameHex(digest(normalized,code,stored.salt),stored.hash))await tx.platformConfig.deleteMany({where:{key}});
+  });
+}
+export type VerifyOtpResult={ok:true;verificationToken:string;email:string}|{ok:false;reason:"missing"|"expired"|"invalid"|"too_many_attempts"};
+export async function verifyEmailOtp(email:string,code:string):Promise<VerifyOtpResult>{
+  const normalized=normalizeEmail(email),clean=String(code).trim();
+  if(!/^\d{6}$/.test(clean))return {ok:false,reason:"invalid"};
+  return prisma.$transaction(async tx=>{
+    const key=otpKey(normalized),stored=decode((await lockConfig(tx,key))?.value);
+    if(!stored)return {ok:false,reason:"missing"} as const;
+    const now=Date.now();
+    if(now>=stored.expiresAt)return {ok:false,reason:"expired"} as const;
+    if(stored.attempts>=OTP_MAX_ATTEMPTS)return {ok:false,reason:"too_many_attempts"} as const;
+    if(!sameHex(digest(normalized,clean,stored.salt),stored.hash)){
+      const attempts=stored.attempts+1;
+      await tx.platformConfig.update({where:{key},data:{value:{...stored,attempts}}});
+      return {ok:false,reason:attempts>=OTP_MAX_ATTEMPTS?"too_many_attempts":"invalid"} as const;
     }
-    await prisma.platformConfig
-      .update({ where: { key: otpKey(normalized) }, data: { value: { ...stored, attempts } } })
-      .catch(() => null);
-    return { ok: false, reason: "invalid" };
-  }
-
-  await deleteStoredOtp(normalized);
-
-  const verificationToken = await new SignJWT({ purpose: TOKEN_PURPOSE })
-    .setProtectedHeader({ alg: "HS256" })
-    .setSubject(normalized)
-    .setIssuedAt()
-    .setExpirationTime(Math.floor(Date.now() / 1000) + TOKEN_TTL_SECONDS)
-    .sign(signingKey());
-
-  return { ok: true, verificationToken, email: normalized };
+    const jti=randomBytes(24).toString("hex"),expiresAt=now+TOKEN_TTL_SECONDS*1000;
+    const proof:Proof={purpose:TOKEN_PURPOSE,jti,expiresAt};
+    const verificationToken=await new SignJWT({purpose:TOKEN_PURPOSE}).setProtectedHeader({alg:"HS256"}).setSubject(normalized).setJti(jti).setIssuedAt().setExpirationTime(Math.floor(expiresAt/1000)).sign(signingKey());
+    // Keep the exhausted challenge briefly to retain the cooldown; a successful code cannot be replayed.
+    await tx.platformConfig.update({where:{key},data:{value:{...stored,attempts:OTP_MAX_ATTEMPTS}}});
+    await tx.platformConfig.upsert({where:{key:proofKey(normalized)},create:{key:proofKey(normalized),value:proof,description:"Preuve d'inscription à usage unique"},update:{value:proof}});
+    return {ok:true,verificationToken,email:normalized} as const;
+  });
 }
-
-/**
- * Vérifie un jeton d'inscription : renvoie l'adresse validée, ou null.
- * Le jeton doit porter le bon `purpose` et correspondre à l'adresse fournie.
- */
-export async function verifyEmailVerificationToken(
-  token: string,
-  expectedEmail: string
-): Promise<string | null> {
-  if (!token || typeof token !== "string") return null;
-  try {
-    const { payload } = await jwtVerify(token, signingKey(), { algorithms: ["HS256"] });
-    if (payload.purpose !== TOKEN_PURPOSE) return null;
-    const subject = normalizeEmail(String(payload.sub || ""));
-    if (!subject) return null;
-    if (subject !== normalizeEmail(expectedEmail)) return null;
-    return subject;
-  } catch {
-    return null;
-  }
+async function readToken(token:unknown,expectedEmail:string):Promise<{email:string;jti:string}|null>{
+  if(typeof token!=="string"||!token)return null;
+  try{
+    const {payload}=await jwtVerify(token,signingKey(),{algorithms:["HS256"]});
+    const email=normalizeEmail(String(payload.sub||""));
+    if(payload.purpose!==TOKEN_PURPOSE||!email||email!==normalizeEmail(expectedEmail)||typeof payload.jti!=="string"||!/^[a-f0-9]{48}$/.test(payload.jti))return null;
+    return {email,jti:payload.jti};
+  }catch{return null;}
 }
-
+function matchesProof(value:unknown,jti:string){
+  const p=value as Partial<Proof>|null;
+  return !!p&&p.purpose===TOKEN_PURPOSE&&p.jti===jti&&typeof p.expiresAt==="number"&&Number.isSafeInteger(p.expiresAt)&&p.expiresAt>Date.now();
+}
+export async function verifyEmailVerificationToken(token:string,expectedEmail:string):Promise<string|null>{
+  const verified=await readToken(token,expectedEmail);
+  if(!verified)return null;
+  const row=await prisma.platformConfig.findUnique({where:{key:proofKey(verified.email)},select:{value:true}});
+  return matchesProof(row?.value,verified.jti)?verified.email:null;
+}
+/** Must be called inside the same transaction as creating the new account. */
+export async function consumeEmailVerificationToken(token:unknown,expectedEmail:string,tx:Prisma.TransactionClient):Promise<boolean>{
+  const verified=await readToken(token,expectedEmail);
+  if(!verified)return false;
+  const key=proofKey(verified.email),row=await lockConfig(tx,key);
+  if(!matchesProof(row?.value,verified.jti))return false;
+  await tx.platformConfig.deleteMany({where:{key}});
+  return true;
+}

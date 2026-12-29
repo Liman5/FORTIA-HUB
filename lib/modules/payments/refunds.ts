@@ -1,3 +1,5 @@
+import {notifyUserOnce} from "@/lib/services/notifyUser";
+import {sendUserTransactionalNotice} from "@/lib/server/transactionalEmail";
 // ============================================================
 // FORTIA HUB — REMBOURSEMENTS (Phase 2)
 // ------------------------------------------------------------
@@ -73,7 +75,7 @@ export function refundIsFinal(provider:string, result:ProviderRefundResult){
 export async function finalizeRefund(refundId:string, succeeded:boolean, providerRef?:string) {
   const known=await prisma.refund.findUnique({where:{id:refundId},select:{orderId:true}});
   if(!known) throw new PaymentError(404,"REFUND_NOT_FOUND","Remboursement introuvable.");
-  return prisma.$transaction(async tx=>{
+  const finalized=await prisma.$transaction(async tx=>{
     await lockRefundOrder(tx,known.orderId);
     const refund=await tx.refund.findUnique({where:{id:refundId},include:{payment:true}});
     if(!refund) throw new PaymentError(404,"REFUND_NOT_FOUND","Remboursement introuvable.");
@@ -96,6 +98,19 @@ export async function finalizeRefund(refundId:string, succeeded:boolean, provide
     }
     return row;
   });
+  if(finalized.status==="succeeded"&&finalized.paymentId){
+    try{
+      const [payment,order]=await Promise.all([
+        prisma.paymentTransaction.findUnique({where:{id:finalized.paymentId},select:{userId:true,orderId:true,provider:true,gatewayResponse:true}}),
+        prisma.marketplaceOrder.findUnique({where:{id:finalized.orderId},select:{buyerUserId:true,orderNumber:true}})
+      ]);
+      if(payment?.userId&&payment.orderId===finalized.orderId&&order?.buyerUserId===payment.userId){
+        const mode=recordedPaymentMode(payment);
+        await Promise.all([sendUserTransactionalNotice(payment.userId,"refund-confirmed",refundId,{reference:order.orderNumber,mode}),notifyUserOnce(payment.userId,"refund:"+refundId,{title:mode==="sandbox"?"Remboursement de test":"Remboursement mis à jour",message:"Consultez les détails dans votre compte.",type:"info",linkTab:"member"})]);
+      }
+    }catch{/* Notification failure never alters the refund result. */}
+  }
+  return finalized;
 }
 export async function refundOrder(input: RefundOrderInput) {
   const initial=await refundContext(prisma,input);

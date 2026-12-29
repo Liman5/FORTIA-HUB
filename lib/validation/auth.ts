@@ -46,14 +46,18 @@ export const authActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("delete-account") }).passthrough(),
   z.object({
     action: z.literal("verify-2fa"),
+    token: z.string().min(20).max(4096),
     email: emailSchema.optional(),
     otp: otpSchema,
   }),
   z.object({ action: z.literal("get-2fa-status") }),
   z.object({ action: z.literal("2fa-setup") }),
+  z.object({ action: z.literal("send-security-email"), purpose: z.enum(["enable-2fa","disable-2fa","change-password"]) }),
+  z.object({ action: z.literal("change-password"), currentPassword: z.string().min(1).max(200), password: strongPassword, emailOtp: otpSchema }),
   z.object({
     action: z.literal("toggle-2fa"),
     enabled: z.boolean(),
+    emailOtp: otpSchema,
     otp: otpSchema,
   }),
 ]);

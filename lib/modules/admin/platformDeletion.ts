@@ -220,7 +220,12 @@ async function anonymizeUser(userId: string, requestId: string): Promise<void> {
       where: { id: userId },
       select: { id: true, email: true },
     });
-    await tx.platformConfig.deleteMany({ where: { key: { in: [onboardingKey(userId), legalAcceptanceKey(userId)] } } });
+    await tx.platformConfig.deleteMany({where:{OR:[
+      {key:{in:[onboardingKey(userId),legalAcceptanceKey(userId),"private:withdrawal-otp:"+userId,"private:password-reset:"+userId,"otp:login:"+userId,"2fa:user:"+userId]}},
+      {key:{startsWith:"otp:account:"+userId+":"}},
+      {key:{startsWith:"private:email-notice:"+userId+":"}},
+      ...(user?.email?[{key:{in:["otp:email:"+user.email.trim().toLowerCase(),"otp:signup-proof:"+user.email.trim().toLowerCase()]}}]:[])
+    ]}});
     if (!user) {
       await tx.pendingDeletion.updateMany({
         where: { id: requestId, status: "processing" },

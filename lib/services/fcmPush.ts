@@ -157,6 +157,10 @@ export async function sendFcmToUser(
                   url: link,
                   tag: payload.tag || "",
                 },
+                android: {
+                  priority: "HIGH",
+                  notification: { icon: "ic_fortia_notification", color: "#D69E25", channel_id: "fortia_updates", visibility: "PRIVATE", tag: payload.tag || undefined },
+                },
                 webpush: {
                   // Urgency HIGH : demande à Chrome/Android d'afficher la
                   // notification en surimpression (heads-up) à l'écran.

@@ -233,7 +233,7 @@
 
 
 /* Android app chrome: Material-inspired tonal navigation, no website chrome changes. */
-:global(html[data-android="true"]) .shellSpaced{padding-bottom:calc(4.65rem + env(safe-area-inset-bottom))}
+:global(html[data-android="true"]) .shellSpaced{padding-bottom:calc(5.5rem + env(safe-area-inset-bottom))}
 :global(html[data-android="true"]) .header{
   background:var(--fa-surface);color:var(--fa-ink);border-color:var(--fa-line);box-shadow:none;
 }
@@ -252,14 +252,20 @@
 :global(html[data-android="true"]) .searchField input{font-size:.91rem;color:var(--fa-ink)}
 :global(html[data-android="true"]) .searchField input::placeholder{color:var(--fa-muted)}
 :global(html[data-android="true"]) .searchField button{color:var(--fa-muted)}
-:global(html[data-android="true"]) .bottom{background:var(--fa-surface);color:var(--fa-muted);border-color:var(--fa-line);box-shadow:none;padding:6px 4px max(6px,env(safe-area-inset-bottom))}
-:global(html[data-android="true"]) .bottomGrid{gap:0;max-width:40rem}
-:global(html[data-android="true"]) .navItem{min-height:54px;gap:4px;padding:0;font-size:clamp(.62rem,2.75vw,.75rem);font-weight:650;border-radius:12px;color:var(--fa-muted);background:none}
-:global(html[data-android="true"]) .navItem[aria-current="page"]{color:var(--fa-ink);background:none;font-weight:790}
-:global(html[data-android="true"]) .navIcon{width:48px;max-width:100%;height:29px;border-radius:20px}
+:global(html[data-android="true"]) .bottom{
+  inset-inline:10px;bottom:calc(8px + env(safe-area-inset-bottom,0px));
+  width:auto;max-width:40rem;margin-inline:auto;
+  background:var(--fa-surface);color:var(--fa-muted);
+  border:1px solid var(--fa-line);border-radius:999px;
+  box-shadow:0 6px 26px #06162e22,0 1px 4px #06162e0d;padding:5px 4px;
+}
+:global(html[data-android="true"]) .bottomGrid{gap:1px;max-width:40rem}
+:global(html[data-android="true"]) .navItem{min-height:52px;gap:3px;padding:2px 0;font-size:clamp(.60rem,2.65vw,.75rem);font-weight:650;border-radius:999px;color:var(--fa-muted);background:none;white-space:nowrap}
+:global(html[data-android="true"]) .navItem[aria-current="page"]{color:var(--fa-ink);background:var(--fa-selection);font-weight:750}
+:global(html[data-android="true"]) .navIcon{width:43px;max-width:100%;height:25px;border-radius:20px}
 :global(html[data-android="true"]) .navIcon>svg{width:21px;height:21px}
-:global(html[data-android="true"]) .navItem[aria-current="page"] .navIcon{color:var(--fa-ink);background:var(--fa-selection)}
-:global(html[data-android="true"]) .navItem:active .navIcon{background:var(--fa-soft)}
+:global(html[data-android="true"]) .navItem[aria-current="page"] .navIcon{color:var(--fa-accent);background:transparent}
+:global(html[data-android="true"]) .navItem:active{background:var(--fa-soft)}
 :global(html[data-android="true"]) .cartBadge,:global(html[data-android="true"]) .messageBadge{top:0;right:3px}
 @media(max-width:380px){
   :global(html[data-android="true"]) .headerRow{padding-inline:8px;gap:2px}
@@ -272,4 +278,9 @@
   :global(html[data-android="true"]) .desktopSearch{display:none}
   :global(html[data-android="true"]) .desktopServices{display:none}
   :global(html[data-android="true"]) .mobileSearch{display:flex}
+}
+
+@media(max-width:345px){
+  :global(html[data-android="true"]) .bottom{inset-inline:6px;padding-inline:3px}
+  :global(html[data-android="true"]) .navItem{font-size:.60rem}
 }

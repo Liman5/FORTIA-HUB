@@ -1,3 +1,4 @@
+import {sendOrderConfirmationNotices,type NoticeMode} from "@/lib/server/transactionalEmail";
 // ============================================================
 // FORTIA HUB — COMMANDES (Phase 2)
 // ------------------------------------------------------------
@@ -268,6 +269,7 @@ export async function markOrderPaid(
   }
 
   let justPaid = false;
+  let emailMode:NoticeMode="unclassified";
   await prisma.$transaction(async (tx) => {
     // Re-read after locking the order, including already-paid replays. A replay cannot
     // race a refund completion, add a second legacy storage grant, or restore revoked access.
@@ -285,8 +287,10 @@ export async function markOrderPaid(
       if(order.totalMinor>0){
         const payment=options.paymentId?await tx.paymentTransaction.findUnique({where:{id:options.paymentId},select:{orderId:true,userId:true,status:true,amountMinor:true,currency:true,provider:true,gatewayResponse:true}}):null;
         if(!payment||payment.orderId!==order.id||payment.userId!==order.buyerUserId||payment.status!=="Valide"||payment.amountMinor!==order.totalMinor||!strictCurrency(payment.currency)||strictCurrency(payment.currency)!==strictCurrency(order.currency)||payment.provider!==options.provider)throw new PaymentError(409,"UNVERIFIED_PAYMENT","Preuve du paiement de cette commande absente ou incohérente.");
-        realCredit=recordedPaymentMode(payment)==="live";
+        emailMode=recordedPaymentMode(payment);
+        realCredit=emailMode==="live";
       }else if(order.totalMinor!==0 || options.provider!=="free")throw new PaymentError(409,"UNVERIFIED_PAYMENT","Commande gratuite non vérifiée.");
+      else emailMode="free";
       const updated = await tx.marketplaceOrder.updateMany({
         // Une commande marquée « Echoue » peut être régularisée par un succès
         // fournisseur vérifié arrivé après coup (nouveau routage SasPay).
@@ -359,7 +363,7 @@ export async function markOrderPaid(
   if (justPaid) {
     try {
       await notifyUser(order.buyerUserId!, {
-        title: "Paiement confirmé 🎉",
+        title: emailMode === "sandbox" ? "Commande de test confirmée" : emailMode === "free" ? "Accès gratuit confirmé" : emailMode === "live" ? "Paiement confirmé" : "Commande enregistrée",
         message: `${order.productTitle || "Votre commande"} — votre accès est actif sur FORTIA HUB.`,
         type: "success",
         linkTab: "member",
@@ -382,6 +386,7 @@ export async function markOrderPaid(
     }
   }
 
+  if(justPaid)await sendOrderConfirmationNotices(orderId,emailMode);
   return prisma.marketplaceOrder.findUnique({ where: { id: orderId } });
 }
 

@@ -140,7 +140,7 @@ const AUTHENTICATED_LIMITS: Record<string, { max: number; windowMs: number }> = 
 // ERREURS MÉTIER (statuts HTTP normalisés)
 // ============================================================
 
-export type WriteErrorStatus = 400 | 401 | 403 | 404 | 409 | 429 | 500;
+export type WriteErrorStatus = 400 | 401 | 403 | 404 | 409 | 429 | 500 | 503;
 
 export class WriteError extends Error {
   status: WriteErrorStatus;

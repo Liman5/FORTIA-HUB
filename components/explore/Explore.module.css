@@ -97,5 +97,11 @@
 :global(html[data-android="true"]) .search{border:0;background:var(--fa-soft);border-radius:24px;min-height:46px}
 :global(html[data-android="true"]) .card,:global(html[data-android="true"]) .feature,:global(html[data-android="true"]) .businessCta{border:0;border-radius:20px;box-shadow:var(--fa-shadow)}
 :global(html[data-android="true"]) .primary,:global(html[data-android="true"]) .secondary{border-radius:999px}
-:global(html[data-android="true"]) .drawer{width:min(88vw,25rem);border-radius:24px 0 0 24px}
-:global(html[data-android="true"]) .navLink{min-height:48px;border-radius:14px}
+:global(html[data-android="true"]) .drawer{width:min(78vw,20rem);border-radius:22px 0 0 22px;background:var(--fa-surface);color:var(--fa-ink)}
+:global(html[data-android="true"]) .navLink{min-height:48px;border-radius:14px;font-size:.875rem;gap:.45rem;padding:.4rem .5rem;overflow-wrap:anywhere}
+:global(html[data-android="true"]) .drawerHead,:global(html[data-android="true"]) .drawerFoot{padding:.75rem;gap:.45rem}
+:global(html[data-android="true"]) .drawerHead .iconButton{min-width:44px;min-height:44px;flex:none}
+:global(html[data-android="true"]) .drawerNav{padding:.65rem .6rem;scrollbar-width:none}
+:global(html[data-android="true"]) .drawerNav::-webkit-scrollbar{display:none}
+:global(html[data-android="true"]) .drawerAccount .primary,:global(html[data-android="true"]) .drawerAccount .secondary,:global(html[data-android="true"]) .footActions>*{flex:1 1 100%;min-height:44px}
+:global(html[data-android="true"]) .drawer::backdrop{background:#07142692;backdrop-filter:blur(2px)}

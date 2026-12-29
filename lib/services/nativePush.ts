@@ -34,6 +34,7 @@ type NativeApp = {
   exitApp(): Promise<void>;
 };
 type Plugins = { App?: NativeApp; PushNotifications?: NativePush };
+export const nativeInboxEvent = "fortia:native-push-received";
 export const nativePermissionEvent = "fortia:native-push-permission";
 
 export function isNativeAndroid() {

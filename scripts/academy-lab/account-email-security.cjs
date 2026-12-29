@@ -1,0 +1,70 @@
+const {PGlite}=require("@electric-sql/pglite"),{PrismaPGlite}=require("pglite-prisma-adapter"),from=require("module").createRequire(process.cwd()+"/package.json"),{PrismaClient}=from("@prisma/client"),assert=require("node:assert/strict"),bcrypt=require("bcryptjs");
+(async()=>{
+ for(const key of ["DATABASE_URL","DATABASE_POOL_URL","SUPABASE_URL","SUPABASE_ANON_KEY","SUPABASE_SERVICE_ROLE_KEY","FIREBASE_PROJECT_ID","FIREBASE_CLIENT_EMAIL","FIREBASE_PRIVATE_KEY"])delete process.env[key];
+ process.env.NODE_ENV="test";process.env.JWT_SECRET="synthetic-account-auth-security-test-secret";process.env.RESEND_API_KEY="re_test_synthetic";process.env.SENDER_EMAIL="test@example.invalid";
+ const mail=[];let failMail=false;
+ global.fetch=async(url,opts)=>{
+  if(String(url).includes("api.resend.com/emails")){mail.push(JSON.parse(opts.body));if(failMail){return new Response(JSON.stringify({name:"validation_error",message:"fixture rejection"}),{status:400,headers:{"Content-Type":"application/json"}});}return new Response(JSON.stringify({id:"synthetic"}),{status:200,headers:{"Content-Type":"application/json"}});}
+  throw new Error("External call forbidden by test");
+ };
+ const db=new PGlite();
+ const sql=require("child_process").execFileSync(process.execPath,["node_modules/prisma/build/index.js","migrate","diff","--from-empty","--to-schema","prisma/schema.prisma","--script"],{encoding:"utf8"});
+ await db.exec(sql.slice(sql.indexOf("-- CreateSchema")));
+ const p=global.prisma=new PrismaClient({adapter:new PrismaPGlite(db)});
+ try{
+  assert.equal(from("./lib/prisma").prisma,p);const {NextRequest}=from("next/server");
+  const {POST}=from("./app/api/auth/route.ts"),{computeTotp}=from("./lib/services/totp.ts");
+  const pass="Example!123",newPass="Different!456";
+  const user=await p.user.create({data:{email:"account@example.invalid",name:"Synthetic",passwordHash:await bcrypt.hash(pass,10)}});
+  let n=1;
+  const call=async(data,cookie)=>{const response=await POST(new NextRequest("http://localhost/api/auth",{method:"POST",headers:{"Content-Type":"application/json","x-forwarded-for":`192.0.2.${n++}`,...(cookie?{cookie}:{})},body:JSON.stringify(data)}),{});return {status:response.status,body:await response.json(),cookie:response.headers.get("set-cookie")?.split(";")[0]};};
+  const login=await call({action:"login",email:user.email,password:pass});assert.equal(login.status,200,JSON.stringify(login.body));assert.ok(login.cookie);
+  const cookie=login.cookie;
+  const otherLogin=await call({action:"login",email:user.email,password:pass});assert.ok(otherLogin.cookie);
+  const setup=await call({action:"2fa-setup"},cookie);assert.equal(setup.status,200,JSON.stringify(setup.body));
+  const totp=()=>computeTotp(setup.body.secret),otp=()=>mail.at(-1).html.match(/>(\d{6})<\/p>/)[1];
+  const toggle=(emailOtp,c=cookie,enabled=true)=>call({action:"toggle-2fa",enabled,otp:totp(),emailOtp},c);
+  assert.equal((await toggle("000000")).status,400);
+  assert.equal((await call({action:"send-security-email",purpose:"enable-2fa"})).status,401);
+  failMail=true;
+  assert.equal((await call({action:"send-security-email",purpose:"enable-2fa"},cookie)).status,503);
+  assert.equal(await p.platformConfig.count({where:{key:"otp:account:"+user.id+":enable-2fa"}}),0);
+  failMail=false;
+  const issue=await call({action:"send-security-email",purpose:"enable-2fa"},cookie);assert.equal(issue.status,200,JSON.stringify(issue.body));
+  const code=otp();assert.equal(mail.at(-1).to[0],user.email);
+  const stored=await p.platformConfig.findUnique({where:{key:"otp:account:"+user.id+":enable-2fa"}});assert.ok(stored.value.hash&&!JSON.stringify(stored.value).includes(code));
+  assert.equal((await toggle(code,otherLogin.cookie)).status,400);
+  assert.equal((await toggle(code,cookie,false)).status,400);
+  const key="otp:account:"+user.id+":enable-2fa";
+  await p.platformConfig.update({where:{key},data:{value:{...stored.value,expiresAt:Date.now()-1}}});
+  assert.equal((await toggle(code)).status,400);
+  await p.platformConfig.update({where:{key},data:{value:{...stored.value,issuedAt:Date.now()-61_000}}});
+  await p.rateLimitCounter.deleteMany();
+  assert.equal((await call({action:"send-security-email",purpose:"enable-2fa"},cookie)).status,200);
+  const secondCode=otp();
+  for(let i=0;i<5;i++)assert.equal((await toggle(secondCode==="000000"?"111111":"000000")).status,400);
+  assert.equal((await toggle(secondCode)).status,400);
+  const stale=await p.platformConfig.findUnique({where:{key}});
+  await p.platformConfig.update({where:{key},data:{value:{...stale.value,issuedAt:Date.now()-61_000}}});
+  await p.rateLimitCounter.deleteMany();
+  assert.equal((await call({action:"send-security-email",purpose:"enable-2fa"},cookie)).status,200);
+  const enabled=await toggle(otp());assert.equal(enabled.status,200,JSON.stringify(enabled.body));assert.equal(enabled.body.twoFactorEnabled,true);
+  assert.equal((await toggle(code)).status,400);
+  const second=await call({action:"login",email:user.email,password:pass});assert.ok(second.body.needsTwoFactor);assert.ok(!second.cookie);
+  const verification=await call({action:"verify-2fa",token:second.body.twoFactorToken,otp:totp()});assert.equal(verification.status,200,JSON.stringify(verification.body));assert.ok(verification.cookie);
+  assert.equal((await call({action:"verify-2fa",token:second.body.twoFactorToken,otp:totp()})).status,401);
+  // Clear only test rate counter to simulate one-minute passing.
+  await p.rateLimitCounter.deleteMany();
+  assert.equal((await call({action:"send-security-email",purpose:"disable-2fa"},cookie)).status,200);
+  const disable=await toggle(otp(),cookie,false);assert.equal(disable.status,200,JSON.stringify(disable.body));assert.equal(disable.body.twoFactorEnabled,false);
+  assert.equal((await call({action:"send-security-email",purpose:"change-password"},cookie)).status,200);
+  const changeCode=otp(); const change={action:"change-password",password:newPass,currentPassword:pass,emailOtp:changeCode};
+  assert.equal((await call(change,otherLogin.cookie)).status,400);
+  assert.equal((await call({...change,currentPassword:"wrong"},cookie)).status,400);
+  const changes=await Promise.all([call(change,cookie),call(change,cookie)]);assert.equal(changes.filter(result=>result.status===200).length,1,JSON.stringify(changes));
+  assert.equal(await p.session.count({where:{userId:user.id}}),0);
+  assert.equal((await call({action:"login",email:user.email,password:pass})).status,401);
+  assert.equal((await call({action:"login",email:user.email,password:newPass})).status,200);
+  console.log("PASS: authenticated account email confirmation, purpose/session isolation, required TOTP, expiration, five-attempt cap, failed-delivery revocation, one-use login challenge, concurrent password change, session revocation, old-password refusal, and mock-only Resend.");
+ }finally{await p.$disconnect();await db.close();}
+})().catch(e=>{console.error(e);process.exitCode=1});

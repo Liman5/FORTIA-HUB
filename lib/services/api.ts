@@ -382,13 +382,14 @@ export async function apiTwoFactorSetup(): Promise<{
  */
 export async function apiToggleTwoFactor(
   enabled: boolean,
-  otp: string
+  otp: string,
+  emailOtp: string
 ): Promise<ApiResponse<{ twoFactorEnabled: boolean }>> {
   try {
     const response = await fetch("/api/auth", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "toggle-2fa", enabled, otp }),
+      body: JSON.stringify({ action: "toggle-2fa", enabled, otp, emailOtp }),
     });
     const data = await response.json();
     if (!response.ok) {

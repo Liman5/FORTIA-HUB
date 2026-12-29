@@ -2,6 +2,10 @@ const {PGlite}=require("@electric-sql/pglite"),{PrismaPGlite}=require("pglite-pr
 (async()=>{
  delete process.env.DATABASE_URL;delete process.env.DATABASE_POOL_URL;
  process.env.NODE_ENV="test";process.env.JWT_SECRET="isolated-synthetic-wallet-test-secret-only";process.env.PAYMENTS_LIVE_ENABLED="false";
+ process.env.RESEND_API_KEY="re_fake_isolated_test";process.env.SENDER_EMAIL="test@example.invalid";
+ const messages=[];
+ const originalFetch=global.fetch;
+ global.fetch=async (url,opts)=>{assert.match(String(url),/^https:\/\/api\.resend\.com\/emails/);messages.push(JSON.parse(opts.body));return new Response(JSON.stringify({id:"fake-isolated-delivery"}),{status:200,headers:{"Content-Type":"application/json"}});};
  const db=new PGlite();
  const sql=require("child_process").execFileSync(process.execPath,["node_modules/prisma/build/index.js","migrate","diff","--from-empty","--to-schema","prisma/schema.prisma","--script"],{encoding:"utf8"});assert.ok(sql.includes("-- CreateSchema"));await db.exec(sql.slice(sql.indexOf("-- CreateSchema")));
  const p=global.prisma=new PrismaClient({adapter:new PrismaPGlite(db)});
@@ -41,15 +45,54 @@ const {PGlite}=require("@electric-sql/pglite"),{PrismaPGlite}=require("pglite-pr
   assert.equal((await payoutGuard(p,store.id)).available,5000);
   await check(api("submit-payout",{storeId:store.id,amountUsd:20}),409);
   await check(api("submit-payout",{storeId:store.id,amountUsd:51,payoutRevision:revision}),409);
-  await check(api("submit-payout",{storeId:store.id,amountUsd:20,payoutRevision:revision,payoutMethod:"forged",accountDetails:"+22891111111",amountFcfa:1}),200);
+  const request={storeId:store.id,amountUsd:20,payoutRevision:revision};
+  await check(api("submit-payout",request),409);
+  const issued=await check(api("submit-payout",{...request,phase:"request-code"}),200);
+  assert.equal(messages.length,1);assert.equal(messages[0].to[0],seller.email);
+  const code=messages[0].html.match(/>([0-9]{6})</)[1];
+  assert.equal(await p.payoutRequest.count(),0);
+  const confirmation={...request,phase:"confirm",challengeId:issued.id,otpCode:code};
+  await check(api("submit-payout",{...confirmation,amountUsd:21}),409);
+  await check(api("submit-payout",{...confirmation,otpCode:code==="000000"?"000001":"000000"}),409);
+  await check(api("submit-payout",{...confirmation,payoutRevision:"stale"}),409);
+  await check(api("submit-payout",{...confirmation,storeId:foreign.id}),403);
+  const concurrent={...confirmation,payoutMethod:"forged",accountDetails:"+22891111111",amountFcfa:1};
+  await p.rateLimitCounter.deleteMany(); // isolate the next fixture case; production counters unchanged.
+  const races=await Promise.all([api("submit-payout",concurrent),api("submit-payout",concurrent)]);
+  assert.equal(races.filter(r=>r.status===200).length,1,JSON.stringify(races));
+  assert.equal(races.filter(r=>r.status===409).length,1,JSON.stringify(races));
+  await check(api("submit-payout",confirmation),409);
   const payout=await p.payoutRequest.findFirst();assert.equal(payout.payoutMethod,"Flooz");assert.equal(payout.accountDetails,"+22890000000 | Synthetic Seller");assert.notEqual(payout.amountFcfa,1);assert.equal(payout.status,"En_attente");
   await check(api("submit-payout",{storeId:store.id,amountUsd:20,payoutRevision:revision}),409);
   assert.equal(await p.payoutRequest.count(),1);assert.equal((await payoutGuard(p,store.id)).available,3000);
+  const challengeKey="private:withdrawal-otp:"+seller.id;
+  const forceResend=async()=>{const row=await p.platformConfig.findUnique({where:{key:challengeKey}});await p.platformConfig.update({where:{key:challengeKey},data:{value:{...row.value,sentAt:Date.now()-60001}}});await p.rateLimitCounter.deleteMany();};
+  await forceResend();
+  const next=await check(api("submit-payout",{...request,amountUsd:21,phase:"request-code"}),200);
+  const nextCode=messages.at(-1).html.match(/>([0-9]{6})</)[1];
   await check(api("configure-wallet-destination",{...config,accountNumber:"+22891111111"}),200);
+  const changed=walletDestination(await p.storePayoutInfo.findUnique({where:{storeId:store.id}}));
+  await check(api("submit-payout",{...request,amountUsd:21,payoutRevision:changed.revision,phase:"confirm",challengeId:next.id,otpCode:nextCode}),409);
+  await forceResend();
+  const expired=await check(api("submit-payout",{...request,payoutRevision:changed.revision,amountUsd:21,phase:"request-code"}),200);
+  const expiredCode=messages.at(-1).html.match(/>([0-9]{6})</)[1];
+  const expRow=await p.platformConfig.findUnique({where:{key:challengeKey}});
+  await p.platformConfig.update({where:{key:challengeKey},data:{value:{...expRow.value,expiresAt:Date.now()-1}}});
+  await check(api("submit-payout",{...request,amountUsd:21,payoutRevision:changed.revision,phase:"confirm",challengeId:expired.id,otpCode:expiredCode}),409);
+  await forceResend();
+  const limited=await check(api("submit-payout",{...request,payoutRevision:changed.revision,amountUsd:21,phase:"request-code"}),200);
+  const good=messages.at(-1).html.match(/>([0-9]{6})</)[1];
+  const finalConfirm={...request,amountUsd:21,payoutRevision:changed.revision,phase:"confirm",challengeId:limited.id,otpCode:good};
+  for(let n=0;n<5;n++)await check(api("submit-payout",{...finalConfirm,otpCode:good==="000000"?"000001":"000000"}),409);
+  await check(api("submit-payout",finalConfirm),409);
+  assert.equal(await p.payoutRequest.count(),1);
+  await forceResend();
+  global.fetch=async()=>new Response(JSON.stringify({message:"synthetic delivery refusal"}),{status:400,headers:{"Content-Type":"application/json"}});
+  await check(api("submit-payout",{...request,payoutRevision:changed.revision,amountUsd:21,phase:"request-code"}),503);
   await check(api("submit-payout",{storeId:store.id,amountUsd:20,payoutRevision:revision}),409);
   assert.equal((await p.payoutRequest.findFirst()).accountDetails,"+22890000000 | Synthetic Seller");
   assert.equal(Number((await p.store.findUnique({where:{id:store.id}})).totalRevenueUsd),50);
   assert.equal(Number((await p.store.findUnique({where:{id:foreign.id}})).totalRevenueUsd),40);
   console.log("PASS: actual write route on isolated PGlite; own/foreign/anonymous, validation, sandbox refusal, stale destination, over-balance, server destination, duplicate request, no transfer or stored balance mutation");
- }finally{await p.$disconnect();await db.close();}
+ }finally{global.fetch=originalFetch;await p.$disconnect();await db.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

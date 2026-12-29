@@ -56,12 +56,14 @@ try{
  }
  const page=await browser.newPage({viewport:{width:390,height:820}});
  await page.goto(base+"?live=1");await page.getByRole("button",{name:"Retirer",exact:true}).click();
- const submit=page.getByRole("button",{name:"Confirmer la demande"});assert.equal(await submit.isEnabled(),true);
+ const submit=page.getByRole("button",{name:"Envoyer le code par e-mail"});assert.equal(await submit.isEnabled(),true);
  await page.getByLabel("Montant à retirer (USD)").fill("51");assert.equal(await submit.isDisabled(),true);
  await page.getByLabel("Montant à retirer (USD)").fill("20");await submit.click();
+ await page.getByLabel("Code de confirmation par e-mail").fill("123456");
+ await page.getByRole("button",{name:"Confirmer le retrait"}).click();
  await page.getByText("Demande de retrait enregistrée.",{exact:false}).waitFor();
  assert.equal(await submit.isDisabled(),true);
- assert.deepEqual(requests.filter(r=>r.action==="submit-payout"),[{action:"submit-payout",data:{storeId:"11111111-1111-4111-8111-111111111111",amountUsd:20,payoutRevision:"2026-12-28T16:00:00.000Z"}}]);
+ assert.deepEqual(requests.filter(r=>r.action==="submit-payout"),[{action:"submit-payout",data:{storeId:"11111111-1111-4111-8111-111111111111",amountUsd:20,payoutRevision:"2026-12-28T16:00:00.000Z",phase:"request-code"}},{action:"submit-payout",data:{storeId:"11111111-1111-4111-8111-111111111111",amountUsd:20,payoutRevision:"2026-12-28T16:00:00.000Z",phase:"confirm",challengeId:"mock",otpCode:"123456"}}]);
  console.log("PASS: 3 viewports, sandbox disabled, mobile money persisted/masked, one mocked withdrawal and over-balance refusal");
  await page.close();
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

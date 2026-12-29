@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Lock, Eye, EyeOff, Loader2, KeyRound, AlertCircle, CheckCircle2 } from "lucide-react";
@@ -15,15 +15,18 @@ export default function ResetPasswordPage() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
+  const initialized = useRef(false);
   useEffect(() => {
-    // Le lien de réinitialisation Supabase arrive avec un hash :
-    // #access_token=...&refresh_token=...&type=recovery&expires_at=...
+    if (initialized.current) return;
+    initialized.current = true;
+    // Le secret reste dans le fragment et est effacé immédiatement.
+
     const hash = window.location.hash;
     if (hash) {
       const params = new URLSearchParams(hash.replace(/^#/, ""));
-      const token = params.get("access_token");
-      const type = params.get("type");
-      if (token && type === "recovery") {
+      const token = params.get("token");
+
+      if (token && /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/.test(token)) {
         setAccessToken(token);
         // Nettoie l'URL (retire le hash contenant le token)
         window.history.replaceState(null, "", "/reset-password");
@@ -44,8 +47,8 @@ export default function ResetPasswordPage() {
       setError("Lien de réinitialisation invalide ou expiré.");
       return;
     }
-    if (password.length < 10 || !/[A-Z]/.test(password) || !/[0-9]/.test(password)) {
-      setError("Le mot de passe doit contenir au moins 10 caractères, une majuscule et un chiffre.");
+    if (password.length < 10 || !/[A-Z]/.test(password) || !/[0-9]/.test(password) || !/[^a-zA-Z0-9]/.test(password) || new TextEncoder().encode(password).length > 72) {
+      setError("Le mot de passe doit contenir au moins 10 caractères, une majuscule, un chiffre, un symbole et ne pas dépasser 72 octets.");
       return;
     }
     if (password !== confirmPassword) {
@@ -67,7 +70,7 @@ export default function ResetPasswordPage() {
         return;
       }
 
-      setSuccess(data.message || "Mot de passe réinitialisé avec succès !");
+      setAccessToken(null); setPassword(""); setConfirmPassword(""); setSuccess(data.message || "Mot de passe réinitialisé avec succès !");
       setTimeout(() => router.push("/login"), 2000);
     } catch {
       setError("Erreur réseau. Vérifiez votre connexion et réessayez.");
@@ -107,7 +110,7 @@ export default function ResetPasswordPage() {
             </div>
           )}
 
-          {accessToken ? (
+          {success ? (<Link href="/login" className="block text-center text-[#D69E25] font-bold hover:underline">Se connecter</Link>) : accessToken ? (
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
                 <label className="text-xs text-slate-300 block mb-1 font-bold">
@@ -118,13 +121,14 @@ export default function ResetPasswordPage() {
                   <input
                     type={showPassword ? "text" : "password"}
                     required
+                    autoComplete="new-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••"
                     className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 pl-10 pr-10 text-white focus:outline-none focus:border-[#D69E25]"
                   />
                   <button
-                    type="button"
+                    type="button" aria-label={showPassword ? "Masquer le mot de passe" : "Afficher le mot de passe"}
                     onClick={() => setShowPassword(!showPassword)}
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300"
                   >
@@ -141,6 +145,7 @@ export default function ResetPasswordPage() {
                   <input
                     type={showPassword ? "text" : "password"}
                     required
+                    autoComplete="new-password"
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="••••••••"

@@ -1,5 +1,6 @@
 "use client";
 
+import { AccountPasswordChange } from "@/components/AccountPasswordChange";
 import { QrCodeImage } from "@/components/ui/QrCodeImage";
 import React, { useState, useRef } from 'react';
 import Link from 'next/link';
@@ -135,6 +136,7 @@ export function MemberSettings({ user, onLogout, editProfile = false, orders = [
   const [twoFactorEnabled, setTwoFactorEnabled] = useState<boolean>(false);
   const [twofaLoading, setTwofaLoading] = useState(false);
   const [twofaOtp, setTwofaOtp] = useState('');
+  const [twofaEmailOtp,setTwofaEmailOtp]=useState("");
   const [twofaModal, setTwofaModal] = useState<null | 'enable' | 'disable'>(null);
   const [twofaMessage, setTwofaMessage] = useState<string | null>(null);
   const [twofaError, setTwofaError] = useState<string | null>(null);
@@ -226,17 +228,30 @@ export function MemberSettings({ user, onLogout, editProfile = false, orders = [
     }
   };
 
+  const sendTwoFactorEmail = async () => {
+    if (!twofaModal) return;
+    setTwofaLoading(true); setTwofaError(null); setTwofaMessage(null);
+    try {
+      const response=await fetch("/api/auth",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"send-security-email",purpose:twofaModal==="enable"?"enable-2fa":"disable-2fa"})});
+      const data=await response.json();
+      if(!response.ok){setTwofaError(data.error||"Envoi impossible.");return;}
+      setTwofaOtpSent(true);setTwofaEmailOtp("");setTwofaMessage("Code envoyé à votre adresse e-mail.");
+    } catch {setTwofaError("Connexion indisponible.");}
+    finally {setTwofaLoading(false);}
+  };
+
   const confirmTwoFactorToggle = async () => {
     if (!twofaModal) return;
     if (!/^\d{6}$/.test(twofaOtp.trim())) {
       setTwofaError("Le code Google Authenticator doit comporter exactement 6 chiffres.");
       return;
     }
+    if(!/^\d{6}$/.test(twofaEmailOtp)){setTwofaError("Saisissez le code reçu par e-mail.");return;}
     setTwofaLoading(true);
     setTwofaMessage(null);
     setTwofaError(null);
     const enable = twofaModal === 'enable';
-    const res = await apiToggleTwoFactor(enable, twofaOtp.trim());
+    const res = await apiToggleTwoFactor(enable, twofaOtp.trim(), twofaEmailOtp.trim());
     setTwofaLoading(false);
     if (!res.success) {
       setTwofaError(res.error || "Impossible de modifier la 2FA.");
@@ -244,8 +259,7 @@ export function MemberSettings({ user, onLogout, editProfile = false, orders = [
     }
     setTwoFactorEnabled(enable);
     setTwofaModal(null);
-    setTwofaOtpSent(false);
-    setTwofaOtp('');
+    setTwofaOtp(''); setTwofaEmailOtp(''); setTwofaOtpSent(false);
     setTwofaSetup(null);
     setTwofaMessage(enable
       ? "Authentification à deux facteurs activée : Google Authenticator vous demandera un code à chaque connexion."
@@ -527,7 +541,8 @@ export function MemberSettings({ user, onLogout, editProfile = false, orders = [
               <details className={m.surface + " " + m.settingsGroup}>
                 <summary><span className="inline-flex items-center gap-2"><ShieldCheck className={m.icon} /> Sécurité du compte</span><ChevronDown /></summary>
                 <div className={m.settingsBody + " space-y-3"}>
-                              {/* ===== SECTION SÉCURITÉ : 2FA ===== */}
+                  <AccountPasswordChange />
+                  {/* ===== SECTION SÉCURITÉ : 2FA ===== */}
             <div className="bg-white border border-slate-200 rounded-2xl p-3 space-y-4">
               <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-[#D69E25]" />
@@ -539,7 +554,7 @@ export function MemberSettings({ user, onLogout, editProfile = false, orders = [
                   <p className="text-xs font-bold text-slate-900">Protection 2FA du compte</p>
                   <p className="text-xs text-slate-500 mt-0.5">
                     {twoFactorEnabled
-                      ? 'Activée — un code par e-mail vous sera demandé à chaque connexion.'
+                      ? 'Activée — un code Google Authenticator vous sera demandé à chaque connexion.'
                       : 'Désactivée — vos connexions ne demandent que le mot de passe.'}
                   </p>
                 </div>
@@ -549,7 +564,7 @@ export function MemberSettings({ user, onLogout, editProfile = false, orders = [
                     setTwofaError(null);
                     setTwofaModal(twoFactorEnabled ? 'disable' : 'enable');
                     setTwofaSetup(null);
-                    setTwofaOtp('');
+                    setTwofaOtp(''); setTwofaEmailOtp(''); setTwofaOtpSent(false);
                     setTwofaMessage(null);
                     setTwofaError(null);
                   }}
@@ -764,15 +779,14 @@ export function MemberSettings({ user, onLogout, editProfile = false, orders = [
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.9 }}
               transition={{ duration: 0.3, ease: "easeOut" }}
-              className="relative bg-[#021231] border-2 border-[#D69E25]/60 rounded-3xl max-w-md w-full p-6 text-white space-y-5 shadow-2xl shadow-[#D69E25]/10"
+              className="relative bg-[#021231] border-2 border-[#D69E25]/60 rounded-3xl max-w-md w-full max-h-[85dvh] overflow-y-auto p-6 text-white space-y-5 shadow-2xl shadow-[#D69E25]/10"
             >
               <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-[#D69E25]/60 to-transparent" />
 
               <button
                 onClick={() => {
                   setTwofaModal(null);
-                  setTwofaOtpSent(false);
-                  setTwofaOtp('');
+                  setTwofaOtp(''); setTwofaEmailOtp(''); setTwofaOtpSent(false);
                   setTwofaSetup(null);
                   setTwofaError(null);
                   setTwofaMessage(null);
@@ -810,6 +824,16 @@ export function MemberSettings({ user, onLogout, editProfile = false, orders = [
                 </div>
               )}
 
+              {(twofaModal==="disable"||twofaSetup) && (
+                <div className="space-y-2">
+                  <button type="button" onClick={sendTwoFactorEmail} disabled={twofaLoading} className="w-full rounded-xl border border-[#D69E25]/60 px-4 py-3 text-white disabled:opacity-50">
+                    {twofaOtpSent?"Renvoyer le code e-mail":"Envoyer le code par e-mail"}
+                  </button>
+                  <label className="block text-xs">Code reçu par e-mail
+                    <input aria-label="Code reçu par e-mail" inputMode="numeric" autoComplete="one-time-code" value={twofaEmailOtp} onChange={e=>setTwofaEmailOtp(e.target.value.replace(/\D/g,"").slice(0,6))} maxLength={6} className="block w-full rounded-xl bg-[#011D46] border border-[#D69E25]/60 text-white text-center px-3 py-3 mt-1"/>
+                  </label>
+                </div>
+              )}
               {twofaModal === 'enable' && !twofaSetup ? (
                 <button
                   type="button"

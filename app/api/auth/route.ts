@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { Resend } from "resend";
+import { sendEmail, SENDER_EMAIL as FROM_EMAIL, isEmailConfigured } from "@/lib/server/email";
+import { sendAccountEmailChallenge, consumeAccountEmailChallenge, notifyAccountSecurity, type AccountEmailPurpose } from "@/lib/services/accountEmailChallenge";
 import { validateEmailFormat } from "@/lib/utils/authValidation";
 import { prisma } from "@/lib/prisma";
 import { supabaseEnsureAuthUser } from "@/lib/services/supabaseAuth";
@@ -7,9 +8,10 @@ import {
   createUserSession,
   setSessionCookie,
   getCurrentUser,
+  SESSION_COOKIE_NAME, clearSessionCaches, clearSessionCookie,
 } from "@/lib/services/authSession";
 import {
-  createTwoFactorChallenge,
+  createTwoFactorChallenge, consumeTwoFactorChallenge,
   createTwoFactorSetup,
   getTwoFactorSecret,
   isTwoFactorEnabled,
@@ -28,6 +30,7 @@ import {
   issueEmailOtp,
   verifyEmailOtp,
   verifyEmailVerificationToken,
+  revokeIssuedEmailOtp, consumeEmailVerificationToken, EmailOtpCooldownError,
 } from "@/lib/services/emailVerification";
 import { logger } from "@/lib/server/logger";
 import { authActionSchema } from "@/lib/validation";
@@ -50,13 +53,10 @@ const AUTH_ACTIONS = new Set([
   "get-2fa-status",
   "2fa-setup",
   "toggle-2fa",
+  "send-security-email", "change-password",
 ]);
 
-const resendApiKey = process.env.RESEND_API_KEY;
-const resend = resendApiKey ? new Resend(resendApiKey) : null;
-const FROM_EMAIL = process.env.SENDER_EMAIL || "Fortia Hub <onboarding@resend.dev>";
-
-function generateOtpEmailHtml(otpCode: string, recipientEmail: string) {
+function generateOtpEmailHtml(otpCode: string) {
   return `
 <!DOCTYPE html>
 <html lang="fr">
@@ -115,7 +115,7 @@ function generateOtpEmailHtml(otpCode: string, recipientEmail: string) {
                 © ${new Date().getFullYear()} Fortia Hub — Plateforme Académique & Services
               </p>
               <p style="margin: 0; color: #475569; font-size: 11px;">
-                Message envoyé à <span style="color: #94a3b8;">${recipientEmail}</span>
+                Message de sécurité automatique.
               </p>
             </td>
           </tr>
@@ -144,7 +144,7 @@ async function handlePost(request: NextRequest) {
           ? "authLogin"
           : actionName === "register"
             ? "authRegister"
-            : actionName === "verify-2fa" || actionName === "toggle-2fa"
+            : ["verify-2fa","toggle-2fa","change-password","send-security-email"].includes(actionName)
               ? "authTwoFactor"
               : "authOtp";
       await enforceRateLimit(scope, request);
@@ -212,37 +212,24 @@ async function handlePost(request: NextRequest) {
 
       const normalizedEmail = email.trim().toLowerCase();
 
+      if (!isEmailConfigured()) return NextResponse.json({success:false,error:"Service de vérification indisponible."},{status:503});
       let code: string;
       try {
         code = await issueEmailOtp(normalizedEmail);
       } catch (error) {
-        console.error("[AUTH] Génération du code de vérification impossible:", (error as Error)?.message);
+        if(error instanceof EmailOtpCooldownError)return NextResponse.json({error:"Attendez une minute avant de demander un nouveau code."},{status:429});
+        logger.error("auth_otp_issue_failed",{});
         return NextResponse.json(
           { success: false, error: "Service de vérification momentanément indisponible." },
           { status: 503 }
         );
       }
 
-      let emailSent = false;
-
-      if (resend) {
-        try {
-          const { data, error } = await resend.emails.send({
-            from: FROM_EMAIL,
-            to: [normalizedEmail],
-            subject: `${code} est votre code de vérification Fortia Hub`,
-            html: generateOtpEmailHtml(code, normalizedEmail),
-          });
-          if (error) {
-            console.warn("[RESEND API NOTICE]", error);
-          } else if (data?.id) {
-            emailSent = true;
-          }
-        } catch (resendError: unknown) {
-          console.warn("[RESEND EXCEPTION]", resendError);
-        }
+      const emailSent = await sendEmail({to:normalizedEmail, subject:"Fortia Hub : vérification de votre adresse e-mail",html:generateOtpEmailHtml(code)});
+      if (!emailSent) {
+        await revokeIssuedEmailOtp(normalizedEmail,code);
+        return NextResponse.json({success:false,error:"Impossible d'envoyer le code. Réessayez dans quelques instants."},{status:503});
       }
-
       return NextResponse.json({
         success: true,
         message:
@@ -352,7 +339,6 @@ async function handlePost(request: NextRequest) {
         }
       } else {
         logger.warn("email_verification_disabled", {
-          email: normalizedEmail,
           reason: "EMAIL_VERIFICATION_MODE=off et RESEND_API_KEY absente",
         });
       }
@@ -405,6 +391,7 @@ async function handlePost(request: NextRequest) {
           const documents=await getPublishedLegalBundle(tx);
           if(body.acceptedLegal!==true||body.legalVersion!==documents.version)throw new Error("LEGAL_VERSION_CHANGED");
           await ensureLegalVersion(documents,tx);
+          if(isEmailVerificationRequired() && !await consumeEmailVerificationToken(body.verificationToken,normalizedEmail,tx)) throw new Error("EMAIL_VERIFICATION_REQUIRED");
           const created=await tx.user.create({
             data:{
               email:normalizedEmail,passwordHash,name:name||normalizedEmail.split("@")[0],
@@ -459,8 +446,9 @@ async function handlePost(request: NextRequest) {
         }
         return response;
       } catch (dbError: any) {
+        if(dbError?.message==="EMAIL_VERIFICATION_REQUIRED")return NextResponse.json({error:"Vérification e-mail expirée ou déjà utilisée."},{status:400});
         if(dbError?.message==="LEGAL_VERSION_CHANGED")return NextResponse.json({error:"Les conditions ont été mises à jour. Relisez-les avant de poursuivre."},{status:409});
-        console.warn("[AUTH] Base inaccessible pour l'inscription:", dbError?.message);
+        logger.warn("auth_registration_failed",{});
         return NextResponse.json(
           { error: "Base de données inaccessible. Impossible de créer le compte." },
           { status: 500 }
@@ -553,7 +541,7 @@ async function handlePost(request: NextRequest) {
         // === 2FA TOTP (Google Authenticator) ===
         const twoFactorEnabled = await isTwoFactorEnabled(user.id);
         if (twoFactorEnabled) {
-          const challenge = await createTwoFactorChallenge(user.id);
+          const challenge = await createTwoFactorChallenge(user.id,storedHash);
 
           return NextResponse.json({
             needsTwoFactor: true,
@@ -570,7 +558,7 @@ async function handlePost(request: NextRequest) {
         try {
           const session = await createUserSession(
             { id: user.id, email: user.email },
-            request
+            request, {passwordHash:storedHash,twoFactorEnabled:false}
           );
           sessionToken = session.token;
           sessionExpiresAt = session.expiresAt;
@@ -578,6 +566,7 @@ async function handlePost(request: NextRequest) {
           console.warn("[AUTH] Impossible de créer la session:", e?.message);
         }
 
+        if(!sessionToken||!sessionExpiresAt)return NextResponse.json({error:"Impossible de créer la session. Reconnectez-vous."},{status:503});
         const response = NextResponse.json({
           message: "Connexion réussie !",
           user: {
@@ -701,26 +690,20 @@ async function handlePost(request: NextRequest) {
         );
       }
 
-      // Vérification TOTP (Google Authenticator) contre le secret enregistré
-      const codeValid = await verifyTwoFactorCode(user.id, String(otp).trim());
-      if (!codeValid) {
-        return NextResponse.json(
-          { success: false, error: "Code Google Authenticator incorrect ou expiré. Veuillez réessayer." },
-          { status: 400 }
-        );
-      }
-
+      if (!await consumeTwoFactorChallenge(user.id,token,user.passwordHash||"",String(otp).trim()))
+        return NextResponse.json({error:"Code Google Authenticator incorrect ou session 2FA expirée. Reconnectez-vous si nécessaire."},{status:401});
       // Session JWT (cookie HttpOnly)
       let sessionToken: string | null = null;
       let sessionExpiresAt: Date | null = null;
       try {
-        const session = await createUserSession({ id: user.id, email: user.email }, request);
+        const session = await createUserSession({ id: user.id, email: user.email }, request,{passwordHash:user.passwordHash,twoFactorEnabled:true});
         sessionToken = session.token;
         sessionExpiresAt = session.expiresAt;
       } catch (e: any) {
         console.warn("[2FA] Impossible de créer la session:", e?.message);
       }
 
+      if(!sessionToken||!sessionExpiresAt)return NextResponse.json({error:"Impossible de créer la session. Reconnectez-vous."},{status:503});
       const response = NextResponse.json({
         success: true,
         message: "Authentification à deux facteurs validée !",
@@ -793,54 +776,62 @@ async function handlePost(request: NextRequest) {
     // Activation : le code doit correspondre à l'application Google Authenticator
     // (la clé secrète est déjà enregistrée par `2fa-setup`). Désactivation :
     // vérifie le code courant avant de retirer le secret.
-    if (body.action === "toggle-2fa") {
-      const { enabled, otp } = body;
+    if (["send-security-email","toggle-2fa","change-password"].includes(body.action)) {
       const current = await getCurrentUser(request);
-      if (!current) {
-        return NextResponse.json({ error: "Non authentifié." }, { status: 401 });
-      }
-      if (!otp || !/^\d{6}$/.test(String(otp).trim())) {
-        return NextResponse.json(
-          { error: "Le code Google Authenticator doit comporter exactement 6 chiffres." },
-          { status: 400 }
-        );
+      const sessionToken=request.cookies.get(SESSION_COOKIE_NAME)?.value;
+      if (!current || !sessionToken) return NextResponse.json({error:"Non authentifié."},{status:401});
+      await enforceRateLimit("authTwoFactor",request,current.id);
+
+      if(body.action==="send-security-email"){
+        const purpose=body.purpose as AccountEmailPurpose;
+        if(purpose!=="change-password" && await isTwoFactorEnabled(current.id)===(purpose==="enable-2fa"))
+          return NextResponse.json({error:"La configuration 2FA a déjà changé."},{status:409});
+        const sent=await sendAccountEmailChallenge(current,sessionToken,purpose);
+        return sent? NextResponse.json({success:true}):NextResponse.json({error:"Envoi indisponible. Attendez une minute puis réessayez."},{status:503});
       }
 
-      const codeValid = await verifyTwoFactorCode(current.id, String(otp).trim());
-      if (!codeValid) {
-        return NextResponse.json(
-          { error: "Code Google Authenticator incorrect. Vérifiez le code affiché dans votre application." },
-          { status: 400 }
-        );
-      }
-
-      if (enabled) {
-        // Conserve le secret (déchiffré) enregistré lors du setup et active la 2FA
-        const secret = await getTwoFactorSecret(current.id);
-        await saveTwoFactorProfile(current.id, { enabled: true, secret });
-        await notifyUser(current.id, {
-          title: "2FA activée 🔐",
-          message: "L'authentification à deux facteurs est active. Un code Google Authenticator sera demandé à chaque connexion.",
-          type: "success",
-          linkTab: "member",
-        });
-      } else {
-        await saveTwoFactorProfile(current.id, { enabled: false, secret: "" });
-        await notifyUser(current.id, {
-          title: "2FA désactivée",
-          message: "L'authentification à deux facteurs a été désactivée sur votre compte.",
-          type: "info",
-          linkTab: "member",
-        });
-      }
-
-      return NextResponse.json({
-        success: true,
-        twoFactorEnabled: !!enabled,
-        message: enabled
-          ? "Authentification à deux facteurs activée. Un code Google Authenticator vous sera demandé à chaque connexion."
-          : "Authentification à deux facteurs désactivée.",
+      const purpose:AccountEmailPurpose=body.action==="change-password"?"change-password":body.enabled?"enable-2fa":"disable-2fa";
+      const passwordHash=purpose==="change-password"?await bcrypt.hash(body.password,10):null;
+      const result=await prisma.$transaction(async tx=>{
+        await tx.$queryRaw`SELECT id FROM users WHERE id = ${current.id} FOR UPDATE`;
+        const session=await tx.session.findUnique({where:{token:sessionToken},select:{userId:true,expiresAt:true}});
+        if(!session||session.userId!==current.id||session.expiresAt.getTime()<=Date.now())return "session";
+        const member=await tx.user.findUnique({where:{id:current.id},select:{email:true,passwordHash:true,isActive:true,accountStatus:true}});
+        if(!member||member.email!==current.email||!member.isActive||["blocked","suspended","anonymized"].includes(member.accountStatus))return "session";
+        if(purpose==="change-password"){
+          if(!member.passwordHash||!await bcrypt.compare(body.currentPassword,member.passwordHash))return "password";
+        } else {
+          const enabled=await isTwoFactorEnabled(current.id,tx);
+          if(enabled===(purpose==="enable-2fa"))return "state";
+          if(!await verifyTwoFactorCode(current.id,body.otp,tx))return "totp";
+        }
+        if(!await consumeAccountEmailChallenge(tx,current.id,current.email,sessionToken,purpose,body.emailOtp))return "email";
+        if(purpose==="change-password"){
+          const changed=await tx.user.updateMany({where:{id:current.id,passwordHash:member.passwordHash},data:{passwordHash:passwordHash!}});
+          if(changed.count!==1)throw new AppError(409,"PASSWORD_CHANGED","Le mot de passe a déjà changé.");
+          await tx.session.deleteMany({where:{userId:current.id}});
+          await tx.platformConfig.deleteMany({where:{OR:[{key:{startsWith:`otp:account:${current.id}:`}},{key:"otp:login:"+current.id}]}});
+        } else {
+          await saveTwoFactorProfile(current.id,{enabled:body.enabled,secret:body.enabled?await getTwoFactorSecret(current.id,tx):""},tx);
+          await tx.platformConfig.deleteMany({where:{key:"otp:login:"+current.id}});
+        }
+        return "ok";
       });
+      if(result!=="ok"){
+        const messages={session:"Session expirée. Reconnectez-vous.",password:"Mot de passe actuel incorrect.",state:"La configuration 2FA a déjà changé.",totp:"Code Google Authenticator incorrect.",email:"Code e-mail invalide, expiré ou déjà utilisé."};
+        return NextResponse.json({error:messages[result as keyof typeof messages]},{status:result==="session"?401:400});
+      }
+      if(purpose==="change-password"){
+        clearSessionCaches(undefined,current.id);
+        await notifyAccountSecurity(current.email,"Votre mot de passe a été modifié. Les autres sessions ont été fermées.").catch(()=>null);
+        const response=NextResponse.json({success:true,message:"Mot de passe modifié. Reconnectez-vous."});
+        clearSessionCookie(response);
+        return response;
+      }
+      const message=body.enabled?"Authentification à deux facteurs activée.":"Authentification à deux facteurs désactivée.";
+      await notifyUser(current.id,{title:"Sécurité du compte",message,type:"info",linkTab:"member"}).catch(()=>null);
+      await notifyAccountSecurity(current.email,message).catch(()=>null);
+      return NextResponse.json({success:true,twoFactorEnabled:!!body.enabled,message});
     }
 
     return NextResponse.json({ error: "Action inconnue." }, { status: 400 });

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/lib/store/domains/contexts";
 import { getNotifSettings } from "@/lib/services/appNotifications";
 import {
-  isNativeAndroid, nativePlugins, nativePushAvailable, nativeNotificationUrl,
+  isNativeAndroid, nativePlugins, nativePushAvailable, nativeNotificationUrl, nativeInboxEvent,
   readNativePermission, registerNativePush, setNativePushOwner,
   subscribeNativeListener, removeNativeListener, type NativeListener,
 } from "@/lib/services/nativePush";
@@ -58,6 +58,7 @@ export function AndroidRuntime() {
         });
       }));
     }
+    if (push) track(() => push.addListener("pushNotificationReceived", () => { if(ownerRef.current)window.dispatchEvent(new Event(nativeInboxEvent)); }));
     if (push) track(() => push.addListener("pushNotificationActionPerformed", event => {
       const target = nativeNotificationUrl(event.notification?.data?.url);
       if (!target) return;

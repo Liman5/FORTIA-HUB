@@ -30,7 +30,7 @@ import {
 } from "@/lib/services/appNotifications";
 import { pingPresence } from "@/lib/services/messagingClient";
 import { connectPushDevice } from "@/lib/services/pushDevice";
-import { nativePermissionEvent } from "@/lib/services/nativePush";
+import { nativePermissionEvent, nativeInboxEvent } from "@/lib/services/nativePush";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -254,9 +254,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     const refreshOnReturn = () => { void refresh(); };
     const timer = setInterval(refreshOnReturn, 30000);
     document.addEventListener("visibilitychange", refreshOnReturn);
+    window.addEventListener(nativeInboxEvent, refreshOnReturn);
     return () => {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", refreshOnReturn);
+      window.removeEventListener(nativeInboxEvent, refreshOnReturn);
       active?.abort();
     };
   }, [isUserLoggedIn, sessionChecking, userProfile?.id, readInboxVersion, applyInboxSnapshot]);

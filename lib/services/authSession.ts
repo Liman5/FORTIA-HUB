@@ -87,7 +87,8 @@ export async function verifySessionToken(
  */
 export async function createUserSession(
   user: { id: string; email: string },
-  request: NextRequest
+  request: NextRequest,
+  credentials?: {passwordHash:string;twoFactorEnabled:boolean}
 ): Promise<{ token: string; expiresAt: Date }> {
   // Nettoyage des sessions expirées de cet utilisateur (best-effort, jamais d'impact
   // sur les sessions actives). Évite l'accumulation en base à chaque connexion.
@@ -103,7 +104,18 @@ export async function createUserSession(
   const expiresAt = new Date(Date.now() + SESSION_DURATION_MS);
 
   // A cookie authorizes nothing until its session has been durably persisted.
-  await prisma.session.create({ data: { userId: user.id, token, expiresAt, userAgent: request.headers.get("user-agent") || "", ipAddress: request.headers.get("x-forwarded-for") || "" } });
+  const sessionData={userId:user.id,token,expiresAt,userAgent:request.headers.get("user-agent")||"",ipAddress:request.headers.get("x-forwarded-for")||""};
+  if(credentials){
+    await prisma.$transaction(async tx=>{
+      // Lock the same user row as password changes/reset before creating a session.
+      const locked=await tx.$queryRaw<Array<{password_hash:string;is_active:boolean;account_status:string}>>`SELECT password_hash, is_active, account_status FROM users WHERE id = ${user.id} FOR UPDATE`;
+      if(!locked[0]||locked[0].password_hash!==credentials.passwordHash||!locked[0].is_active||locked[0].account_status!=="active")throw new Error("Identifiants modifiés. Reconnectez-vous.");
+      const config=await tx.platformConfig.findUnique({where:{key:"2fa:user:"+user.id}});
+      const flag=(config?.value as {enabled?:unknown}|undefined)?.enabled;
+      if((config&&typeof flag!=="boolean")||(flag===true)!==credentials.twoFactorEnabled)throw new Error("La configuration 2FA a changé. Reconnectez-vous.");
+      await tx.session.create({data:sessionData});
+    });
+  }else await prisma.session.create({data:sessionData});
   clearSessionCaches(token,user.id);
 
   return { token, expiresAt };

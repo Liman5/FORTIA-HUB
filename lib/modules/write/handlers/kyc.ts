@@ -1,3 +1,4 @@
+import {sendUserTransactionalNotice} from "@/lib/server/transactionalEmail";
 import { allowsPrivateAttachment } from "@/lib/data/privateAttachmentPolicy";
 import { projectKycSubmission } from "@/lib/data/kycProjection";
 // ============================================================
@@ -37,6 +38,7 @@ export async function handleKycAction(
           { id: uuidOrNull(kycUser.id), email: kycUser.email },
           data
         );
+        await sendUserTransactionalNotice(kycUser.id,"kyc-received",id);
         return NextResponse.json({ success: true, id });
       }
 
@@ -58,6 +60,7 @@ export async function handleKycAction(
             targetId = owner?.id || null;
           }
           if (targetId) await applyKycApprovalToUser(targetId, sub.applicantType);
+          if(sub.applicantId&&sub.applicantId===targetId)await sendUserTransactionalNotice(targetId,"kyc-approved",id);
         }
         return NextResponse.json({ success: true, id });
       }
@@ -438,6 +441,7 @@ export async function handleKycAction(
         // 3. Répercuter l'approbation sur le compte (profil : KYC vérifié)
         if (userId) {
           await applyKycApprovalToUser(userId, sub.applicantType);
+          if(sub.applicantId&&sub.applicantId===userId)await sendUserTransactionalNotice(userId,"kyc-approved",sub.id);
         }
 
         // 4. Notifier l'utilisateur
