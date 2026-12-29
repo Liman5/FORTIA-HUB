@@ -1,3 +1,7 @@
+function orderConfirmationTitle(mode: NoticeMode): string {
+  return mode === "sandbox" ? "Commande de test confirmée" : mode === "free" ? "Accès gratuit confirmé" : mode === "live" ? "Paiement confirmé" : "Commande enregistrée";
+}
+
 import {sendOrderConfirmationNotices,type NoticeMode} from "@/lib/server/transactionalEmail";
 // ============================================================
 // FORTIA HUB — COMMANDES (Phase 2)
@@ -363,7 +367,7 @@ export async function markOrderPaid(
   if (justPaid) {
     try {
       await notifyUser(order.buyerUserId!, {
-        title: emailMode === "sandbox" ? "Commande de test confirmée" : emailMode === "free" ? "Accès gratuit confirmé" : emailMode === "live" ? "Paiement confirmé" : "Commande enregistrée",
+        title: orderConfirmationTitle(emailMode),
         message: `${order.productTitle || "Votre commande"} — votre accès est actif sur FORTIA HUB.`,
         type: "success",
         linkTab: "member",
