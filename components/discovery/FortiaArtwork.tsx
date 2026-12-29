@@ -8,6 +8,8 @@ type MobileArtworkVariant = "category" | "formation" | "digital-shop" | "service
 function subscribeNativeArtwork() { return () => {}; } // The native UA cannot change within this document.
 function readNativeArtwork() { return typeof navigator !== "undefined" && navigator.userAgent.includes("FortiaAndroid/"); }
 function readServerArtwork() { return false; }
+// Approved rendered WebP assets only; categories pending artwork fall through to the original SVG.
+const availableMobileArtwork = new Set(["book", "business", "calculator", "chip", "coin", "digital-shop", "formation", "gift", "languages", "layers", "megaphone", "palette", "project", "services", "shop"]);
 const mobileCategoryArtwork: Record<FortiaMotif, string> = {
   chip: "chip", laptop: "laptop", briefcase: "business", megaphone: "megaphone",
   calculator: "calculator", palette: "palette", sheet: "sheet", video: "video",
@@ -54,7 +56,7 @@ export function FortiaArtwork({
   const native = useSyncExternalStore(subscribeNativeArtwork, readNativeArtwork, readServerArtwork);
   if (native && mobileArtwork) {
     const asset = mobileArtwork === "category" ? mobileCategoryArtwork[motif] : mobileArtwork;
-    return <img className={className} src={"/fortia-mobile-art/" + asset + ".svg"} alt="" aria-hidden="true" width={120} height={100} decoding="async" />;
+    if (availableMobileArtwork.has(asset)) return <img className={className} src={"/fortia-mobile-art/" + asset + ".webp"} alt="" aria-hidden="true" width={120} height={120} decoding="async" style={{ objectFit: "contain" }} />;
   }
   const [tint, light, mid, ink] = colors[motif];
   const fill = "url(#" + id + "-material)";
