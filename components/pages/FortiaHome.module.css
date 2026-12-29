@@ -425,8 +425,11 @@
 :global(html[data-android="true"]) .seeAll{min-height:40px;padding:4px 0;font-size:.74rem}
 :global(html[data-android="true"]) .rail{gap:10px;padding:2px 0 5px;scroll-snap-type:x mandatory}
 :global(html[data-android="true"]) .contentTile{width:calc((100% - 10px)/2);max-width:16rem;min-width:0}
-:global(html[data-android="true"]) .categoryTile{width:clamp(75px,24%,104px);padding:5px 3px;border:0;box-shadow:none;background:transparent;font-size:.72rem}
-:global(html[data-android="true"]) .categoryArt{height:56px;border-radius:18px;background:var(--fa-soft)}
+:global(html[data-android="true"]) .categoryTile{width:clamp(64px,calc((100% - 30px)/4),104px);padding:5px 3px;border:0;box-shadow:none;background:transparent;font-size:.72rem}
+:global(html[data-android="true"]) .categoryArt{display:flex;align-items:center;justify-content:center;flex:none;height:56px;border-radius:18px;background:var(--fa-soft)}
+/* Fixed image box prevents a replaced element's intrinsic square ratio from sizing a grid track beyond the clipped card. */
+:global(html[data-android="true"]) .categoryArt>img,
+:global(html[data-android="true"]) .categoryArt>svg{display:block;width:48px;height:46px;max-width:calc(100% - 8px);max-height:46px;min-width:0;min-height:0;flex:none;object-fit:contain;object-position:center}
 :global(html[data-android="true"]) .directoryTile{border-radius:20px;box-shadow:none}
 :global(html[data-android="true"]) .freeSection{border:0;border-radius:22px;padding:12px;background:var(--fa-soft)}
 :global(html[data-android="true"]) .railPrev,:global(html[data-android="true"]) .railNext{display:none}
