@@ -9,9 +9,9 @@ import styles from "./layout/FortiaNavigation.module.css";
 
 const navigation = [
   { href: "/", label: "Accueil", icon: Home, paths: ["/", "/home", "/academy", "/marketplace", "/decouvrir", "/gratuit", "/course", "/product", "/services", "/service", "/freelances"], auth: false },
-  { href: "/library", label: "Bibliothèque", icon: Library, paths: ["/library"], auth: true },
+  { href: "/library", label: "Bibliothèque", icon: Library, paths: ["/library", "/formation-accompagnee"], auth: true },
   { href: "/cart", label: "Panier", icon: ShoppingCart, paths: ["/cart", "/payments"], auth: false },
-  { href: "/messages", label: "Messages", icon: MessagesSquare, paths: ["/messages"], auth: true },
+  { href: "/messages", label: "Messages", icon: MessagesSquare, paths: ["/messages", "/assistance"], auth: true },
   { href: "/member", label: "Compte", icon: User, paths: ["/member", "/settings", "/notifications", "/favorites", "/vendor", "/instructor", "/professional", "/professional/wallet"], auth: true },
 ] as const;
 

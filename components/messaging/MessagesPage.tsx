@@ -763,6 +763,9 @@ export function MessagesPage() {
         </header>
 
         <div className={styles.listTools}>
+          <button type="button" onClick={()=>router.push("/assistance")} className={styles.supportLink}>
+            <ShieldAlert size={18} aria-hidden="true"/> <span>Fortia Assistance</span><span aria-hidden="true">›</span>
+          </button>
           <label className={styles.searchField}>
             <Search size={16} aria-hidden="true" />
             <input type="search" aria-label="Rechercher dans les conversations" placeholder="Rechercher une conversation…" value={listSearch} onChange={(event) => setListSearch(event.target.value)} />

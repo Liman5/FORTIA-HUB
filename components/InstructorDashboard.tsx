@@ -389,11 +389,12 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
         <InstructorCourseList {...courseListProps} compact onViewAll={() => setActiveTab("lectures")} />
       </div>}
       {activeTab === "lectures" && <>
+        <a href="/instructor/protection" className={w.secondary}><ShieldCheck className={w.icon}/>Suivi des formations accompagnées</a>
         <InstructorCourseList {...courseListProps}/>
         {embedded && myCourses.length > 0 && <details className={w.panel}><summary className={w.sectionTitle}>Statistiques par formation</summary><CourseInsights courses={myCourses}/></details>}
       </>}
  {activeTab==="drafts"&&userId&&<DraftList owner={userId}/>}
- {activeTab==="students"&&<CourseInsights courses={myCourses}/>}
+ {activeTab==="students"&&<><a href="/instructor/protection" className={w.secondary}><ShieldCheck className={w.icon}/>Calendrier et confirmations (Fortia Protection)</a><CourseInsights courses={myCourses}/></>}
  {activeTab==="earnings"&&<a href="/professional/wallet" className={w.primary}>Ouvrir FORTIA WALLET</a>}
 
 

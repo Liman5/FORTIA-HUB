@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { useAppStore } from "@/lib/store/AppStore";
 import { AdminHeader } from "./AdminHeader";
 import { AdminSidebar, AdminModuleKey } from "./AdminSidebar";
+import { AdminProtectionPanel } from "./AdminProtectionPanel";
+import Link from "next/link";
 import { AdminStatsModule } from "./AdminStatsModule";
 import { AdminCourseCategoriesPanel } from "./AdminCourseCategoriesPanel";
 import { CampaignStudio } from "./CampaignStudio";
@@ -142,7 +144,7 @@ export function AdminModernPage() {
   //   du superviseur) ; financier → finance ; vérificateur KYC → KYC.
   const allowedModules: AdminModuleKey[] | undefined =
     roleKey === "financier"
-      ? ["stats", "marketplace", "devis", "frais"]
+      ? ["stats", "marketplace", "devis", "frais", "protection"]
       : roleKey === "kyc"
         ? ["stats", "kyc"]
         : undefined;
@@ -288,6 +290,7 @@ export function AdminModernPage() {
 
   // Mapping AdminModuleKey -> ancien activeTab AdminDashboard
   const moduleToLegacyTab: Record<AdminModuleKey, "stats" | "users" | "site_content" | "courses" | "products" | "services" | "quotes" | "kyc" | "fees" | "marketplace" | "support" | "instructors"> = {
+    protection: "support",
     legal: "site_content",
     reviews: "support",
     stats: "stats",
@@ -318,6 +321,7 @@ export function AdminModernPage() {
   };
 
   const MODULE_TITLES: Record<AdminModuleKey, { title: string; subtitle: string }> = {
+    protection: { title: "Fortia Protection", subtitle: "Suivi pédagogique, tranches simulées, preuves et litiges" },
     legal: { title: "Documents juridiques", subtitle: "Conditions générales, confidentialité et versions publiées" },
     stats: { title: "Statistiques Globales", subtitle: "Vue d'ensemble de toute la plateforme FORTIA HUB" },
     reviews: {
@@ -432,6 +436,9 @@ export function AdminModernPage() {
                   <span className="text-base leading-none">+</span> Ajouter une Formation
                 </button>
               )}
+              {activeModule === "support" && canManageUsers && (
+                <Link href="/admin/assistance" className="px-4 py-2.5 border border-slate-500 rounded-xl font-bold text-xs">Assistance clientèle</Link>
+              )}
               {activeModule === "produits" && (
                 <button
                   onClick={() => window.dispatchEvent(new CustomEvent("admin:add-product"))}
@@ -493,6 +500,8 @@ export function AdminModernPage() {
                 }
               }}
             />
+          ) : activeModule === "protection" ? (
+            <AdminProtectionPanel canWrite={canManageUsers || roleKey === "financier"} />
           ) : activeModule === "legal" ? (
             canManageUsers ? <AdminLegalPanel /> : <p>Accès réservé.</p>
           ) : activeModule === "reviews" ? (

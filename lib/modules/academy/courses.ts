@@ -3,6 +3,7 @@
 // ============================================================
 
 import { writePolicy } from "./pedagogy";
+import {protectionCourseInUse} from "./protectionAccess";
 import { AppError } from "@/lib/server/errors";
 import { prisma } from "@/lib/prisma";
 import { UUID_PATTERN } from "@/lib/validation/common";
@@ -97,7 +98,7 @@ async function createChapters(
       tx.courseEnrollment.count({ where: { courseId } }),
       tx.entitlement.count({ where: { resourceType: "course", resourceId: courseId, status: "active" } }),
     ]);
-    if (progress || enrolled || entitled)
+    if (progress || enrolled || entitled || await protectionCourseInUse(tx,courseId,true))
       throw new AppError(
         409,
         "LESSON_IN_USE",
@@ -334,6 +335,8 @@ export async function archiveAndDeleteCourse(
   if (!course) return false;
 
   await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM courses WHERE id::text=${courseId} FOR UPDATE`;
+    if(await protectionCourseInUse(tx,courseId))throw new AppError(409,"COURSE_PROTECTED","Cette formation comporte des inscriptions protégées qui doivent être conservées.");
     const payload = JSON.parse(JSON.stringify(course)) as never;
     await tx.dataArchive.upsert({
       where: {

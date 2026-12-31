@@ -14,7 +14,7 @@ import { jwtVerify } from "jose";
 const SESSION_COOKIE_NAME = "fh_session";
 
 export const config = {
-  matcher: ["/member/:path*", "/settings/:path*", "/notifications/:path*", "/messages/:path*", "/course/:slug/learn"],
+  matcher: ["/member/:path*", "/settings/:path*", "/notifications/:path*", "/messages/:path*", "/course/:slug/learn", "/formation-accompagnee/:path*", "/assistance/:path*", "/instructor/protection/:path*"],
 };
 
 export async function proxy(req: NextRequest) {
@@ -34,6 +34,20 @@ export async function proxy(req: NextRequest) {
     if (reader || thread) loginUrl.search = "";
     if (thread && /^[a-z0-9_-]{1,128}$/i.test(thread)) {
       loginUrl.searchParams.set("next", "/messages?" + new URLSearchParams({ c: thread }).toString());
+      return NextResponse.redirect(loginUrl);
+    }
+    // Les nouveaux espaces privés conservent uniquement les paramètres nécessaires au dossier.
+    const privateProtection = /^\/(formation-accompagnee|assistance|instructor\/protection)(?:\/|$)/.test(req.nextUrl.pathname);
+    if (privateProtection) {
+      const params = new URLSearchParams();
+      const names = req.nextUrl.pathname.startsWith("/assistance") ? ["c", "enrollmentId", "dispute"] :
+        req.nextUrl.pathname.startsWith("/instructor/protection") ? ["courseId"] : [];
+      for (const key of names) {
+        const value = req.nextUrl.searchParams.get(key);
+        if (value && (key === "dispute" ? value === "1" : /^[a-z0-9_-]{1,128}$/i.test(value))) params.set(key, value);
+      }
+      loginUrl.search = "";
+      loginUrl.searchParams.set("next", req.nextUrl.pathname + (params.size ? "?" + params.toString() : ""));
       return NextResponse.redirect(loginUrl);
     }
     loginUrl.searchParams.set("next", next);

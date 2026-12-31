@@ -3,6 +3,7 @@
 import React, { useMemo, useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
+import {notificationDeepLink} from "@/lib/data/notificationTarget";
 import { useTheme } from "@/lib/store/ThemeProvider";
 import { isNativeAndroid } from "@/lib/services/nativePush";
 import styles from "./layout/FortiaNavigation.module.css";
@@ -165,7 +166,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         const unread=isUnreadPersonal(n),isMessage=n.linkTab?.startsWith("messages:");
                         const Icon=isMessage?MessageCircle:n.type==="success"?CheckCircle2:n.type==="warning"?AlertTriangle:Bell;
                         const tab=n.linkTab, known=["home","academy","marketplace","vendor","instructor","services","member","library","settings","cart","notifications","admin","blog","enterprises"].includes(tab||"");
-                        const target=isMessage?"/messages?c="+encodeURIComponent((tab||"").slice(9)):undefined;
+                        const target=notificationDeepLink(tab);
                         const body=<><span className={noticeStyles.itemIcon} data-type={isMessage?"message":n.type}><Icon size={19} aria-hidden="true"/></span>
                           <span><strong>{n.title}</strong><span className={noticeStyles.previewMessage}>{n.message}</span><time dateTime={Number.isFinite(Date.parse(n.date))?n.date:undefined}>{formatNotificationDate(n.date)}</time></span>
                           {unread&&<span role="img" aria-label="Non lue" className={noticeStyles.unreadDot}/>}</>;

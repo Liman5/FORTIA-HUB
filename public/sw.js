@@ -210,7 +210,17 @@ async function publicOfflinePage(url) {
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
-  if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
+  if (request.method !== 'GET' || url.origin !== self.location.origin) return;
+  // Private workspaces, RSC and API queries bypass the browser HTTP cache.
+  const privatePath = ['/formation-accompagnee','/assistance','/instructor/protection','/admin/assistance',
+    '/api/academy/protection','/api/admin/protection','/api/protection','/api/fortia-protection','/api/assistance','/api/admin/assistance']
+    .some(path => url.pathname === path || url.pathname.startsWith(path + '/'));
+  if (privatePath) {
+    event.respondWith(fetch(request,{cache:'no-store'}).catch(() =>
+      request.mode === 'navigate' ? fallbackPage() : Response.error()));
+    return;
+  }
+  if (url.pathname.startsWith('/api/')) return;
   if (request.mode === 'navigate') {
     if (url.pathname === OFFLINE_LIBRARY) {
       event.respondWith((async () => {
@@ -280,8 +290,14 @@ function pushDestination(data) {
       }
     } catch {}
   }
-  if (typeof data.linkTab === 'string' && data.linkTab.startsWith('messages:')) {
-    return '/messages?c=' + encodeURIComponent(data.linkTab.slice(9));
+  if (typeof data.linkTab === 'string') {
+    const split=data.linkTab.indexOf(':');
+    const kind=data.linkTab.slice(0,split), id=data.linkTab.slice(split+1);
+    if (split > 0 && /^[a-zA-Z0-9_-]{1,128}$/.test(id)) {
+      if (kind === 'messages') return '/messages?c=' + encodeURIComponent(id);
+      if (kind === 'assistance') return '/assistance?c=' + encodeURIComponent(id);
+      if (kind === 'protection') return '/formation-accompagnee/' + encodeURIComponent(id);
+    }
   }
   return Object.prototype.hasOwnProperty.call(NOTIFICATION_PATHS, data.linkTab)
     ? NOTIFICATION_PATHS[data.linkTab] : '/notifications';

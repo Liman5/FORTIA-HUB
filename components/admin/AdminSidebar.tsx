@@ -45,7 +45,8 @@ export type AdminModuleKey =
   | "admins"
   | "reviews"
   | "demo"
-  | "legal";
+  | "legal"
+  | "protection";
 
 interface AdminSidebarProps {
   activeModule: AdminModuleKey;
@@ -89,6 +90,13 @@ const MODULES: {
     icon: BookOpen,
     color: "text-blue-400",
     activeBg: "bg-blue-500 text-white",
+  },
+  {
+    key: "protection",
+    label: "Fortia Protection",
+    icon: ShieldCheck,
+    color: "text-emerald-400",
+    activeBg: "bg-emerald-500 text-white",
   },
   {
     key: "produits",

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowRight, BookOpen, EyeOff, Pencil, Trash2, Video } from "lucide-react";
+import { ArrowRight, BookOpen, CalendarClock, EyeOff, Pencil, Trash2, Video } from "lucide-react";
 import { formatDisplayPrice } from "@/lib/data/currency";
 import { useDisplayCurrency } from "@/lib/store/useDisplayCurrency";
 import type { Course } from "@/lib/types";
@@ -78,6 +78,7 @@ export function InstructorCourseList({ courses, rate, compact = false, onEdit, o
           </div>
           <div className={styles.courseActions}>
             <button type="button" className={styles.secondary} onClick={() => onEdit(course)}><Pencil className={styles.icon} />Modifier</button>
+            {!compact && <a className={styles.secondary} href={"/instructor/protection?courseId="+encodeURIComponent(course.id)}><CalendarClock className={styles.icon}/>Formules et calendrier</a>}
             <button type="button" className={styles.danger} onClick={() => onDelete(course.id, course.title)}><Trash2 className={styles.icon} />Retirer de la vente</button>
           </div>
           {status === "suspended" && <div className={styles.courseNotice}>

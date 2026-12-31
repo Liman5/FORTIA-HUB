@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import {notificationDeepLink} from "@/lib/data/notificationTarget";
 import { Bell, BellRing, CheckCheck, ChevronRight, MessageCircle, Trash2, AlertTriangle, CheckCircle2, Settings2 } from "lucide-react";
 import type { AppNotification } from "../types";
 import { getNotificationPermission, requestNotificationPermission } from "@/lib/services/appNotifications";
@@ -91,6 +92,7 @@ export function NotificationCenter({ notifications, onMarkAsRead, onMarkAllAsRea
             <h2>{group.label}</h2>
             <ul className={styles.list}>{group.rows.map(item=>{
               const link=item.linkTab||"", isMessage=link.startsWith("messages:"), personal=item.isGlobal===false, isUnread=isUnreadPersonal(item);
+              const target=notificationDeepLink(link);
               const Icon=isMessage?MessageCircle:item.type==="success"?CheckCircle2:item.type==="warning"?AlertTriangle:Bell;
               return <li key={item.id} className={styles.item} data-unread={isUnread}>
                 <div className={styles.itemIcon} data-type={isMessage?"message":item.type}><Icon size={20} aria-hidden="true"/></div>
@@ -100,7 +102,7 @@ export function NotificationCenter({ notifications, onMarkAsRead, onMarkAllAsRea
                   <time dateTime={Number.isFinite(Date.parse(item.date))?item.date:undefined}>{formatNotificationDate(item.date)}</time>
                   {!personal&&item.isGlobal===true&&<span className={styles.announcement}>Annonce</span>}
                   <div className={styles.itemActions}>
-                    {isMessage?<Link onClick={()=>{if(isUnread)onMarkAsRead(item.id);}} href={"/messages?c="+encodeURIComponent(link.slice(9))} className={styles.openAction}>Ouvrir <ChevronRight size={16} aria-hidden="true"/></Link>:link&&link!=="notifications"?<button className={styles.openAction} type="button" onClick={()=>{if(isUnread)onMarkAsRead(item.id);onNavigateTab(link);}}>Ouvrir <ChevronRight size={16} aria-hidden="true"/></button>:null}
+                    {target?<Link onClick={()=>{if(isUnread)onMarkAsRead(item.id);}} href={target} className={styles.openAction}>Ouvrir <ChevronRight size={16} aria-hidden="true"/></Link>:link&&link!=="notifications"?<button className={styles.openAction} type="button" onClick={()=>{if(isUnread)onMarkAsRead(item.id);onNavigateTab(link);}}>Ouvrir <ChevronRight size={16} aria-hidden="true"/></button>:null}
                     {isUnread&&<button type="button" className={styles.iconAction} onClick={()=>onMarkAsRead(item.id)} aria-label={"Marquer comme lue : "+item.title}><CheckCheck size={18} aria-hidden="true"/></button>}
                     {personal&&<button type="button" className={styles.deleteAction} onClick={()=>onDeleteNotification(item.id)} aria-label={"Supprimer la notification : "+item.title}><Trash2 size={18} aria-hidden="true"/></button>}
                   </div>

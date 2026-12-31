@@ -64,6 +64,16 @@ async function runMaintenance(req: NextRequest) {
   const payments = await runPaymentMaintenance();
   const deletions = await processDueDeletions();
   const suspensions = await processExpiredSuspensions();
+  let protection: unknown = {disabled:true};
+  if (!params.has("dryRun") && process.env.FORTIA_PROTECTION_ENABLED === "true") {
+    try {
+      const {runProtectionCron}=await import("@/lib/server/protectionCron");
+      protection=await runProtectionCron();
+    } catch {
+      console.warn("[PROTECTION] Cycle quotidien indisponible.");
+      protection={success:false};
+    }
+  }
 
   return NextResponse.json({
     success: true,
@@ -75,6 +85,7 @@ async function runMaintenance(req: NextRequest) {
     payments,
     deletions,
     suspensions,
+    protection,
     executedAt: new Date().toISOString(),
   });
 }

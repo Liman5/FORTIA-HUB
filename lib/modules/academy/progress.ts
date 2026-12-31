@@ -7,6 +7,8 @@
 // ============================================================
 
 import { Prisma } from "@prisma/client";
+import {randomUUID} from "node:crypto";
+import {getProtectedHybridEnrollmentId,assertProtectedHybridAccess,protectedLessonRows} from "./protectionAccess";
 import { prisma } from "@/lib/prisma";
 import { activeRight } from "@/lib/data/ownedItems";
 import {
@@ -34,6 +36,8 @@ export interface CourseAccess {
   };
   enrollmentId: string | null;
   entitled: boolean;
+  /** Temporary sandbox-only access: never creates a legacy entitlement. */
+  hybridEnrollmentId?: string;
 }
 
 export interface CourseProgressSummary {
@@ -92,6 +96,8 @@ export async function assertCourseAccess(
     ]);
     const entitled = grant ? activeRight(grant) : false;
     if (grant ? !entitled : !enrollment) {
+      const hybridEnrollmentId=await getProtectedHybridEnrollmentId(userId,courseId);
+      if(hybridEnrollmentId)return {course,enrollmentId:null,entitled:false,hybridEnrollmentId};
       throw forbiddenError("Vous n'avez pas accès à cette formation.");
     }
     return { course, enrollmentId: enrollment?.id || null, entitled };
@@ -109,20 +115,20 @@ export async function computeCourseProgress(
   userId: string,
   courseId: string,
   db: Db = prisma,
+  hybridEnrollmentId?:string,
 ): Promise<CourseProgressSummary> {
   const [totalLessons, completedLessons, questions, attempts, policy] =
     await Promise.all([
       db.courseLesson.count({ where: { chapter: { courseId } } }),
-      db.courseLessonProgress.count({ where: { userId, courseId } }),
+      hybridEnrollmentId?protectedLessonRows(db,hybridEnrollmentId,courseId).then(r=>r.length):db.courseLessonProgress.count({ where: { userId, courseId } }),
       db.courseQuiz.findMany({
         where: { courseId },
         orderBy: { displayOrder: "asc" },
         select: { id: true },
       }),
-      db.courseQuizAttempt.findMany({
+      hybridEnrollmentId?db.$queryRaw<{score:number,total:number,passed:boolean,answers:unknown}[]>`SELECT score,total,passed,answers FROM fortia_protection_quiz_attempts WHERE enrollment_id=${hybridEnrollmentId} ORDER BY created_at DESC`:db.courseQuizAttempt.findMany({
         where: { userId, courseId },
         orderBy: { createdAt: "desc" },
-
         select: { score: true, total: true, passed: true, answers: true },
       }),
       readPolicy(courseId, db),
@@ -221,7 +227,8 @@ export async function recordLessonProgress(
   completed: boolean,
   evidence?: { position: number; total: number; elapsed: number },
 ): Promise<CourseProgressSummary> {
-  await assertCourseAccess(userId, courseId);
+  const access=await assertCourseAccess(userId, courseId);
+  const hybrid=access.hybridEnrollmentId;
 
   const lesson = await prisma.courseLesson.findFirst({
     where: { id: lessonId, chapter: { courseId } },
@@ -242,7 +249,7 @@ export async function recordLessonProgress(
       ["audio", "pdf"].includes(lesson.content) ||
       /\.pdf$/i.test(lesson.videoUrl);
     if (lesson.type === "quiz") {
-      const result = await computeCourseProgress(userId, courseId);
+      const result = await computeCourseProgress(userId, courseId,prisma,hybrid);
       if (!result.bestQuiz?.passed)
         throw new AppError(409, "QUIZ_REQUIRED", "Validez le quiz.");
     } else if (
@@ -266,6 +273,12 @@ export async function recordLessonProgress(
     }
   }
   return prisma.$transaction(async (tx) => {
+    if(hybrid){
+      await assertProtectedHybridAccess(tx,userId,courseId,hybrid);
+      if(completed)await tx.$executeRaw`INSERT INTO fortia_protection_lesson_progress(enrollment_id,lesson_id) VALUES(${hybrid},${lessonId}) ON CONFLICT(enrollment_id,lesson_id) DO UPDATE SET completed_at=now()`;
+      else await tx.$executeRaw`DELETE FROM fortia_protection_lesson_progress WHERE enrollment_id=${hybrid} AND lesson_id=${lessonId}`;
+      return computeCourseProgress(userId,courseId,tx,hybrid);
+    }
     if (completed) {
       await tx.courseLessonProgress.upsert({
         where: { userId_lessonId: { userId, lessonId } },
@@ -309,9 +322,11 @@ export async function recordQuizAttempt(
   scope = "Final",
   start = false,
 ) {
-  await assertCourseAccess(userId, courseId);
+  const access=await assertCourseAccess(userId,courseId);
+  const hybrid=access.hybridEnrollmentId;
   return prisma.$transaction(
     async (tx) => {
+      if(hybrid)await assertProtectedHybridAccess(tx,userId,courseId,hybrid);
       const all = await tx.courseQuiz.findMany({
         where: { courseId },
         orderBy: { displayOrder: "asc" },
@@ -324,7 +339,7 @@ export async function recordQuizAttempt(
       ).find((g) => g.rule.scope === scope);
       if (!group) throw new AppError(409, "NO_QUIZ", "Quiz indisponible.");
       const quizzes = all.filter((q) => group.ids.includes(q.id));
-      const key = "academy:timer:" + userId + ":" + group.ids[0];
+      const key = hybrid?"academy:timer:protection:"+hybrid+":"+group.ids[0]:"academy:timer:" + userId + ":" + group.ids[0];
       const now = Date.now();
       await tx.platformConfig.createMany({
         data: [{ key, value: { until: 0 } }],
@@ -333,7 +348,7 @@ export async function recordQuizAttempt(
       const [timer] = await tx.$queryRaw<
         { value: { until: number } }[]
       >`SELECT value FROM platform_config WHERE key = ${key} FOR UPDATE`;
-      const previous = await tx.courseQuizAttempt.findMany({
+      const previous = hybrid?await tx.$queryRaw<{answers:unknown}[]>`SELECT answers FROM fortia_protection_quiz_attempts WHERE enrollment_id=${hybrid}`:await tx.courseQuizAttempt.findMany({
         where: { userId, courseId },
         select: { answers: true },
       });
@@ -345,7 +360,8 @@ export async function recordQuizAttempt(
         throw new AppError(409, "LIMIT", "Nombre de tentatives atteint.");
       const until = timer.value.until;
       if (minutes && until && until < now) {
-        await tx.courseQuizAttempt.create({
+        if(hybrid)await tx.$executeRaw`INSERT INTO fortia_protection_quiz_attempts(id,enrollment_id,score,total,passed,answers) VALUES(${randomUUID()},${hybrid},0,${quizzes.length},false,${JSON.stringify({[group.ids[0]]:"timeout"})}::jsonb)`;
+        else await tx.courseQuizAttempt.create({
           data: {
             userId,
             courseId,
@@ -403,15 +419,16 @@ export async function recordQuizAttempt(
       const total = quizzes.length,
         score = corrections.filter((c) => c.isCorrect).length,
         passed = 100 * score >= threshold * total;
-      await tx.courseQuizAttempt.create({
+      if(hybrid) await tx.$executeRaw`INSERT INTO fortia_protection_quiz_attempts(id,enrollment_id,score,total,passed,answers) VALUES(${randomUUID()},${hybrid},${score},${total},${passed},${JSON.stringify(stored)}::jsonb)`;
+      else await tx.courseQuizAttempt.create({
         data: { userId, courseId, score, total, passed, answers: stored },
       });
       await tx.platformConfig.update({
         where: { key },
         data: { value: { until: 0 } },
       });
-      const summary = await computeCourseProgress(userId, courseId, tx);
-      await syncProgressCache(userId, courseId, summary, tx);
+      const summary = await computeCourseProgress(userId, courseId, tx,hybrid);
+      if(!hybrid)await syncProgressCache(userId, courseId, summary, tx);
       return {
         total,
         score,

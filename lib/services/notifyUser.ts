@@ -5,12 +5,15 @@
 // Web Push à tous les appareils de l'utilisateur (best-effort).
 // ============================================================
 import {createHash} from "node:crypto";
+import {notificationDeepLink,privateNotificationLink} from "@/lib/data/notificationTarget";
 import { prisma } from "@/lib/prisma";
 import { sendPushToUser } from "./webPush";
 import { sendFcmToUser } from "./fcmPush";
 
 /** Mappe un onglet interne (linkTab) vers une URL de l'application. */
 export function notifTargetUrl(linkTab?: string): string {
+  const deepLink=notificationDeepLink(linkTab);
+  if(deepLink)return deepLink;
   switch (linkTab) {
     case "academy":
       return "/academy";
@@ -28,8 +31,8 @@ export function notifTargetUrl(linkTab?: string): string {
       return "/notifications";
     default:
       // Lien profond vers une conversation pédagogique : "messages:<id>".
-      if (linkTab && linkTab.startsWith("messages:")) {
-        return `/messages?c=${encodeURIComponent(linkTab.slice("messages:".length))}`;
+      if (privateNotificationLink(linkTab)) {
+        return "/notifications";
       }
       return "/";
   }
@@ -50,8 +53,8 @@ export async function deliverUserPush(userId: string, data: NotifyUserData, tag?
   const payload = {
     title: data.title,
     // Private conversation text stays in the signed-in notification centre.
-    body: data.linkTab?.startsWith("messages:")
-      ? "Ouvrez Fortia Hub pour lire votre message."
+    body: privateNotificationLink(data.linkTab)
+      ? "Ouvrez Fortia Hub pour consulter cette notification."
       : data.message,
     url: notifTargetUrl(data.linkTab),
     tag,

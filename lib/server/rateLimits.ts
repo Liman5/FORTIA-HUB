@@ -42,6 +42,11 @@ export const RATE_LIMITS = {
   certificate: { limit: 10, windowMs: 60_000 },
   /** Messagerie pédagogique : 25 envois / minute par utilisateur (anti-rafale). */
   messaging: { limit: 25, windowMs: 60_000 },
+  /** Fortia Assistance : quotas séparés des conversations ordinaires. */
+  assistanceWrite: { limit: 25, windowMs: 60_000 },
+  assistanceRead: { limit: 90, windowMs: 60_000 },
+  assistanceCase: { limit: 8, windowMs: 10 * 60_000 },
+  assistanceAttachment: { limit: 8, windowMs: 10 * 60_000 },
   /** Avis : 12 écritures / minute par membre. */
   reviewWrite: { limit: 12, windowMs: 60_000 },
   /** Signalements d'avis / de messages : 6 / 10 minutes. */

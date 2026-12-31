@@ -38,7 +38,7 @@ const links = [
  {icon:Settings,label:"Paramètres et sécurité",href:"/settings"},
  {icon:FileText,label:"Conditions d’utilisation",href:LEGAL_TERMS_URL},
  {icon:LockKeyhole,label:"Politique de confidentialité",href:LEGAL_PRIVACY_URL},
- {icon:LifeBuoy,label:"Assistance",href:"mailto:support@fortiahub.com"}
+ {icon:LifeBuoy,label:"Assistance",href:"/assistance"}
 ] as const;
 
 export function MemberOverview({ user, kycStatus, badgeType, orders, ownedStore, instructorStatus, providerTypeLabel, providerEligible, providerHasProfile, freelanceEligible, vendorPending, isAdmin, providerProfileManager, openKyc, openVendor, openInstructor }: Props) {

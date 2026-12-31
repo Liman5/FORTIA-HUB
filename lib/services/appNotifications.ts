@@ -1,4 +1,5 @@
 "use client";
+import {notificationDeepLink} from "@/lib/data/notificationTarget";
 import { isNativeAndroid, nativePermission, nativePushAvailable, readNativePermission, registerNativePush, disconnectNativePush } from "./nativePush";
 
 // ============================================================
@@ -205,6 +206,8 @@ export async function showSystemNotification(opts: {
 /** Ouvre l'URL cible quand l'utilisateur clique sur une notification (service worker). */
 export function getNotificationTargetUrl(data: Record<string, unknown> | undefined): string {
   const link = data && typeof data.linkTab === "string" ? data.linkTab : "";
+  const deepLink=notificationDeepLink(link);
+  if(deepLink)return deepLink;
   switch (link) {
     case "academy":
       return "/academy";

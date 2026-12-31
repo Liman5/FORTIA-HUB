@@ -65,7 +65,7 @@ function StudioBody(){
  },[owner,center])
  async function save(v:Draft){try{await saveDraft(v);notify("✓ Brouillon enregistré sur cet appareil.");history.replaceState(history.state,"","/instructor/studio?draft="+v.id);return true}catch{notify("Sauvegarde impossible. Vérifiez l’espace disponible.");return false}}
  useEffect(()=>{if(!d||busy||completed||d.owner!==owner)return;const timer=setTimeout(()=>{if(!lock.current)void save(d)},700);return()=>clearTimeout(timer)},[d,busy,completed,owner]);
- if(completed)return <main className={s.studio}><Atelier motif="success"/><h1>Formation enregistrée sur le serveur</h1><a href="/professional?tab=courses">Mes formations</a></main>
+ if(completed)return <main className={s.studio}><Atelier motif="success"/><h1>Formation enregistrée sur le serveur</h1><p>Votre programme de base est enregistré. Vous pouvez maintenant proposer des formules en direct ou hybrides, avec leurs tarifs et créneaux hebdomadaires, sur cette même fiche.</p><div className={s.row}><a href={"/instructor/protection?courseId="+encodeURIComponent(completed)}>Configurer les formules accompagnées</a><a href="/professional?tab=courses">Mes formations</a></div></main>
  if(!d||d.owner!==owner)return <main className={s.studio}><a href="/professional?tab=courses">← Espace formateur</a><p>{msg||(!sessionChecking&&!owner?"Connectez-vous au compte formateur.":!center?"Chargement du centre actif…":"Chargement…")}</p></main>;
  const patch=(v:Partial<Draft>)=>{set(prev=>prev&&({...prev,...v}));notify("Modifications locales…")};
  const policy=(v:Partial<Draft["policy"]>)=>patch({policy:{...d.policy,...v}});
@@ -81,6 +81,7 @@ function StudioBody(){
  if(!await save(v))throw Error("Libérez de l’espace local pour conserver votre travail.");
  const base={center:v.center,course:v.course,draft:v.id};
  const result=await studioRequest({...base,action:"reserve",files:list.map(a=>asset.parse(a))});
+ let savedCourseId=typeof result.result==="string"?result.result:"";
  if(!result.result){
  for(const a of list){
  const update=(n:number)=>show(old=>({...old,[a.id]:n}));
@@ -91,9 +92,11 @@ function StudioBody(){
  }update(a.size)
  }
  report("Enregistrement du programme…");
- await studioRequest({...base,action:"finish",form:{...v,cover:undefined,demo:undefined,price:v.free?0:Number(v.price),code:v.protection==="set"?code.trim():undefined,publish,removeCover:!v.image&&!v.cover,policy:{...v.policy,rules:v.quiz.map(q=>q.rule)},chapters:v.chapters.map(c=>({...c,lessons:c.lessons.map(l=>({...l,file:l.local?.id,local:undefined}))}))}})
+ const finalResult=await studioRequest({...base,action:"finish",form:{...v,cover:undefined,demo:undefined,price:v.free?0:Number(v.price),code:v.protection==="set"?code.trim():undefined,publish,removeCover:!v.image&&!v.cover,policy:{...v.policy,rules:v.quiz.map(q=>q.rule)},chapters:v.chapters.map(c=>({...c,lessons:c.lessons.map(l=>({...l,file:l.local?.id,local:undefined}))}))}})
+ savedCourseId=typeof finalResult.result==="string"?finalResult.result:"";
  }
- done("ok");await removeDraft(v.owner,v.id).catch(()=>{});window.dispatchEvent(new Event("fortia:rights"))
+ if(!savedCourseId)throw Error("Identifiant de formation non confirmé. Réessayez.");
+ done(savedCourseId);await removeDraft(v.owner,v.id).catch(()=>{});window.dispatchEvent(new Event("fortia:rights"))
  }catch(e){report((e as Error).message);lock.current=false}finally{wait(false)}
  }
  const transferred=list.reduce((n,a)=>n+(progress[a.id]||0),0)
@@ -144,6 +147,7 @@ function StudioBody(){
  <b>{d.free?"Formation gratuite":Number(d.price).toLocaleString("fr-FR")+" FCFA"}</b>
  {d.chapters.map(c=><details key={c.id}><summary>{c.title}</summary>{c.lessons.map(l=><p key={l.id}>{l.title} · {labels[l.kind]} · {duration(l.seconds)}</p>)}</details>)}
  <label className={s.row}><input type="checkbox" checked={d.policy.certificate} onChange={e=>policy({certificate:e.target.checked})}/>Attestation après validation du programme</label>
+ <h3>Formules accompagnées (facultatif)</h3><p>Après enregistrement de ce programme de base, vous pourrez choisir le tarif et les créneaux hebdomadaires des formules en direct ou hybrides, sans créer une deuxième formation.</p>
  <h3>Stockage</h3><p>Disponible · {weight(available)} — Après envoi · {weight(available-t.size)}</p>
  <small>{Object.entries(info?.limits||limits).map(([k,v])=>labels[k as Media]+" "+v+" Mo").join(" · ")}</small>
  {available<t.size&&<a href="/professional?tab=storage">Acheter du stockage</a>}

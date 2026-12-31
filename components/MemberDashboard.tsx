@@ -635,7 +635,7 @@ export function MemberSettings({ user, onLogout, editProfile = false, orders = [
               <button type="button" className={m.settingsLink} onClick={onOpenKyc}><span className={m.iconBox}><ShieldCheck className={m.icon} /></span>
                 <span><strong>Vérification de l’identité</strong><small>{kycStatus === "approuve" ? "Identité vérifiée" : kycStatus === "en_attente" ? "Dossier en cours de validation" : kycStatus === "rejete" ? "Dossier à corriger" : "Vérification KYC"}</small></span>
               </button>
-              <a className={m.settingsLink} href="mailto:support@fortiahub.com"><span className={m.iconBox}><LifeBuoy className={m.icon} /></span>
+              <a className={m.settingsLink} href="/assistance"><span className={m.iconBox}><LifeBuoy className={m.icon} /></span>
                 <span><strong>Assistance</strong><small>Contacter l’équipe Fortia Hub</small></span>
               </a>
               {onLogout && <button type="button" className={m.settingsLink} onClick={onLogout}><span className={m.iconBox}><LogOut className={m.icon} /></span>

@@ -32,6 +32,7 @@ const PATH_TO_TAB: Record<string, string> = {
   "/ai-assistant": "ai-assistant",
   "/member": "member",
   "/library": "library",
+  "/messages": "messages",
   "/cart": "cart",
   "/settings": "settings",
   "/notifications": "notifications",
@@ -57,6 +58,7 @@ const TAB_TO_PATH: Record<string, string> = {
   "ai-assistant": "/ai-assistant",
   member: "/member",
   library: "/library",
+  messages: "/messages",
   cart: "/cart",
   settings: "/settings",
   notifications: "/notifications",
@@ -66,18 +68,27 @@ const TAB_TO_PATH: Record<string, string> = {
   instructor: "/professional?tab=courses",
 };
 
+function tabForPath(pathname: string) {
+  if (pathname === "/formation-accompagnee" || pathname.startsWith("/formation-accompagnee/")) return "library";
+  if (pathname === "/assistance" || pathname.startsWith("/assistance/")) return "messages";
+  if (pathname.startsWith("/instructor/protection")) return "member";
+  if (pathname.startsWith("/admin/")) return "admin";
+  if (pathname.startsWith("/vendorstore/")) return "marketplace";
+  return PATH_TO_TAB[pathname] || "landing";
+}
+
 export function ActiveSectionProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
 
   const [activeTab, setActiveTabState] = useState<string>(() => {
-    return PATH_TO_TAB[pathname || ""] || "landing";
+    return tabForPath(pathname || "");
   });
 
   React.useEffect(() => {
     if (pathname) {
       // Les routes dynamiques comme /vendorstore/{slug} doivent rester sur marketplace
-      const tab = PATH_TO_TAB[pathname] || (pathname.startsWith("/vendorstore/") ? "marketplace" : "landing");
+      const tab = tabForPath(pathname);
       setActiveTabState(tab);
     }
   }, [pathname]);

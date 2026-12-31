@@ -131,7 +131,7 @@ export async function canReadPrivateKey(actor:StorageActor,parsed:ParsedKey,kycU
       const course=unique[0];
       if(canReviewContent(actor)||course.instructorId===actor.userId)return true;
       if(!actor.userId||course.moderationStatus!=="ok")return false;
-      try{await assertCourseAccess(actor.userId,course.id,course);return true}catch{return false}
+      try{const access=await assertCourseAccess(actor.userId,course.id,course);return !access.hybridEnrollmentId}catch{return false}
     }
     case "certificates":{
       if(!isUuid(parsed.entityId))return false;

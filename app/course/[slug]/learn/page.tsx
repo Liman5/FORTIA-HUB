@@ -8,7 +8,8 @@ import { prisma } from "@/lib/prisma";
 import { publicCatalogueName } from "@/lib/data/explorer";
 import { getCurrentUser } from "@/lib/services/authSession";
 import {readPolicy} from "@/lib/modules/academy/pedagogy";
-import { assertCourseAccess,computeCourseProgress } from "@/lib/modules/academy/progress";
+import {protectedLessonRows} from "@/lib/modules/academy/protectionAccess";
+import { assertCourseAccess,computeCourseProgress,type CourseAccess } from "@/lib/modules/academy/progress";
 import { isAppError } from "@/lib/server/errors";
 
 export const dynamic = "force-dynamic";
@@ -38,13 +39,15 @@ export default async function Page({
     select: { id: true,image:true, title: true, slug: true, categoryLabel: true, instructorId:true,instructorName: true, price: true, isPublished: true },
   });
   if (!course) notFound();
+  let access:CourseAccess;
   try {
-    await assertCourseAccess(viewer.id, course.id, course);
+    access=await assertCourseAccess(viewer.id, course.id, course);
   } catch (error) {
     if (isAppError(error) && error.status === 403) redirect("/course/" + encodeURIComponent(course.slug || course.id));
     throw error;
   }
 
+  const hybrid=access.hybridEnrollmentId;
   const [chapters, quiz, finished, certificate] = await Promise.all([
     prisma.courseChapter.findMany({
       where: { courseId: course.id },
@@ -62,19 +65,20 @@ export default async function Page({
       orderBy: { displayOrder: "asc" },
       select: { id: true, question: true, options: { orderBy: { displayOrder: "asc" }, select: { id: true, optionText: true } } },
     }),
-    prisma.courseLessonProgress.findMany({
+    hybrid?protectedLessonRows(prisma,hybrid,course.id):prisma.courseLessonProgress.findMany({
       where: { userId: viewer.id, courseId: course.id },
       select: { lessonId: true },
     }),
 
-    prisma.certificate.findFirst({
+    hybrid?Promise.resolve(null):prisma.certificate.findFirst({
       where: { userId: viewer.id, courseId: course.id },
       select: { certificateNumber: true, studentName: true, courseTitle: true, category: true, issueDate: true, grade: true, qrCodeUrl: true, verified: true },
     }),
   ]);
 
-  const [policy,summary]=await Promise.all([readPolicy(course.id),computeCourseProgress(viewer.id,course.id)]);
-  const prefix="academy:position:"+viewer.id+":"+course.id+":";
+  const [basePolicy,summary]=await Promise.all([readPolicy(course.id),computeCourseProgress(viewer.id,course.id,prisma,hybrid)]);
+  const policy=hybrid?{...basePolicy,offline:false,certificate:false}:basePolicy;
+  const prefix=hybrid?"academy:position:protection:"+hybrid+":":"academy:position:"+viewer.id+":"+course.id+":";
  const positions=Object.fromEntries((await prisma.platformConfig.findMany({where:{key:{startsWith:prefix}}})).map(r=>[r.key.slice(prefix.length),r.value])) as NonNullable<LearnCourse["positions"]>;
  const last=Object.keys(positions).sort((a,b)=>positions[b].at-positions[a].at)[0];
  const serialized: LearnCourse = {positions,last,policy,cover:course.image,

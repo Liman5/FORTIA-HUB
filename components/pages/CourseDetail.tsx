@@ -22,6 +22,7 @@ import { useDisplayMoneyConfig } from "@/lib/store/useDisplayCurrency";
 import styles from "./DetailPresentation.module.css";
 import { ReviewsSection } from "@/components/reviews/ReviewsSection";
 import { ContactInstructorButton } from "@/components/messaging/ContactInstructorButton";
+import { CourseFormulaPicker } from "@/components/protection/CourseFormulaPicker";
 export interface CourseDetailData {
   contact: boolean;
   quizCount: number;
@@ -219,6 +220,7 @@ export function CourseDetail({
                 <ReviewsSection type="course" targetId={course.id} />
               )}
             </div>
+            <CourseFormulaPicker key={course.id} courseId={course.id} courseSlug={course.slug} standardPrice={isFree?"Gratuit":displayPrice.primary} loggedIn={isUserLoggedIn||isLoggedIn}>
             <footer className={styles.purchase}>
               <strong>
                 {owned
@@ -249,6 +251,7 @@ export function CourseDetail({
                 )}
               </button>
             </footer>
+            </CourseFormulaPicker>
           </section>
         </div>
       </article>

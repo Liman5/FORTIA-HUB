@@ -456,3 +456,12 @@
 :global(html[data-android="true"]) .messageLine[data-mine="true"] .bubble{border-radius:18px 18px 5px 18px}
 :global(html[data-android="true"]) .composer{padding-inline:10px}
 :global(html[data-android="true"]) .composerInput{border-radius:22px;min-height:44px}
+
+.supportLink {
+  display:flex;align-items:center;gap:9px;justify-content:flex-start;
+  min-height:44px;width:100%;padding:9px 12px;border-radius:12px;
+  background:var(--chat-accent-surface);color:var(--chat-accent);border:1px solid var(--chat-border);
+  font-size:13px;font-weight:750;text-align:left;cursor:pointer;
+}
+.supportLink span:last-child{margin-left:auto;font-size:19px}
+.supportLink:focus-visible{outline:2px solid var(--chat-focus);outline-offset:2px}

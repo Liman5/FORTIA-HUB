@@ -2,6 +2,7 @@
 
 import React from "react";
 import { usePathname, useRouter } from "next/navigation";
+import {notificationDeepLink,privateNotificationLink} from "@/lib/data/notificationTarget";
 import { useAppStore } from "@/lib/store/AppStore";
 import { useAuth } from "@/lib/store/domains/contexts";
 import { useActiveSection } from "@/lib/store/useActiveSection";
@@ -34,7 +35,7 @@ import { nativePermissionEvent, nativeInboxEvent } from "@/lib/services/nativePu
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const isAdminPage = pathname === "/admin";
+  const isAdminPage = pathname === "/admin" || pathname.startsWith("/admin/");
   // `/` et `/landing` : la landing marketing historique (sans navbar ni barre du bas)
   const isLandingPage = pathname === "/landing";
   // `/messages` : messagerie pédagogique = page IMMERSIVE plein écran
@@ -51,6 +52,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     pathname.startsWith("/professional") ||
     pathname === "/vendor" ||
     pathname === "/instructor" ||
+    pathname.startsWith("/instructor/protection") ||
+    pathname.startsWith("/formation-accompagnee") ||
+    pathname.startsWith("/assistance") ||
     pathname === "/cart" ||
     pathname === "/library" ||
     pathname === "/blog" ||
@@ -274,9 +278,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   /** Chemin interne correspondant au lien d'une notification. */
   const targetOfLink = React.useCallback((linkTab: string): string => {
-    if (linkTab && linkTab.startsWith("messages:")) {
-      return `/messages?c=${encodeURIComponent(linkTab.slice("messages:".length))}`;
-    }
+    const deepLink=notificationDeepLink(linkTab);
+    if(deepLink)return deepLink;
     switch (linkTab) {
       case "academy":
         return "/academy";
@@ -316,7 +319,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     notifList.forEach((n) => {
       if (n && n.id && !n.read && !seenNotifIdsRef.current.has(n.id)) {
         seenNotifIdsRef.current.add(n.id);
-        if (!n.linkTab?.startsWith("messages:") && document.visibilityState === "visible") showSystemNotification({
+        if (!privateNotificationLink(n.linkTab) && document.visibilityState === "visible") showSystemNotification({
           title: n.title || "FORTIA HUB",
           body: n.message || "",
           tag: n.id,

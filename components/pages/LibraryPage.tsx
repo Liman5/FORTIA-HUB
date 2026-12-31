@@ -12,6 +12,7 @@ import { ContactInstructorButton } from "@/components/messaging/ContactInstructo
 import { QrCodeImage } from "@/components/ui/QrCodeImage";
 import { downloadOrderReceipt, fetchReceipts, type ReceiptSummary } from "@/lib/services/receiptsClient";
 import { MemberArt } from "@/components/member/MemberArt";
+import { ProtectionLibraryLink } from "@/components/protection/ProtectionLibraryLink";
 import styles from "@/components/member/MemberExperience.module.css";
 
 const tabs = [
@@ -193,6 +194,7 @@ export function LibraryPage() {
             <Link href={active.href}>{active.action}</Link>
           </div>
           {actionError && <p className={styles.surface + " " + styles.feedback} role="alert">{actionError}</p>}
+          {tab==="courses"&&mode==="En cours"&&<ProtectionLibraryLink owner={owner}/>}
           {tab==="courses"&&<LibraryTools owner={owner} mode={mode} change={changeMode}/>}{tab === "courses" && mode!=="Hors connexion" && (!ids.length ? empty : <>
             {hiddenCourses > 0 && <p className={styles.surface + " " + styles.feedback} role="status">Les fiches de certaines formations inscrites sont indisponibles ou en cours de chargement.</p>}
             <div className={styles.cardGrid}>{enrolled.map(course => {
