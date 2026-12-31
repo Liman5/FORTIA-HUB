@@ -23,7 +23,8 @@ import type { DigitalProduct } from "@/lib/types";
 import { normalizeAdminRole } from "@/lib/shared/adminRoles";
 import { AdminDashboard } from "@/components/AdminDashboard";
 import { FloatingAiAssistant } from "@/components/FloatingAiAssistant";
-import { Menu, Lock, ShieldCheck } from "lucide-react";
+import { Lock, ShieldCheck, Eye, EyeOff } from "lucide-react";
+import { Logo } from "@/components/Logo";
 
 /**
  * AdminModernPage - Nouveau panneau d'administration moderne
@@ -37,10 +38,27 @@ export function AdminModernPage() {
   const store = useAppStore();
   const [activeModule, setActiveModule] = useState<AdminModuleKey>("stats");
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const closeSidebar = React.useCallback(() => {
+    setIsSidebarOpen(false);
+    if (window.innerWidth < 1024) document.getElementById("admin-menu-trigger")?.focus();
+  }, []);
+  React.useEffect(() => {
+    const media = window.matchMedia("(min-width: 1024px)");
+    const reset = () => { if (media.matches) setIsSidebarOpen(false); };
+    media.addEventListener("change", reset);
+    return () => media.removeEventListener("change", reset);
+  }, []);
+  React.useEffect(() => {
+    if (!isSidebarOpen) return;
+    const previous = document.body.style.overflowY;
+    document.body.style.overflowY = "hidden";
+    return () => { document.body.style.overflowY = previous; };
+  }, [isSidebarOpen]);
   // Connexion administrateur affichée directement sur la page /admin
   // (cette page n'est pas enveloppée dans AppShell : la fenêtre globale n'y existe pas).
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [loginError, setLoginError] = useState("");
   const [loginLoading, setLoginLoading] = useState(false);
 
@@ -115,24 +133,30 @@ export function AdminModernPage() {
   // Session administrateur confirmée → (re)charge les collections réservées
   // et récupère le RÔLE (seul un superadmin gère les comptes administrateurs).
   const [adminRole, setAdminRole] = React.useState("");
+  const [roleError, setRoleError] = React.useState(false);
+  const [roleRetry, setRoleRetry] = React.useState(0);
 
   React.useEffect(() => {
-    if (!isAdmin) return;
+    if (!isAdmin) { setAdminRole(""); return; }
+    const controller = new AbortController();
+    setRoleError(false);
     let token = "";
-    try {
-      token = localStorage.getItem("fortia_admin_token") || "";
-    } catch {}
+    try { token = localStorage.getItem("fortia_admin_token") || ""; } catch {}
     fetch("/api/admin/session", {
       cache: "no-store",
+      signal: controller.signal,
       headers: token ? { Authorization: `Bearer ${token}` } : undefined,
     })
-      .then((res) => res.json())
-      .then((json) => {
-        if (json?.isAdmin) setAdminRole(String(json.admin?.role || ""));
+      .then(async res => {
+        const json = await res.json();
+        if (controller.signal.aborted) return;
+        if (!res.ok || !json?.isAdmin || !json.admin?.role) throw new Error("Session non confirmée");
+        setAdminRole(String(json.admin.role));
       })
-      .catch(() => {});
+      .catch(() => { if (!controller.signal.aborted) setRoleError(true); });
     store.loadAdminData();
-  }, [isAdmin, store.loadAdminData]);
+    return () => controller.abort();
+  }, [isAdmin, store.loadAdminData, roleRetry]);
 
   // Superadministrateur ? (comparaison normalisée : superadmin, super_admin…)
   const roleKey = normalizeAdminRole(adminRole);
@@ -153,23 +177,16 @@ export function AdminModernPage() {
 
   if (!isAdmin) {
     return (
-      <div className="py-20 px-4 bg-[#021231] text-white text-center space-y-4 min-h-[500px] flex flex-col items-center justify-center">
-        <div className="w-16 h-16 rounded-3xl bg-amber-500/20 border border-[#D69E25] text-[#D69E25] flex items-center justify-center mb-2">
-          <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"
-            />
-          </svg>
+      <div className="admin-login">
+        <div className="admin-login-intro">
+          <div className="admin-login-logo"><Logo variant="full" size="lg" tagline="ESPACE ADMINISTRATION" /></div>
+          <div className="admin-login-icon"><Lock className="w-7 h-7" /></div>
+          <p className="admin-eyebrow">FORTIA HUB · ACCÈS RÉSERVÉ</p>
+          <h1 className="admin-module-title">Espace Administration Sécurisé</h1>
+          <p className="admin-module-subtitle">
+            Connectez-vous pour gérer la plateforme en toute sécurité.
+          </p>
         </div>
-        <h2 className="text-2xl font-black">Espace Administration Sécurisé</h2>
-        <p className="text-xs text-slate-400 max-w-md">
-          L&apos;accès à cette section est strictement réservé aux administrateurs autorisés
-          de FORTIA HUB. Veuillez vous authentifier pour continuer.
-        </p>
-
         {/* ===== CONNEXION ADMINISTRATEUR (directement sur la page) =====
             La page /admin n'est pas enveloppée dans AppShell : la fenêtre de
             connexion globale n'y est pas montée. Le formulaire est donc ici,
@@ -196,7 +213,9 @@ export function AdminModernPage() {
               try {
                 localStorage.setItem("fortia_admin_token", json.token);
               } catch {}
+              setAdminRole("");
               setLoginPassword("");
+              setShowPassword(false);
               store.setAdmin(true);
               store.setAdminAuthModalOpen(false);
             } catch {
@@ -205,7 +224,7 @@ export function AdminModernPage() {
               setLoginLoading(false);
             }
           }}
-          className="w-full max-w-sm bg-[#011D46] border border-[#D69E25]/40 rounded-2xl p-5 space-y-3 text-left"
+          className="admin-login-card space-y-4"
         >
           <div className="flex items-center gap-2 pb-1">
             <ShieldCheck className="w-4 h-4 text-[#D69E25]" />
@@ -215,35 +234,40 @@ export function AdminModernPage() {
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold text-slate-300 mb-1">
+            <label htmlFor="admin-email" className="block text-sm font-semibold mb-2">
               Adresse e-mail administrateur
             </label>
             <input
+              id="admin-email"
               type="email"
               required
               value={loginEmail}
               onChange={(e) => setLoginEmail(e.target.value)}
               placeholder="admin@fortia-hub.com"
               autoComplete="username"
-              className="w-full bg-[#021231] border border-slate-700 text-sm rounded-xl p-3 text-white focus:outline-none focus:border-[#D69E25]"
+              className="admin-login-input"
             />
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold text-slate-300 mb-1">Mot de passe</label>
+            <label htmlFor="admin-password" className="block text-sm font-semibold mb-2">Mot de passe</label>
+            <div className="admin-password-wrap">
             <input
-              type="password"
+              id="admin-password"
+              type={showPassword ? "text" : "password"}
               required
               value={loginPassword}
               onChange={(e) => setLoginPassword(e.target.value)}
               placeholder="••••••••"
               autoComplete="current-password"
-              className="w-full bg-[#021231] border border-slate-700 text-sm rounded-xl p-3 text-white focus:outline-none focus:border-[#D69E25]"
+              className="admin-login-input"
             />
+            <button type="button" className="admin-icon-btn" aria-label={showPassword ? "Masquer le mot de passe" : "Afficher le mot de passe"} onClick={() => setShowPassword(v => !v)}>{showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}</button>
+            </div>
           </div>
 
           {loginError && (
-            <p className="text-[11px] font-bold text-red-400 bg-red-500/10 border border-red-500/30 rounded-xl p-2.5">
+            <p role="alert" className="text-xs font-bold text-red-400 bg-red-500/10 border border-red-500/30 rounded-xl p-3">
               {loginError}
             </p>
           )}
@@ -251,7 +275,7 @@ export function AdminModernPage() {
           <button
             type="submit"
             disabled={loginLoading}
-            className="w-full py-3 bg-[#D69E25] text-[#021231] font-black text-xs rounded-xl hover:bg-amber-400 transition flex items-center justify-center gap-2 disabled:opacity-60"
+            className="w-full min-h-12 py-3 bg-[#D69E25] text-[#021231] font-black text-sm rounded-xl hover:bg-amber-400 transition flex items-center justify-center gap-2 disabled:opacity-60"
           >
             <Lock className="w-4 h-4" />
             <span>{loginLoading ? "Connexion…" : "Se connecter"}</span>
@@ -261,7 +285,26 @@ export function AdminModernPage() {
     );
   }
 
+  if (!adminRole) {
+    return (
+      <div className="admin-workspace flex items-center justify-center p-5">
+        <section className="admin-module-heading max-w-md w-full">
+          <div className="space-y-3">
+            <p className="admin-eyebrow">FORTIA HUB · ADMINISTRATION</p>
+            <h1 className="admin-module-title">{roleError ? "Session à vérifier" : "Vérification de la session"}</h1>
+            <p role="status" className="admin-module-subtitle">{roleError ? "Impossible de confirmer votre accès. Réessayez ou reconnectez-vous." : "Chargement sécurisé de vos autorisations…"}</p>
+            {roleError && <div className="flex flex-wrap gap-2">
+              <button className="px-4 py-3 rounded-xl bg-[#D69E25] text-[#021231] font-bold" onClick={() => setRoleRetry(v => v + 1)}>Réessayer</button>
+              <button className="px-4 py-3 rounded-xl border border-slate-500 font-semibold" onClick={() => { logoutUser(); router.push("/"); }}>Se reconnecter</button>
+            </div>}
+          </div>
+        </section>
+      </div>
+    );
+  }
+
   const handleLogout = () => {
+    setAdminRole("");
     logoutUser();
     router.push("/");
   };
@@ -272,7 +315,6 @@ export function AdminModernPage() {
 
   // Badges pour la sidebar
   const pendingKyc = kycSubmissions.filter((k) => String(k.status).includes("ttente")).length;
-  const pendingVendors = vendorApplications.filter((a) => String(a.status).includes("ttente")).length;
   const pendingPayouts = payoutRequests.filter((p) => String(p.status).includes("ttente")).length;
   const pendingSupport = postPurchaseSubmissions.filter(
     (s) => String(s.status).includes("n cours") || String(s.status).includes("Transmis")
@@ -283,7 +325,7 @@ export function AdminModernPage() {
 
   const badges: Partial<Record<AdminModuleKey, number>> = {
     kyc: pendingKyc,
-    marketplace: pendingVendors + pendingPayouts,
+    marketplace: pendingPayouts,
     support: pendingSupport,
     devis: pendingQuotes,
   };
@@ -323,7 +365,7 @@ export function AdminModernPage() {
   const MODULE_TITLES: Record<AdminModuleKey, { title: string; subtitle: string }> = {
     protection: { title: "Fortia Protection", subtitle: "Suivi pédagogique, tranches simulées, preuves et litiges" },
     legal: { title: "Documents juridiques", subtitle: "Conditions générales, confidentialité et versions publiées" },
-    stats: { title: "Statistiques Globales", subtitle: "Vue d'ensemble de toute la plateforme FORTIA HUB" },
+    stats: { title: "Vue d’ensemble", subtitle: "Indicateurs et suivi des opérations de Fortia Hub" },
     reviews: {
       title: "Avis & Signalements",
       subtitle: "Modération des avis vérifiés et des contenus signalés (extraits uniquement)",
@@ -340,16 +382,16 @@ export function AdminModernPage() {
       title: "Bannières du Site",
       subtitle: "Bandeau animé du haut de site : image R2, animation, bouton (lien interne/externe) et durée d'affichage",
     },
-    marketplace: { title: "Marketplace & Vendeurs", subtitle: "Boutiques actives, retraits et commissions" },
+    marketplace: { title: "Boutiques et finances", subtitle: "Boutiques, retraits et commissions" },
     boutiques: {
-      title: "Vérification Boutique",
-      subtitle: "Candidatures vendeurs : informations complètes et décision d'approbation",
+      title: "Historique des boutiques",
+      subtitle: "Anciennes candidatures conservées à titre de suivi ; la vérification professionnelle autorise les activités",
     },
     support: { title: "Support Post-Achat", subtitle: "Demandes de support des clients après achat" },
-    formateurs: { title: "Gestion des Formateurs", subtitle: "Centres de formation autonomes et commissions" },
-    kyc: { title: "Vérifications KYC", subtitle: "Validation des badges freelance et entreprise" },
+    formateurs: { title: "Centres et formateurs", subtitle: "Gestion des centres, contenus, stockage et commissions" },
+    kyc: { title: "Vérification professionnelle", subtitle: "Un dossier particulier ou entreprise pour vendre, former et proposer des prestations" },
     devis: { title: "Demandes de Devis", subtitle: "Devis reçus pour les services de l'agence" },
-    frais: { title: "Paramétrage des Frais", subtitle: "Configuration des frais d'inscription KYC" },
+    frais: { title: "Tarifs de vérification", subtitle: "Éventuels frais du dossier professionnel unique, selon le type de compte" },
     cms: { title: "Contenu du Site (CMS)", subtitle: "Éditeur de contenu temps réel pour le site" },
     admins: {
       title: "Comptes administrateurs",
@@ -372,31 +414,24 @@ export function AdminModernPage() {
   const currentMeta = MODULE_TITLES[activeModule];
 
   return (
-    <div className="min-h-screen bg-[#021231] text-white">
+    <div className="admin-workspace">
       {/* Header admin avec horloge temps réel */}
       <AdminHeader
         notifications={notifications}
         onMarkAllNotificationsAsRead={markAllNotificationsAsRead}
         onOpenNotifications={handleOpenNotifications}
         onLogout={handleLogout}
+        onOpenMenu={() => setIsSidebarOpen(true)}
+        menuOpen={isSidebarOpen}
       />
 
-      {/* Bouton menu mobile pour la sidebar */}
-      <button
-        onClick={() => setIsSidebarOpen(true)}
-        className="lg:hidden fixed bottom-4 right-4 z-50 p-3 rounded-xl bg-[#D69E25] text-[#021231] shadow-2xl border border-amber-300"
-        title="Ouvrir la navigation"
-      >
-        <Menu className="w-5 h-5" />
-      </button>
-
-      <div className="flex">
+      <div className="admin-workspace-layout">
         {/* Sidebar modules */}
         <AdminSidebar
           activeModule={activeModule}
-          onModuleChange={setActiveModule}
+          onModuleChange={module => { setActiveModule(module); window.scrollTo({ top: 0, behavior: "instant" }); }}
           isOpen={isSidebarOpen}
-          onClose={() => setIsSidebarOpen(false)}
+          onClose={closeSidebar}
           badges={badges}
           allowAdmins={canManageAdmins}
           allowedModules={allowedModules}
@@ -405,7 +440,7 @@ export function AdminModernPage() {
         />
 
         {/* Contenu principal */}
-        <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 space-y-6">
+        <main className="admin-main" inert={isSidebarOpen}>
           {/* Profil SUPERviseur : lecture seule (le serveur refuse toute écriture) */}
           {isReadOnlyRole && (
             <div className="flex items-center gap-3 bg-[#D69E25]/10 border border-[#D69E25]/40 rounded-2xl px-4 py-3">
@@ -418,12 +453,13 @@ export function AdminModernPage() {
           )}
 
           {/* En-tête de module */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800 pb-5">
+          <div className="admin-module-heading">
             <div>
-              <h2 className="text-xl sm:text-2xl font-black text-white">{currentMeta.title}</h2>
-              <p className="text-xs text-slate-400 mt-0.5">{currentMeta.subtitle}</p>
+              <p className="admin-eyebrow">Administration / {activeModule === "stats" ? "Pilotage" : "Gestion"}</p>
+              <h1 className="admin-module-title">{currentMeta.title}</h1>
+              <p className="admin-module-subtitle">{currentMeta.subtitle}</p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 empty:hidden">
               {activeModule === "formations" && (
                 <button
                   onClick={() => {
@@ -530,7 +566,7 @@ export function AdminModernPage() {
                 />
               )}
 
-              <div className="bg-[#011D46] rounded-2xl border border-slate-800 overflow-hidden shadow-xl">
+              <div className="admin-content-panel bg-[#011D46] rounded-2xl border border-slate-800">
               <AdminDashboard
                 key={activeModule}
                 hideShell
@@ -583,7 +619,7 @@ export function AdminModernPage() {
       </div>
 
       {/* Robot IA Fortia flottant sur la page admin */}
-      <FloatingAiAssistant />
+      {!isSidebarOpen && <FloatingAiAssistant />}
     </div>
   );
 }

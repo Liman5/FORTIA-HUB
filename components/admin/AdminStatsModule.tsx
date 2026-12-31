@@ -75,12 +75,12 @@ export function AdminStatsModule({
   const totalContentItems = courses.length + digitalProducts.length + services.length + stores.length;
   const totalInstructors = trainingCenters.length;
   const pendingKyc = kycSubmissions.filter((k) => String(k.status).includes("ttente")).length;
-  const pendingVendors = vendorApplications.filter((a) => String(a.status).includes("ttente")).length;
+  const archivedPendingVendors = vendorApplications.filter((a) => String(a.status).includes("ttente")).length;
   const pendingPayouts = payoutRequests.filter((p) => String(p.status).includes("ttente")).length;
   const pendingSupport = postPurchaseSubmissions.filter((s) => String(s.status).includes("n cours") || String(s.status).includes("Transmis")).length;
   const pendingQuotes = serviceQuotes.filter((q) => String(q.status).includes("Reç") || String(q.status).includes("En cours")).length;
 
-  const totalPendingActions = pendingKyc + pendingVendors + pendingPayouts + pendingSupport + pendingQuotes;
+  const totalPendingActions = pendingKyc + pendingPayouts + pendingSupport + pendingQuotes;
 
   // ======== DONNÉES DES CHARTS ========
 
@@ -118,11 +118,11 @@ export function AdminStatsModule({
       map.set(cat, (map.get(cat) || 0) + 1);
     });
     return Array.from(map.entries())
-      .map(([label, value]) => ({
+      .map(([label, value], i) => ({
         label,
         value,
         color: ["#D69E25", "#3B82F6", "#10B981", "#8B5CF6", "#F59E0B", "#EF4444", "#06B6D4", "#EC4899"][
-          Math.floor(Math.random() * 8)
+          i % 8
         ],
       }))
       .sort((a, b) => b.value - a.value)
@@ -198,11 +198,6 @@ export function AdminStatsModule({
                 <FileCheck className="w-3 h-3" /> KYC: {pendingKyc}
               </span>
             )}
-            {pendingVendors > 0 && (
-              <span className="px-2.5 py-1 bg-blue-500/15 border border-blue-500/40 text-blue-400 rounded-lg text-[10px] font-bold flex items-center gap-1">
-                <Store className="w-3 h-3" /> Vendeurs: {pendingVendors}
-              </span>
-            )}
             {pendingPayouts > 0 && (
               <span className="px-2.5 py-1 bg-purple-500/15 border border-purple-500/40 text-purple-400 rounded-lg text-[10px] font-bold flex items-center gap-1">
                 <DollarSign className="w-3 h-3" /> Retraits: {pendingPayouts}
@@ -223,7 +218,7 @@ export function AdminStatsModule({
       )}
 
       {/* ======== LIGNE 2 : KPI CARDS PRINCIPAUX ======== */}
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+      <div className="admin-kpi-grid">
         {/* Revenus */}
         <div className="bg-[#011D46] border border-slate-800 rounded-2xl p-4 space-y-2 hover:border-[#D69E25]/40 transition group">
           <div className="flex items-center justify-between">
@@ -233,7 +228,7 @@ export function AdminStatsModule({
             <ArrowUpRight className="w-4 h-4 text-emerald-400 opacity-0 group-hover:opacity-100 transition" />
           </div>
           <div>
-            <p className="text-[18px] font-black text-white leading-tight">
+            <p className="admin-kpi-value text-white">
               {display(totalRevenueUsd)}
             </p>
             <p className="text-[10px] text-slate-500 font-semibold">Volume payé enregistré</p>
@@ -252,7 +247,7 @@ export function AdminStatsModule({
             <ArrowUpRight className="w-4 h-4 text-emerald-400 opacity-0 group-hover:opacity-100 transition" />
           </div>
           <div>
-            <p className="text-[18px] font-black text-white leading-tight">{totalStudents.toLocaleString("fr-FR")}</p>
+            <p className="admin-kpi-value text-white">{totalStudents.toLocaleString("fr-FR")}</p>
             <p className="text-[10px] text-slate-500 font-semibold">Apprenants inscrits</p>
 
           </div>
@@ -267,7 +262,7 @@ export function AdminStatsModule({
             <ArrowUpRight className="w-4 h-4 text-emerald-400 opacity-0 group-hover:opacity-100 transition" />
           </div>
           <div>
-            <p className="text-[18px] font-black text-white leading-tight">{marketplaceOrders.length}</p>
+            <p className="admin-kpi-value text-white">{marketplaceOrders.length}</p>
             <p className="text-[10px] text-slate-500 font-semibold">Commandes</p>
             {marketplaceOrders.length > 0 && <Sparkline data={financial.orderCounts} color="#10B981" />}
           </div>
@@ -282,9 +277,9 @@ export function AdminStatsModule({
             <ArrowUpRight className="w-4 h-4 text-emerald-400 opacity-0 group-hover:opacity-100 transition" />
           </div>
           <div>
-            <p className="text-[18px] font-black text-white leading-tight">{courses.length}</p>
+            <p className="admin-kpi-value text-white">{courses.length}</p>
             <p className="text-[10px] text-slate-500 font-semibold">Formations</p>
-            <p className="text-[9px] text-purple-400 font-bold">{totalInstructors} centres</p>
+            <p className="text-[9px] text-purple-400 font-bold">{totalInstructors} centre{totalInstructors === 1 ? "" : "s"}</p>
           </div>
         </div>
 
@@ -297,9 +292,9 @@ export function AdminStatsModule({
             <ArrowUpRight className="w-4 h-4 text-emerald-400 opacity-0 group-hover:opacity-100 transition" />
           </div>
           <div>
-            <p className="text-[18px] font-black text-white leading-tight">{totalContentItems}</p>
+            <p className="admin-kpi-value text-white">{totalContentItems}</p>
             <p className="text-[10px] text-slate-500 font-semibold">Contenus actifs</p>
-            <p className="text-[9px] text-emerald-400 font-bold">{activeStores} boutiques actives</p>
+            <p className="text-[9px] text-emerald-400 font-bold">{activeStores} boutique{activeStores === 1 ? " active" : "s actives"}</p>
           </div>
         </div>
 
@@ -312,15 +307,15 @@ export function AdminStatsModule({
             <ArrowUpRight className="w-4 h-4 text-emerald-400 opacity-0 group-hover:opacity-100 transition" />
           </div>
           <div>
-            <p className="text-[18px] font-black text-white leading-tight">{stores.length}</p>
+            <p className="admin-kpi-value text-white">{stores.length}</p>
             <p className="text-[10px] text-slate-500 font-semibold">Boutiques</p>
-            <p className="text-[9px] text-amber-400 font-bold">{pendingVendors} en attente</p>
+            <p className="text-[9px] text-amber-400 font-bold">{archivedPendingVendors} ancienne{archivedPendingVendors === 1 ? " candidature" : "s candidatures"}</p>
           </div>
         </div>
       </div>
 
       {/* ======== LIGNE 3 : CHARTS PRINCIPAUX ======== */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         {/* Revenus hebdomadaires */}
         <div className="bg-[#011D46] border border-slate-800 rounded-2xl p-5 lg:col-span-2">
           <div className="flex items-center justify-between mb-4">
@@ -374,7 +369,7 @@ export function AdminStatsModule({
       </div>
 
       {/* ======== LIGNE 4 : PERFORMANCE ======== */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-4 gap-4">
         {/* Note moyenne */}
         <div className="bg-[#011D46] border border-slate-800 rounded-2xl p-5 flex items-center justify-between gap-3">
           <div>
@@ -459,7 +454,7 @@ export function AdminStatsModule({
       </div>
 
       {/* ======== LIGNE 6 : CATÉGORIES & STATUTS ======== */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         {/* Catégories de cours */}
         <div className="bg-[#011D46] border border-slate-800 rounded-2xl p-5">
           <h3 className="text-sm font-black text-white flex items-center gap-2 mb-4">

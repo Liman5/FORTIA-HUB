@@ -4,6 +4,8 @@
 // POST /api/platform/write (Prisma).
 // ============================================================
 
+import type { TrainingCenter } from "@/lib/types";
+
 type WriteAction =
   | "submit-quote"
   | "submit-kyc"
@@ -71,6 +73,8 @@ export interface WriteResult {
   success: boolean;
   id?: string;
   error?: string;
+  center?: TrainingCenter;
+  status?: string;
   // Notations de formation (action "rate-course")
   rating?: number;
   reviewsCount?: number;
@@ -98,12 +102,14 @@ export interface WriteResult {
  */
 export async function apiWritePlatform(
   action: WriteAction,
-  data: Record<string, unknown>
+  data: Record<string, unknown>,
+  asAdmin=false
 ): Promise<WriteResult> {
   try {
+    const token=asAdmin&&typeof window!=="undefined"?localStorage.getItem("fortia_admin_token")||"":"";
     const res = await fetch("/api/platform/write", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...(token?{Authorization:"Bearer "+token}:{}) },
       body: JSON.stringify({ action, data }),
     });
     const json = await res.json();
@@ -117,6 +123,8 @@ export async function apiWritePlatform(
       reviewsCount: json.reviewsCount,
       alreadyRated: json.alreadyRated,
       message: json.message,
+      center:json.center,
+      status:json.status,
     };
   } catch (error: any) {
     console.warn("[Platform Write] Offline/erreur réseau:", error?.message);

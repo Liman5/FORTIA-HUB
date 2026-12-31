@@ -279,14 +279,14 @@ export function useMarketplaceDomain({ userProfile, onSaved }: MarketplaceDomain
     (id: string) => setStores((prev) => prev.filter((s) => s.id !== id)),
     []
   );
-  const approveStore = useCallback(
-    (id: string) => setStores((prev) => prev.map((s) => (s.id === id ? { ...s, status: "active" } : s))),
-    []
-  );
-  const suspendStore = useCallback(
-    (id: string) => setStores((prev) => prev.map((s) => (s.id === id ? { ...s, status: "suspended" } : s))),
-    []
-  );
+  const moderateStore=useCallback(async(id:string,status:"active"|"suspended")=>{
+    const result=await apiWritePlatform("update-store",{storeId:id,status},true);
+    if(result.success)setStores(prev=>prev.map(s=>s.id===id?{...s,status}:s));
+    else alert(result.error||"La décision n’a pas été enregistrée.");
+    if(result.success)refreshPublicData();
+  },[refreshPublicData]);
+  const approveStore=useCallback((id:string)=>{void moderateStore(id,"active")},[moderateStore]);
+  const suspendStore=useCallback((id:string)=>{void moderateStore(id,"suspended")},[moderateStore]);
 
   // The modal has already persisted the application. Never replay its write.
   const submitVendorApplication = useCallback((app: VendorApplication) => {
@@ -296,47 +296,8 @@ export function useMarketplaceDomain({ userProfile, onSaved }: MarketplaceDomain
     refreshPublicData();
   }, [refreshPublicData]);
 
-  const approveVendorApplication = useCallback((id: string) => {
-    setVendorApplications((prev) =>
-      prev.map((a) => (a.id === id ? { ...a, status: "Approuvé" } : a))
-    );
-    const app = vendorApplications.find((a) => a.id === id);
-    if (!app) return;
-    const newStore: VendorStore = {
-      id: `store-${Date.now()}`,
-      vendorId: app.userId || `user-${Date.now()}`,
-      name: app.storeName,
-      slug: app.storeName.toLowerCase().replace(/\s+/g, "-"),
-      ownerName: app.applicantName,
-      ownerEmail: app.email,
-      ownerPhone: app.phone,
-      description: app.storeDescription,
-      logo: "",
-      banner: "",
-      categories: [app.storeCategory],
-      rating: 5.0,
-      salesCount: 0,
-      totalRevenueUsd: 0,
-      status: "active",
-      isVerified: true,
-      createdAt: new Date().toISOString().split("T")[0],
-      payoutInfo: {
-        method: "mobile_money",
-        accountName: app.applicantName,
-        accountNumber: app.phone,
-        providerName: "Wave Senegal",
-      },
-    };
-    setStores((prev) => [...prev, newStore]);
-    apiWritePlatform("approve-vendor-app", { id });
-  }, [vendorApplications]);
-
-  const rejectVendorApplication = useCallback((id: string) => {
-    setVendorApplications((prev) =>
-      prev.map((a) => (a.id === id ? { ...a, status: "Rejeté" } : a))
-    );
-    apiWritePlatform("reject-vendor-app", { id });
-  }, []);
+  const approveVendorApplication = useCallback((_id:string)=>{alert("Les candidatures sont historiques. Le membre vérifié ouvre sa boutique.");},[]);
+  const rejectVendorApplication = useCallback((_id:string)=>{alert("Les candidatures sont historiques. Utilisez le dossier KYC pour décider de l’identité.");},[]);
 
   const requestPayout = useCallback(async (payout: PayoutRequest) => {
     const result=await apiWritePlatform("submit-payout", {

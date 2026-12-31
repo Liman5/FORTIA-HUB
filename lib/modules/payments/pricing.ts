@@ -164,6 +164,7 @@ export async function resolveOrderItems(input: unknown): Promise<ResolvedPricing
     if (type === "storage" || type === "feature") {
       const code = String(raw?.planCode || "").trim();
       if (!code) throw new PaymentError(400, "PLAN_REQUIRED", "Tarif requis.");
+      if(type==="feature"&&code==="center_fee")throw new PaymentError(410,"CENTER_FEE_RETIRED","Les frais d’ouverture du centre ont été supprimés. La vérification professionnelle suffit.");
       if(type==="storage"&&!/^storage_\d+gb$/.test(code)) throw new PaymentError(400,"STORAGE_PLAN","Offre de stockage non valide.");
       const plan = await prisma.pricePlan.findFirst({
         where: { code, isActive: true },

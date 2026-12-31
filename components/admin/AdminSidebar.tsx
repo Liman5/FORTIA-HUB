@@ -22,6 +22,8 @@ import {
   ShieldAlert,
   Database,
   Star,
+  Search,
+  ChevronRight,
 } from "lucide-react";
 
 export type AdminModuleKey =
@@ -72,7 +74,7 @@ const MODULES: {
 }[] = [
   {
     key: "stats",
-    label: "Statistiques Globales",
+    label: "Vue d’ensemble",
     icon: LayoutDashboard,
     color: "text-[#D69E25]",
     activeBg: "bg-[#D69E25] text-[#021231]",
@@ -127,14 +129,14 @@ const MODULES: {
   },
   {
     key: "boutiques",
-    label: "Vérification Boutique",
+    label: "Historique boutiques",
     icon: BadgeCheck,
     color: "text-orange-400",
     activeBg: "bg-orange-500 text-white",
   },
   {
     key: "marketplace",
-    label: "Marketplace & Vendeurs",
+    label: "Boutiques et finances",
     icon: Store,
     color: "text-orange-400",
     activeBg: "bg-orange-500 text-white",
@@ -148,14 +150,14 @@ const MODULES: {
   },
   {
     key: "formateurs",
-    label: "Formateurs",
+    label: "Centres et formateurs",
     icon: GraduationCap,
     color: "text-amber-400",
     activeBg: "bg-amber-500 text-white",
   },
   {
     key: "kyc",
-    label: "Vérifications KYC",
+    label: "Vérification professionnelle",
     icon: FileCheck,
     color: "text-emerald-400",
     activeBg: "bg-emerald-500 text-white",
@@ -169,7 +171,7 @@ const MODULES: {
   },
   {
     key: "frais",
-    label: "Frais d'Inscription",
+    label: "Tarifs KYC",
     icon: Settings,
     color: "text-rose-400",
     activeBg: "bg-rose-500 text-white",
@@ -229,88 +231,87 @@ const MODULES: {
   },
 ];
 
+const GROUPS: { label: string; keys: AdminModuleKey[] }[] = [
+  { label: "Pilotage", keys: ["stats", "kyc", "users"] },
+  { label: "Activités professionnelles", keys: ["marketplace", "formateurs", "formations", "produits", "services", "frais", "boutiques"] },
+  { label: "Confiance et assistance", keys: ["protection", "support", "devis", "reviews", "moderation"] },
+  { label: "Communication", keys: ["campagnes", "bannieres", "cms", "blog"] },
+  { label: "Administration", keys: ["legal", "admins", "demo"] },
+];
+
 export function AdminSidebar({ activeModule, onModuleChange, isOpen, onClose, badges = {}, allowAdmins = false, allowedModules, allowUsers = true, allowLegal = false }: AdminSidebarProps) {
+  const [query, setQuery] = React.useState("");
+  const searchRef = React.useRef<HTMLInputElement>(null);
+  React.useEffect(() => {
+    if (!isOpen) return;
+    searchRef.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+      if (event.key === "Tab") {
+        const drawer = document.getElementById("admin-navigation");
+        const controls = drawer?.querySelectorAll<HTMLElement>("button:not([disabled]), input:not([disabled])");
+        if (!controls?.length) return;
+        const first = controls[0], last = controls[controls.length - 1];
+        if (event.shiftKey && (document.activeElement === first || !drawer?.contains(document.activeElement))) {
+          event.preventDefault(); last.focus();
+        } else if (!event.shiftKey && (document.activeElement === last || !drawer?.contains(document.activeElement))) {
+          event.preventDefault(); first.focus();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isOpen, onClose]);
+  const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const visible = MODULES.filter(mod =>
+    (mod.key !== "admins" || allowAdmins) &&
+    ((mod.key !== "users" && mod.key !== "boutiques") || allowUsers) &&
+    (mod.key !== "legal" || allowLegal) &&
+    (!allowedModules || allowedModules.includes(mod.key)) &&
+    normalize(mod.label).includes(normalize(query.trim()))
+  );
+
   return (
     <>
-      {/* Backdrop mobile */}
-      {isOpen && (
-        <div
-          className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 lg:hidden"
-          onClick={onClose}
-        />
-      )}
-
-      <aside
-        className={`fixed lg:sticky top-16 bottom-0 left-0 z-40 w-64 bg-[#011D46] border-r border-[#D69E25]/20 overflow-y-auto transition-transform duration-300 sidebar-panel ${
-          isOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
-        }`}
-      >
-        <div className="p-4">
-          {/* Titre */}
-          <div className="flex items-center justify-between mb-4 lg:hidden">
-            <span className="text-sm font-black text-white">Navigation</span>
-            <button
-              onClick={onClose}
-              className="p-1.5 rounded-lg bg-white/5 text-slate-400 hover:text-white hover:bg-white/10 transition"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          <p className="text-[10px] font-black uppercase tracking-widest text-slate-500 mb-3 sidebar-label">
-            Modules d'administration
-          </p>
-
-          <nav className="space-y-1">
-            {MODULES.filter(
-              (mod) =>
-                (mod.key !== "admins" || allowAdmins) &&
-                (mod.key !== "users" || allowUsers) &&
-                (mod.key !== "legal" || allowLegal) &&
-                (!allowedModules || allowedModules.includes(mod.key))
-            ).map((mod) => {
-              const Icon = mod.icon;
-              const isActive = activeModule === mod.key;
-              const badge = badges[mod.key] || 0;
-
-              return (
-                <button
-                  key={mod.key}
-                  onClick={() => {
-                    onModuleChange(mod.key);
-                    if (window.innerWidth < 1024) onClose();
-                  }}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                    isActive
-                      ? `${mod.activeBg} shadow-lg scale-[1.02]`
-                      : "text-slate-300 hover:bg-white/5 hover:text-white sidebar-link"
-                  }`}
-                >
-                  <Icon className={`w-4 h-4 shrink-0 ${isActive ? "" : mod.color}`} />
-                  <span className="flex-1 text-left truncate">{mod.label}</span>
-                  {badge > 0 && (
-                    <span
-                      className={`text-[9px] font-black px-1.5 py-0.5 rounded-full min-w-[18px] text-center ${
-                        isActive ? "bg-white/25 text-white" : "bg-red-500 text-white"
-                      }`}
-                    >
-                      {badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-
-          {/* Footer */}
-          <div className="mt-6 pt-4 border-t border-white/10 sidebar-divider">
-            <div className="px-3 py-2 bg-[#021231] rounded-xl border border-[#D69E25]/20">
-              <p className="text-[10px] font-black text-[#D69E25]">FORTIA HUB</p>
-              <p className="text-[9px] text-slate-500 mt-0.5 sidebar-footer-text">
-                Panneau d'administration v2.0
-              </p>
+      {isOpen && <button type="button" aria-label="Fermer le menu" className="admin-drawer-backdrop lg:hidden" onClick={onClose} />}
+      <aside id="admin-navigation" aria-label="Navigation administration" className={`admin-drawer ${isOpen ? "admin-drawer-open" : ""}`}>
+        <div className="admin-drawer-content">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <p className="admin-eyebrow">ESPACE ADMIN</p>
+              <h2 className="text-lg font-black">Centre de gestion</h2>
             </div>
+            <button type="button" aria-label="Fermer la navigation" onClick={onClose} className="admin-icon-btn admin-mobile-nav-only"><X className="w-5 h-5" /></button>
           </div>
+          <div className="admin-nav-search">
+            <Search className="w-4 h-4 shrink-0" />
+            <input ref={searchRef} type="search" aria-label="Rechercher un module" placeholder="Rechercher un module" value={query} onChange={e => setQuery(e.target.value)} />
+          </div>
+          <nav aria-label="Modules d’administration" className="space-y-4">
+            {GROUPS.map(group => {
+              const mods = group.keys.map(key => visible.find(m => m.key === key)).filter((m): m is typeof MODULES[number] => !!m);
+              if (!mods.length) return null;
+              return <section key={group.label} className="space-y-1">
+                <h3 className="admin-nav-label">{group.label}</h3>
+                {mods.map(mod => {
+                  const Icon = mod.icon;
+                  const current = activeModule === mod.key;
+                  const badge = badges[mod.key] || 0;
+                  return (
+                    <button type="button" key={mod.key} aria-current={current ? "page" : undefined}
+                      onClick={() => { onModuleChange(mod.key); setQuery(""); onClose(); }}
+                      className={`admin-nav-item ${current ? "admin-nav-active" : ""}`}>
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span className="flex-1 text-left leading-snug">{mod.label}</span>
+                      {badge > 0 ? <span className="admin-nav-badge">{badge > 99 ? "99+" : badge}</span> : current ? <ChevronRight className="w-4 h-4 shrink-0" /> : null}
+                    </button>
+                  );
+                })}
+              </section>;
+            })}
+            {!visible.length && <p className="admin-nav-label">Aucun module trouvé.</p>}
+          </nav>
+          <div className="admin-drawer-footer"><span className="admin-eyebrow">FORTIA HUB</span><span>Administration sécurisée</span></div>
         </div>
       </aside>
     </>

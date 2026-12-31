@@ -14,7 +14,6 @@ export function AdminInstructorsTab({
   setTrainingCenters,
   refreshPlatformData,
   loadAdminData,
-  onAddInstructor,
   onSuspendCourse,
   onDeleteCourse,
 }: {
@@ -36,11 +35,11 @@ export function AdminInstructorsTab({
         courses={courses}
         commissions={instructorCommissions}
         storagePurchases={instructorStoragePurchases}
-        onAddInstructor={onAddInstructor || (() => {})}
+        onAddInstructor={()=>{}}
         onSuspendCourse={onSuspendCourse || (() => {})}
         onDeleteCourse={onDeleteCourse || (() => {})}
         onToggleBan={async (center, nextStatus) => {
-          const res = await apiWritePlatform("ban-training-center", { centerId: center.id });
+          const res = await apiWritePlatform("ban-training-center", { centerId: center.id, expectedStatus:center.status,status:nextStatus }, true);
           if (res.success) {
             setTrainingCenters((prev) => prev.map((c) => (c.id === center.id ? { ...c, status: nextStatus } : c)));
             alert(nextStatus === "banned" ? "Accès du formateur banni : il ne peut plus accéder à son centre." : "Accès du formateur rétabli.");
@@ -54,7 +53,7 @@ export function AdminInstructorsTab({
             centerName: updates.centerName,
             description: updates.description,
             storageQuotaGb: updates.storageQuotaGb,
-          });
+          },true);
           if (res.success) {
             setTrainingCenters((prev) => prev.map((c) => (c.id === center.id ? { ...c, ...updates } : c)));
             alert("Centre mis à jour.");
@@ -63,7 +62,7 @@ export function AdminInstructorsTab({
           }
         }}
         onDeleteCenter={async (center) => {
-          const res = await apiWritePlatform("delete-training-center", { centerId: center.id });
+          const res = await apiWritePlatform("delete-training-center", { centerId: center.id }, true);
           if (res.success) {
             setTrainingCenters((prev) => prev.filter((c) => c.id !== center.id));
             alert(`Le centre « ${center.centerName} » a été supprimé.`);
@@ -72,7 +71,7 @@ export function AdminInstructorsTab({
           }
         }}
         onModerateCourse={async (course, reason) => {
-          const res = await apiWritePlatform("moderate-content", { targetType: "course", targetId: course.id, reason });
+          const res = await apiWritePlatform("moderate-content", { targetType: "course", targetId: course.id, reason },true);
           if (res.success) {
             alert(`Formation « ${course.title} » suspendue : elle est dépubliée et ses fonds sont gelés.`);
             await refreshPlatformData?.();
@@ -82,7 +81,7 @@ export function AdminInstructorsTab({
           }
         }}
         onRestoreCourse={async (course) => {
-          const res = await apiWritePlatform("restore-content", { targetType: "course", targetId: course.id });
+          const res = await apiWritePlatform("restore-content", { targetType: "course", targetId: course.id },true);
           if (res.success) {
             alert(`Formation « ${course.title} » rétablie, fonds dégelés.`);
             await refreshPlatformData?.();

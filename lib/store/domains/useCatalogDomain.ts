@@ -95,51 +95,19 @@ export function useCatalogDomain({
   const [instructorCenter, setInstructorCenter] = useState<TrainingCenter | null>(null);
 
   const createTrainingCenter = useCallback(
-    (data: { centerName: string; description: string }) => {
-      const ownerId = userProfile?.id;
-      const tempCenter: TrainingCenter = {
-        id: `center-${Date.now()}`,
-        ownerId,
-        centerName: data.centerName,
-        slug: data.centerName.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
-        description: data.description,
-        logo: "",
-        banner: "",
-        status: "pending",
-        isVerified: false,
-        feePaid: false,
-        feeAmountUsd: 2,
-        storageQuotaGb: 4,
-        storageUsedBytes: 0,
-        createdAt: new Date().toISOString().split("T")[0],
-      };
-      setTrainingCenters((prev) => [tempCenter, ...prev]);
-      setInstructorCenter(tempCenter);
-
-      apiWritePlatform("create-training-center", { ownerId, ...data }).then((res) => {
-        if (res.success && res.id) {
-          // Le centre est créé EN ATTENTE : le statut actif exige une validation
-          // admin ou le paiement des frais via /api/payments/checkout.
-          const realCenter: TrainingCenter = {
-            ...tempCenter,
-            id: res.id,
-            status: "pending",
-            feePaid: false,
-          };
-          setTrainingCenters((prev) => prev.map((c) => (c.id === tempCenter.id ? realCenter : c)));
-          setInstructorCenter(realCenter);
-          alert(
-            "Votre centre de formation a été créé. Il sera activé après validation de l'administration ou paiement des frais."
-          );
-        } else {
-          alert(
-            "⚠️ Le centre a été créé localement mais n'a pas été enregistré en base (serveur inaccessible). " +
-            "Réessayez ou contactez l'admin."
-          );
-        }
-      });
-    },
-    [userProfile]
+    async (data:{centerName:string;description:string}) => {
+      const ownerId=userProfile?.id;
+      if(!ownerId)return {success:false,error:"Connectez-vous."};
+      const response=await apiWritePlatform("create-training-center",{ownerId,...data});
+      if(!response.success||!response.center||response.center.ownerId!==ownerId)return {success:false,error:response.error||"Le centre n’a pas été confirmé."};
+      const center=response.center;
+      setTrainingCenters(prev=>[center,...prev.filter(c=>c.id!==center.id)]);
+      setInstructorCenter(center);
+      clearPlatformCache();
+      void refreshPlatformData();
+      window.dispatchEvent(new Event("fortia:wallet"));
+      return {success:true};
+    },[userProfile?.id,refreshPlatformData]
   );
 
   const updateInstructorCourse = useCallback(
@@ -389,31 +357,9 @@ export function useCatalogDomain({
   }, []);
 
   const adminAddInstructor = useCallback(
-    (data: { email: string; centerName: string; description?: string; storageQuotaGb?: number }) => {
-      const tempCenter: TrainingCenter = {
-        id: `center-${Date.now()}`,
-        centerName: data.centerName,
-        slug: data.centerName.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
-        description: data.description || "",
-        logo: "",
-        banner: "",
-        status: "active",
-        isVerified: true,
-        feePaid: true,
-        feeAmountUsd: 2,
-        storageQuotaGb: data.storageQuotaGb || 4,
-        storageUsedBytes: 0,
-        createdAt: new Date().toISOString().split("T")[0],
-      };
-      setTrainingCenters((prev) => [tempCenter, ...prev]);
-      apiWritePlatform("admin-add-instructor", data).then((res) => {
-        if (res.success && res.id) {
-          const realCenter: TrainingCenter = { ...tempCenter, id: res.id };
-          setTrainingCenters((prev) => prev.map((c) => (c.id === tempCenter.id ? realCenter : c)));
-        }
-      });
-    },
-    []
+    (_data:{email:string;centerName:string;description?:string;storageQuotaGb?:number}) => {
+      alert("Le compte doit être vérifié. Son titulaire ouvre ensuite son propre centre depuis l’espace professionnel.");
+    },[]
   );
 
   const addCourse = useCallback(
@@ -532,10 +478,10 @@ export function useCatalogDomain({
       return;
     }
     // UN SEUL centre par compte : on sélectionne toujours le même de façon
-    // déterministe (centre actif/payé d'abord, puis le plus récent). Cela évite
+    // déterministe (centre actif d'abord, puis le plus récent). Cela évite
     // qu'un compte affiche successivement plusieurs centres (IBX, IBXPRESS…).
     const owned = trainingCenters.filter((c) => c.ownerId === userProfile.id);
-    const score = (c: TrainingCenter) => (c.feePaid || c.status === "active" ? 1 : 0);
+    const score = (c: TrainingCenter) => (c.status === "active" ? 2 : c.status === "pending" ? 1 : 0);
     const found =
       owned.sort((a, b) => {
         const diff = score(b) - score(a);

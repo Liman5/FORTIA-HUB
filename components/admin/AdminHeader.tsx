@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { useTheme } from "@/lib/store/ThemeProvider";
 import { Logo } from "@/components/Logo";
-import { Bell, Sun, Moon, LogOut, ShieldCheck, Clock, Wifi } from "lucide-react";
+import { Bell, Sun, Moon, LogOut, ShieldCheck, Clock, Menu } from "lucide-react";
 import { AppNotification } from "@/lib/types";
 
 interface AdminHeaderProps {
@@ -11,6 +11,8 @@ interface AdminHeaderProps {
   onMarkAllNotificationsAsRead?: () => void;
   onOpenNotifications?: () => void;
   onLogout?: () => void;
+  onOpenMenu?: () => void;
+  menuOpen?: boolean;
 }
 
 export function AdminHeader({
@@ -18,6 +20,8 @@ export function AdminHeader({
   onMarkAllNotificationsAsRead,
   onOpenNotifications,
   onLogout,
+  onOpenMenu,
+  menuOpen = false,
 }: AdminHeaderProps) {
   const { isDarkMode, toggleTheme } = useTheme();
   // ⚠️ Hydratation : aucune heure n'est produite pendant le rendu serveur ni
@@ -64,11 +68,14 @@ export function AdminHeader({
   }, [isNotifOpen]);
 
   return (
-    <header className="admin-header-protected sticky top-0 z-40 bg-[#021231]/95 backdrop-blur-md border-b border-[#D69E25]/30 shadow-xl navbar-header">
-      <div className="px-2 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-1.5 sm:gap-3">
+    <header className="admin-header-protected admin-topbar">
+      <div className="admin-topbar-inner">
         {/* Logo + badge admin */}
-        <div className="flex items-center gap-3 min-w-0">
-          <Logo variant="light" size="md" className="!px-0 max-[360px]:[&_.fortia-logo-sub]:hidden max-[360px]:[&_.fortia-logo-text]:text-sm max-[360px]:gap-1" />
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          <button type="button" id="admin-menu-trigger" aria-label="Ouvrir la navigation" aria-expanded={menuOpen} aria-controls="admin-navigation" onClick={onOpenMenu} className="admin-icon-btn admin-mobile-nav-only">
+            <Menu className="w-5 h-5" />
+          </button>
+          <Logo variant="light" size="md" className="!px-0 [&_.fortia-logo-sub]:hidden sm:[&_.fortia-logo-sub]:flex admin-brand" />
           <span className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 bg-[#D69E25]/15 border border-[#D69E25]/40 rounded-lg">
             <ShieldCheck className="w-3.5 h-3.5 text-[#D69E25]" />
             <span className="text-[10px] font-black text-[#D69E25] uppercase tracking-wider">Admin</span>
@@ -76,8 +83,8 @@ export function AdminHeader({
         </div>
 
         {/* Horloge temps réel (desktop) */}
-        <div className="hidden md:flex items-center gap-2 px-3 py-1.5 bg-[#011D46]/80 border border-[#D69E25]/30 rounded-xl">
-          <Wifi className="w-3.5 h-3.5 text-emerald-400" />
+        <div className="hidden xl:flex items-center gap-2 px-3 py-1.5 bg-[#011D46]/80 border border-[#D69E25]/30 rounded-xl">
+
           <div className="text-left leading-tight">
             <p className="text-[11px] font-black text-white tabular-nums">
               <Clock className="inline w-3 h-3 text-[#D69E25] mr-1" />
@@ -88,9 +95,9 @@ export function AdminHeader({
         </div>
 
         {/* Actions */}
-        <div className="flex items-center gap-1 sm:gap-2">
+        <div className="flex items-center shrink-0 gap-1 sm:gap-2">
           {/* Horloge mobile compacte */}
-          <div className="hidden sm:block md:hidden px-2 py-1 bg-[#011D46]/80 border border-[#D69E25]/30 rounded-lg">
+          <div className="hidden md:block xl:hidden px-2 py-1 bg-[#011D46]/80 border border-[#D69E25]/30 rounded-lg">
             <span className="text-[11px] font-black text-white tabular-nums">
               {now
                 ? now.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })
@@ -102,8 +109,8 @@ export function AdminHeader({
           <div className="admin-notif-container relative">
             <button
               onClick={() => setIsNotifOpen(!isNotifOpen)}
-              className="p-1.5 sm:p-2 rounded-xl bg-[#011D46]/80 text-slate-200 hover:text-[#D69E25] border border-[#D69E25]/30 transition shadow"
-              title="Notifications"
+              className="admin-icon-btn"
+              title="Notifications" aria-label="Notifications" aria-expanded={isNotifOpen}
             >
               <Bell className="w-4 h-4" />
               {unreadCount > 0 && (
@@ -113,7 +120,7 @@ export function AdminHeader({
               )}
             </button>
             {isNotifOpen && (
-              <div className="absolute right-0 top-11 w-[320px] max-w-[90vw] bg-[#021231] border border-[#D69E25]/40 rounded-2xl shadow-2xl shadow-black/50 overflow-hidden z-50">
+              <div className="admin-notif-popover bg-[#021231] border border-[#D69E25]/40 rounded-2xl overflow-hidden">
                 <div className="flex items-center justify-between px-4 py-3 bg-[#011D46] border-b border-[#D69E25]/30">
                   <div className="flex items-center gap-2">
                     <Bell className="w-4 h-4 text-[#D69E25]" />
@@ -162,8 +169,8 @@ export function AdminHeader({
           {/* Mode nuit / jour */}
           <button
             onClick={toggleTheme}
-            className="p-1.5 sm:p-2 rounded-xl bg-[#011D46]/80 text-slate-200 hover:text-[#D69E25] border border-[#D69E25]/30 transition shadow"
-            title={isDarkMode ? "Mode Jour" : "Mode Nuit"}
+            className="admin-icon-btn"
+            title={isDarkMode ? "Mode Jour" : "Mode Nuit"} aria-label={isDarkMode ? "Mode Jour" : "Mode Nuit"}
           >
             {isDarkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
           </button>
@@ -171,8 +178,8 @@ export function AdminHeader({
           {/* Déconnexion */}
           <button
             onClick={onLogout}
-            className="flex items-center gap-1.5 px-2 sm:px-3 py-2 rounded-xl bg-red-500/10 text-red-400 border border-red-500/30 hover:bg-red-500 hover:text-white transition shadow"
-            title="Se déconnecter"
+            className="admin-icon-btn admin-logout flex items-center gap-1.5 sm:px-3"
+            title="Se déconnecter" aria-label="Se déconnecter"
           >
             <LogOut className="w-4 h-4" />
             <span className="hidden sm:inline text-[10px] font-black">Déconnexion</span>

@@ -47,7 +47,6 @@ export const AdminInstructorsPanel: React.FC<AdminInstructorsPanelProps> = ({
   courses,
   commissions,
   storagePurchases,
-  onAddInstructor,
   onSuspendCourse,
   onDeleteCourse,
   onToggleBan,
@@ -56,10 +55,6 @@ export const AdminInstructorsPanel: React.FC<AdminInstructorsPanelProps> = ({
   onModerateCourse,
   onRestoreCourse,
 }) => {
-  const [email, setEmail] = useState("");
-  const [centerName, setCenterName] = useState("");
-  const [storageGb, setStorageGb] = useState(4);
-  const [showAdd, setShowAdd] = useState(false);
   // Centre en cours de modification (formulaire inline)
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState({ centerName: "", description: "", storageQuotaGb: 4 });
@@ -82,13 +77,6 @@ export const AdminInstructorsPanel: React.FC<AdminInstructorsPanelProps> = ({
           </h3>
           <p className="text-xs text-slate-400">Gérez les formateurs, leurs formations et les revenus.</p>
         </div>
-        <button
-          onClick={() => setShowAdd(!showAdd)}
-          className="px-4 py-2.5 bg-[#D69E25] text-[#021231] font-black text-xs rounded-xl hover:bg-amber-400 transition shadow flex items-center gap-2"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Ajouter un Formateur</span>
-        </button>
       </div>
 
       {/* Stats plateforme */}
@@ -111,44 +99,13 @@ export const AdminInstructorsPanel: React.FC<AdminInstructorsPanelProps> = ({
         </div>
       </div>
 
-      {/* Ajout formateur */}
-      {showAdd && (
-        <div className="bg-[#011D46] border border-[#D69E25]/40 rounded-3xl p-6 space-y-4 max-w-2xl">
-          <h4 className="font-bold text-sm text-white">Ajouter un formateur par email</h4>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs text-slate-300 block mb-1">Email du membre *</label>
-              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="formateur@email.com" className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 text-white" />
-            </div>
-            <div>
-              <label className="text-xs text-slate-300 block mb-1">Nom du centre (défaut: nom + Academy)</label>
-              <input type="text" value={centerName} onChange={(e) => setCenterName(e.target.value)} placeholder="Académie du formateur" className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 text-white" />
-            </div>
-          </div>
-          <div>
-            <label className="text-xs text-slate-300 block mb-1">Quota stockage (GB)</label>
-            <input type="number" min={1} value={storageGb} onChange={(e) => setStorageGb(Number(e.target.value))} className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 text-white" />
-          </div>
-          <button
-            onClick={() => {
-              if (!email.trim()) { alert("Indiquez l'email du formateur."); return; }
-              onAddInstructor({ email, centerName, storageQuotaGb: storageGb });
-              setEmail(""); setCenterName(""); setStorageGb(4);
-              setShowAdd(false);
-              alert("Formateur ajouté ! Il verra son espace formateur dans son compte membre.");
-            }}
-            className="px-5 py-2.5 bg-emerald-600 text-white font-black text-xs rounded-xl hover:bg-emerald-500 transition shadow"
-          >
-            ✔ Activer ce formateur
-          </button>
-        </div>
-      )}
+      <p className="rounded-xl p-3 border border-slate-700 bg-[#011D46] text-sm text-slate-300">La vérification professionnelle est commune aux trois activités. Le titulaire vérifié ouvre son centre depuis son espace professionnel. Ici, vous gérez les centres existants et leur modération.</p>
 
       {/* Liste centres */}
       <div className="bg-[#011D46] border border-slate-800 rounded-3xl p-6 space-y-4">
         <h4 className="font-bold text-sm text-white">Centres de formation ({trainingCenters.length})</h4>
         {trainingCenters.length === 0 ? (
-          <p className="text-xs text-slate-400 italic">Aucun formateur. Utilisez "Ajouter un Formateur" pour créer un centre.</p>
+          <p className="text-xs text-slate-400 italic">Aucun centre ouvert par un titulaire vérifié pour le moment.</p>
         ) : (
           <div className="space-y-3">
             {trainingCenters.map((c) => {
@@ -166,13 +123,13 @@ export const AdminInstructorsPanel: React.FC<AdminInstructorsPanelProps> = ({
                       </div>
                     </div>
                     <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                      c.status === "banned"
+                      ["banned","suspended"].includes(c.status)
                         ? "bg-red-500/20 text-red-300"
                         : c.status === "active"
                           ? "bg-emerald-500/20 text-emerald-300"
                           : "bg-amber-500/20 text-amber-300"
                     }`}>
-                      {c.status === "banned" ? "Accès banni" : c.status}
+                      {["banned","suspended"].includes(c.status) ? "Accès suspendu" : c.status==="pending"?"Ancien centre non ouvert":"Actif"}
                     </span>
                   </div>
 
@@ -195,7 +152,7 @@ export const AdminInstructorsPanel: React.FC<AdminInstructorsPanelProps> = ({
                     <button
                       onClick={async () => {
                         if (!onToggleBan) return;
-                        const next = c.status === "banned" ? "active" : "banned";
+                        const next = ["banned","suspended"].includes(c.status) ? "active" : "banned";
                         if (
                           next === "banned" &&
                           !window.confirm(
@@ -212,12 +169,12 @@ export const AdminInstructorsPanel: React.FC<AdminInstructorsPanelProps> = ({
                       }}
                       disabled={workingId === c.id}
                       className={`px-2.5 py-1.5 rounded-lg text-[10px] font-black transition flex items-center gap-1.5 disabled:opacity-60 ${
-                        c.status === "banned"
+                        ["banned","suspended"].includes(c.status)
                           ? "bg-emerald-600/25 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-600 hover:text-white"
                           : "bg-red-600/20 border border-red-500/40 text-red-300 hover:bg-red-600 hover:text-white"
                       }`}
                     >
-                      {c.status === "banned" ? (
+                      {["banned","suspended"].includes(c.status) ? (
                         <>
                           <ShieldCheck className="w-3.5 h-3.5" /> Réactiver l'accès
                         </>

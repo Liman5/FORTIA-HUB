@@ -53,11 +53,11 @@ export async function handleAcademyAction(
     const center = centerId
       ? await prisma.trainingCenter.findUnique({
           where: { id: centerId },
-          select: { status: true, feePaid: true, ownerId: true },
+          select: { status: true, ownerId: true },
         })
       : null;
     if (
-      center?.status === "banned" ||
+      (center && center.status !== "active") ||
       (!course && (!center || center.ownerId !== owner.id))
     )
       throw new WriteError(403, "Centre de formation inaccessible.");

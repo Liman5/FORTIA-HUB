@@ -166,11 +166,11 @@ export function usePlatformDomain({
       if (data.trainingCenters?.length > 0) {
         setTrainingCenters(data.trainingCenters as any);
         // Même règle que le domaine catalogue : un compte = un seul centre,
-        // choisi de façon déterministe (actif/payé d'abord, puis le plus récent).
+        // choisi de façon déterministe (actif d'abord, puis le plus récent).
         const owned = (data.trainingCenters as any[]).filter(
           (c: any) => c.ownerId === userProfile?.id
         );
-        const score = (c: any) => (c.feePaid || c.status === "active" ? 1 : 0);
+        const score = (c: any) => (c.status === "active" ? 2 : c.status === "pending" ? 1 : 0);
         const myCenter =
           owned.sort((a: any, b: any) => {
             const diff = score(b) - score(a);

@@ -198,7 +198,7 @@ export interface AppStoreContextValue {
   instructorCommissions: InstructorCommission[];
   instructorStoragePurchases: InstructorStoragePurchase[];
   instructorCenter: TrainingCenter | null;
-  createTrainingCenter: (data: { centerName: string; description: string }) => void;
+  createTrainingCenter: (data: { centerName: string; description: string }) => Promise<{success:boolean;error?:string}>;
   addInstructorCourse: (
     course: Course
   ) => Promise<{ success: boolean; id?: string; error?: string }>;

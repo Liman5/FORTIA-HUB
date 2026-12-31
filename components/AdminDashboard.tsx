@@ -590,7 +590,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           >
             <Store className="w-3.5 h-3.5" />
             <span>Marketplace & Boutiques ({stores.length})</span>
-            {(pendingApplicationsCount > 0 || pendingPayoutsCount > 0) && (
+            {(pendingPayoutsCount > 0) && (
               <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
             )}
           </button>

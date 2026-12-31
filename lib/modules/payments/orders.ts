@@ -434,18 +434,9 @@ async function grantOrderEntitlements(
           db
         );
       }
-      // Idempotence basée sur l'état réel du centre : une reprise après échec
-      // peut réactiver le centre même si l'entitlement existe déjà.
-      const currentCenter = await db.trainingCenter.findUnique({
-        where: { id: centerId },
-        select: { feePaid: true, status: true },
-      });
-      if (currentCenter && (!currentCenter.feePaid || currentCenter.status !== "active")) {
-        await db.trainingCenter.update({
-          where: { id: centerId },
-          data: { feePaid: true, status: "active" },
-        });
-      }
+      // Preserve settlement of historical purchases without lifting moderation
+      // or treating payment as a verification. Only the actual owner receives this paid flag.
+      await db.trainingCenter.updateMany({where:{id:centerId,ownerId:userId,feePaid:false},data:{feePaid:true}});
       continue;
     }
 

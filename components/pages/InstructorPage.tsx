@@ -77,7 +77,7 @@ export function InstructorPage({section,embedded=false}:{section?:"lectures"|"dr
   const ownedCenters = userProfile?.id
     ? trainingCenters.filter((c) => c.ownerId === userProfile.id)
     : [];
-  const rank = (c: TrainingCenter) => (c.feePaid || c.status === "active" ? 1 : 0);
+  const rank = (c: TrainingCenter) => c.status==="active"?2:["suspended","banned"].includes(c.status)?1:0;
   const myCenter =
     ownedCenters.sort((a, b) => {
       const diff = rank(b) - rank(a);
@@ -88,8 +88,8 @@ export function InstructorPage({section,embedded=false}:{section?:"lectures"|"dr
 
   // Accès BANNI par l'administration : le formateur ne peut plus entrer.
 
-  if(isUserLoggedIn&&!myCenter&&userProfile.kycStatus!=="approuve")return <section className={w.scope}><div className={w.wrap}><section className={w.panel}><h2>Vérification professionnelle requise</h2><p>Votre identité est vérifiée une seule fois pour les trois activités.</p><button type="button" className={w.secondary} onClick={()=>setKycModalOpen(true)}>Vérifier mon identité</button></section></div></section>;
-  if (isUserLoggedIn && myCenter?.status === "banned") {
+  if(isUserLoggedIn&&(!myCenter||myCenter.status==="pending")&&userProfile.kycStatus!=="approuve")return <section className={w.scope}><div className={w.wrap}><section className={w.panel}><h2>Vérification professionnelle requise</h2><p>Votre identité est vérifiée une seule fois pour les trois activités.</p><button type="button" className={w.secondary} onClick={()=>setKycModalOpen(true)}>Vérifier mon identité</button></section></div></section>;
+  if (isUserLoggedIn && myCenter && ["banned","suspended"].includes(myCenter.status)) {
     return <section className={w.scope}><div className={w.wrap}>
       <Link href="/member" className={w.crumb}><ArrowLeft className={w.icon} />Mon compte</Link>
       <header className={w.studioHero}><span className={w.eyebrow}>Fortia Hub · Centre de formation</span><h1>Accès suspendu</h1>
@@ -142,12 +142,7 @@ export function InstructorPage({section,embedded=false}:{section?:"lectures"|"dr
     );
   };
 
-  const handlePayCenterFee = async (center: TrainingCenter) => {
-    await startPayment(
-      [{ type: "feature", planCode: "center_fee", centerId: center.id }],
-      "Frais d'ouverture réglés : votre centre est activé."
-    );
-  };
+  const handleActivateCenter = (center:TrainingCenter)=>createTrainingCenter({centerName:center.centerName,description:center.description||""});
 
 
   return (
@@ -177,7 +172,7 @@ export function InstructorPage({section,embedded=false}:{section?:"lectures"|"dr
             onSuspendCourse={suspendInstructorCourse}
             onDeleteCourse={deleteInstructorCourse}
             onBuyStorage={handleBuyStorage}
-            onPayCenterFee={handlePayCenterFee}
+            onActivateCenter={handleActivateCenter}
             onOpenAuthModal={() => router.push("/login")}
           />
         ) : (

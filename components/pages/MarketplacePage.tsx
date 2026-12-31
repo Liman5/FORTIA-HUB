@@ -19,7 +19,7 @@ export function MarketplacePage() {
   const searchParams = useSearchParams();
     const { setVendorApplicationModalOpen, setKycModalOpen, searchQuery, setSearchQuery } = useUi();
   const { isAdmin, isUserLoggedIn, feeConfig, userProfile } = useAuth();
-  const { marketplaceProducts, stores, deleteProduct, updateProduct, selectedStore, freelances, enterprises, vendorApplications } = useMarketplace();
+  const { marketplaceProducts, stores, deleteProduct, updateProduct, selectedStore, freelances, enterprises } = useMarketplace();
   const { addToCart, orderService } = useCommerce();
   const { platformLoaded } = useAppStore();
   // Le cache client peut déjà être rempli ; garder le même premier rendu que le serveur.
@@ -27,21 +27,9 @@ export function MarketplacePage() {
 
   /* ----- Statut réel du compte : boutons d'inscription masqués si déjà validé ----- */
   const myEmail = (userProfile?.email || "").toLowerCase();
-  const myStores = myEmail
-    ? stores.filter((s) => (s.ownerEmail || "").toLowerCase() === myEmail)
-    : [];
-  const hasApprovedStore = myStores.some((s) => s.status === "active");
-  const hasPendingStore = myStores.some((s) => s.status === "pending");
-  const hasPendingApplication = (vendorApplications || []).some(
-    (a) => (a.email || "").toLowerCase() === myEmail && a.status === "En attente"
-  );
-  // Bouton « Ouvrir ma Boutique » : masqué si boutique validée/en attente ou
-  // candidature en cours ; il RÉAPPARAÎT si la candidature a été rejetée.
-  const hideVendorCta = !!myEmail && (hasApprovedStore || hasPendingStore || hasPendingApplication);
-  const kycVerified =
-    userProfile?.kycStatus === "approuve" ||
-    userProfile?.badge === "green" ||
-    userProfile?.badge === "gold";
+  const myStores = userProfile?.id ? stores.filter(s=>s.vendorId===userProfile.id||(!s.vendorId&&!!myEmail&&(s.ownerEmail||"").toLowerCase()===myEmail)) : [];
+  const hideVendorCta=myStores.some(s=>s.status==="active"||s.status==="suspended");
+  const kycVerified=userProfile?.kycStatus==="approuve";
 
   const [activeSection, setActiveSection] = useState<"shop" | "freelance" | "enterprise">("shop");
 

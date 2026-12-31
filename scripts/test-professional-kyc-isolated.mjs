@@ -22,6 +22,9 @@ try{
  const {signSessionToken,getCurrentUser}=await import("../lib/services/authSession.ts");
  const {POST}=await import("../app/api/platform/write/route.ts");
  const {GET:professional}=await import("../app/api/professional/route.ts");
+ const {GET:history}=await import("../app/api/admin/professional-history/route.ts");
+ const {POST:studio}=await import("../app/api/academy/studio/route.ts");
+ const {resolveOrderItems}=await import("../lib/modules/payments/pricing.ts");
  async function user(label,accountType="buyer",status="non_soumis"){
    const id=randomUUID(),email=label+"@example.invalid";
    await q("INSERT INTO users(id,email,password_hash,name,account_type,kyc_status) VALUES($1,$2,'synthetic',$3,$4::user_role,$5::kyc_status)",[id,email,label,accountType,status]);
@@ -44,7 +47,7 @@ try{
    return body;
  }
  const account=await user("personal"),other=await user("other"),company=await user("company","enterprise"),legacy=await user("legacy","buyer","approuve");
- const kycAdmin=await admin("kyc"),financeAdmin=await admin("financier");
+ const kycAdmin=await admin("kyc"),financeAdmin=await admin("financier"),general=await admin("general"),supervisor=await admin("superviseur");
  const path=(id)=>"kyc-documents/kyc-"+id+"-"+randomUUID()+"/fixture.png";
  const dossier=(id,kind="freelance")=>({applicantType:kind,firstName:"Test",lastName:"Fixture",phone:"+22890000000",country:"Togo",address:"Lome fixture",documentType:"CNI",documentNumber:"ABC123456",idExpirationDate:"2099-01-01",idRectoUrl:path(id),idVersoUrl:path(id),selfieUrl:path(id),...(kind==="enterprise"?{repRole:"Gérant",companyName:"Company Fixture",legalForm:"SARL",rccmNumber:"TEST-FIXTURE",companyDocUrl:path(id)}:{})});
  const session=a=>getCurrentUser(request(a,"/api/auth/session"));
@@ -80,7 +83,32 @@ try{
  eq((await prisma.store.findUnique({where:{id:activated.storeId}})).vendorId,account.id);
  eq(activated.id,pending.id);eq((await prisma.vendorApplication.findUnique({where:{id:pending.id}})).status,"Approuve");
  await write(account,"submit-vendor-app",{storeName:"Duplicate",storeCategory:"Digital"},409);
- await write(account,"create-training-center",{centerName:"Fixture Academy"},200);
+ const center=await write(account,"create-training-center",{centerName:"Fixture Academy"},200);
+ eq(center.center.status,"active");eq(center.center.feePaid,false);eq(center.center.feeAmountUsd,0);
+ const studioInfo=actor=>studio(request(actor,"/api/academy/studio",{action:"info",center:center.id,draft:randomUUID()}));
+ eq((await studioInfo(account)).status,200,"free active center studio access");eq((await studioInfo(other)).status,403);
+ await assert.rejects(resolveOrderItems([{type:"feature",planCode:"center_fee",centerId:center.id}]),e=>e.status===410&&e.code==="CENTER_FEE_RETIRED");checks++;
+ await write(account,"update-store",{storeId:activated.storeId,status:"suspended"},403);
+ await write(general,"update-store",{storeId:activated.storeId,status:"suspended"},200);
+ await write(account,"submit-vendor-app",{storeName:"Bypass",storeCategory:"Digital"},409);
+ await write(general,"update-store",{storeId:activated.storeId,status:"active"},200);
+ const again=await write(account,"create-training-center",{centerName:"Duplicated center"},200);
+ eq(again.id,center.id);eq(await prisma.trainingCenter.count({where:{ownerId:account.id}}),1);
+ await write(general,"admin-add-instructor",{email:account.email,centerName:"Legacy"},410);
+ await write(general,"approve-vendor-app",{id:pending.id},410);
+ await write(general,"reject-vendor-app",{id:pending.id},410);
+ await write(account,"approve-vendor-app",{id:pending.id},403);
+ await write(account,"update-training-center-config",{centerId:center.id,status:"active"},403);
+ await write(general,"ban-training-center",{centerId:center.id},200);
+ eq((await prisma.trainingCenter.findUnique({where:{id:center.id}})).status,"banned");
+ eq((await studioInfo(account)).status,403,"banned center denied");
+ await write(account,"create-training-center",{centerName:"Bypass"},403);
+ await write(general,"ban-training-center",{centerId:center.id},200);
+ eq((await prisma.trainingCenter.findUnique({where:{id:center.id}})).status,"active");
+ const historyLegacy=await prisma.vendorApplication.create({data:{applicantName:"Legacy user without UUID",email:account.email,storeName:"Unbound",storeCategory:"Digital",status:"En_attente"}});
+ for(const [actor,expected] of [[null,401],[account,401],[financeAdmin,403],[kycAdmin,403],[supervisor,403]])eq((await history(request(actor,"/api/admin/professional-history"))).status,expected);
+ const historyRes=await history(request(general,"/api/admin/professional-history"));eq(historyRes.status,200);
+ const historyBody=await historyRes.json();eq(historyBody.rows.find(x=>x.id===pending.id).bound,true);eq(historyBody.rows.find(x=>x.id===historyLegacy.id).bound,false);eq(historyBody.rows.find(x=>x.id===pending.id).verification,"approuve");eq(historyBody.rows.find(x=>x.id===historyLegacy.id).verification,null);eq(JSON.stringify(historyBody).includes("kyc-documents"),false);
  await write(account,"update-freelance-profile",{title:"Fixture profile",bio:"Fixture biography"},200);
  await write(account,"update-enterprise-profile",{companyName:"Fake company"},403);
  await write(account,"submit-kyc",dossier(account.id,"enterprise"),429);
@@ -93,6 +121,9 @@ try{
  const renewed=await write(company,"submit-kyc",dossier(company.id,"enterprise"),200);
  await write(kycAdmin,"approve-kyc-full",{id:renewed.id},200);
  eq((await session(company)).verificationKind,"enterprise");
+ const oldCenter=await prisma.trainingCenter.create({data:{ownerId:company.id,centerName:"Legacy company center",slug:"legacy-company-center",status:"pending",feePaid:false,feeAmountUsd:2,storageQuotaGb:14}});
+ const resume=await write(company,"create-training-center",{centerName:"Resume"},200);
+ eq(resume.id,oldCenter.id);eq(resume.center.status,"active");eq(resume.center.feePaid,false);eq(resume.center.feeAmountUsd,2);eq(resume.center.storageQuotaGb,14);
  await write(company,"update-enterprise-profile",{companyName:"Unrelated name"},403);
  await write(company,"update-enterprise-profile",{companyName:"Company Fixture"},200);
  await write(company,"update-freelance-profile",{title:"Company services",bio:"Fixture biography"},200);

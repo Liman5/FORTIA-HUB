@@ -7,7 +7,6 @@ import { professionalVerification } from "@/lib/data/professionalKyc";
 
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { notifyUser } from "@/lib/services/notifyUser";
 
 import { WriteError, requireActorUser, requireStoreAccess } from "@/lib/server/writeAuthorization";
 
@@ -30,8 +29,9 @@ export async function handleVendorsAction(
         await tx.$queryRaw`SELECT id FROM users WHERE id::text=${actor.id} FOR UPDATE`;
         const owner=await tx.user.findUnique({where:{id:actor.id},select:{id:true,email:true,name:true,phone:true,accountStatus:true,isActive:true,accountType:true,kycStatus:true,kycSubmissions:{select:{status:true,applicantType:true},orderBy:{submittedAt:"desc"}}}});
         if(!owner||professionalVerification(owner,owner.kycSubmissions).status!=="approuve")throw new WriteError(403,"Vérification professionnelle requise.");
-        const existing=await tx.store.findFirst({where:{OR:[{vendorId:owner.id},{vendorId:null,ownerEmail:{equals:owner.email,mode:"insensitive"}}]}});
-        if(existing)throw new WriteError(409,"Une boutique est déjà associée à votre compte. Consultez votre espace professionnel.");
+        const stores=await tx.store.findMany({where:{OR:[{vendorId:owner.id},{vendorId:null,ownerEmail:{equals:owner.email,mode:"insensitive"}}]}});
+        const existing=stores.length===1&&stores[0].vendorId===owner.id&&stores[0].status==="pending"?stores[0]:null;
+        if(stores.length&&!existing)throw new WriteError(409,"Une boutique est déjà associée à votre compte ou suspendue. Consultez votre espace professionnel.");
         // A verified owner explicitly activates their own old pending application with current shop details.
         // Never bind an old email-only application or alter another account or suspended shop.
         const pending=await tx.vendorApplication.findFirst({where:{userId:owner.id,status:"En_attente"},orderBy:[{submittedAt:"desc"},{id:"desc"}]});
@@ -39,77 +39,43 @@ export async function handleVendorsAction(
         if(pending){const claimed=await tx.vendorApplication.updateMany({where:{id:pending.id,userId:owner.id,status:"En_attente"},data:values});if(claimed.count!==1)throw new WriteError(409,"Votre candidature a changé. Rechargez la page.");}
         const app=pending||await tx.vendorApplication.create({data:values});
         const slug=(storeName.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")||"boutique")+"-"+app.id.slice(0,12);
+        if(existing){
+          const changed=await tx.store.updateMany({where:{id:existing.id,vendorId:owner.id,status:"pending"},data:{status:"active",isVerified:true,name:storeName,description:storeDescription,categories:[storeCategory]}});
+          if(changed.count!==1)throw new WriteError(409,"La boutique a changé. Rechargez la page.");
+          return {id:app.id,storeId:existing.id};
+        }
         const store=await tx.store.create({data:{vendorId:owner.id,ownerName:owner.name,ownerEmail:owner.email,ownerPhone:owner.phone,name:storeName,slug,description:storeDescription,categories:[storeCategory],status:"active",isVerified:true,salesCount:0,totalRevenueUsd:0,rating:5}});
         return {id:app.id,storeId:store.id};
       });
       return NextResponse.json({success:true,...result});
     }
 
-    case "approve-vendor-app": {
-      // Legacy application review: never activate without a bound verified account.
-      const application=await prisma.vendorApplication.findUnique({where:{id:data.id}});
-      if(!application)throw new WriteError(404,"Candidature introuvable.");
-      if(!application.userId)throw new WriteError(409,"Candidature historique non rattachée à un compte.");
-      const userId=application.userId;
-      const store=await prisma.$transaction(async tx=>{
-        await tx.$queryRaw`SELECT id FROM users WHERE id::text=${userId} FOR UPDATE`;
-        const owner=await tx.user.findUnique({where:{id:userId},select:{id:true,name:true,email:true,phone:true,accountType:true,isActive:true,accountStatus:true,kycStatus:true,kycSubmissions:{select:{status:true,applicantType:true},orderBy:{submittedAt:"desc"}}}});
-        if(!owner||professionalVerification(owner,owner.kycSubmissions).status!=="approuve")throw new WriteError(403,"Identité professionnelle approuvée requise.");
-        if(await tx.store.findFirst({where:{OR:[{vendorId:userId},{vendorId:null,ownerEmail:{equals:owner.email,mode:"insensitive"}}]}}))throw new WriteError(409,"Une boutique existe déjà.");
-        const changed=await tx.vendorApplication.updateMany({where:{id:application.id,userId,status:"En_attente"},data:{status:"Approuve"}});
-        if(changed.count!==1)throw new WriteError(409,"Candidature déjà traitée.");
-        const slug=(application.storeName.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")||"boutique")+"-"+application.id.slice(0,12);
-        return tx.store.create({data:{vendorId:userId,ownerName:owner.name,ownerEmail:owner.email,ownerPhone:owner.phone,name:application.storeName,slug,description:application.storeDescription,categories:[application.storeCategory],status:"active",isVerified:true,salesCount:0,totalRevenueUsd:0,rating:5}});
-      });
-      await notifyUser(userId,{title:"Boutique approuvée",message:"Votre boutique "+store.name+" est ouverte.",type:"success",linkTab:"vendor"});
-      return NextResponse.json({success:true,storeId:store.id,notified:true});
-    }
-
-    case "reject-vendor-app": {
-        const app = await prisma.vendorApplication.findUnique({
-          where: { id: data.id },
-        });
-        if (!app) {
-          return NextResponse.json({ error: "Candidature introuvable" }, { status: 404 });
-        }
-        if (app.status !== "En_attente") {
-          return NextResponse.json(
-            { error: "Cette candidature a déjà été traitée." },
-            { status: 409 }
-          );
-        }
-
-        const claimedRejection = await prisma.vendorApplication.updateMany({
-          where: { id: app.id, status: "En_attente" },
-          data: { status: "Rejete" } as any,
-        });
-        if (claimedRejection.count === 0) {
-          return NextResponse.json(
-            { error: "Cette candidature a déjà été traitée." },
-            { status: 409 }
-          );
-        }
-
-        const sellerUser = app.userId
-          ? await prisma.user.findUnique({ where: { id: app.userId } })
-          : await prisma.user.findFirst({ where: { email: app.email } });
-
-        if (sellerUser) {
-          await notifyUser(sellerUser.id, {
-            title: "Boutique non approuvee",
-            message: "Bonjour " + app.applicantName + ", votre demande de boutique " + app.storeName + " n'a pas ete approuvee.",
-            type: "warning",
-            linkTab: "vendor",
-          });
-        }
-
-        return NextResponse.json({ success: true, notified: !!sellerUser });
-      }
+    case "approve-vendor-app":
+    case "reject-vendor-app":
+      // Retained as an explicitly authorized legacy action, with no write.
+      return NextResponse.json({success:false,code:"PROCEDURE_RETIRED",error:"Les anciennes candidatures sont consultables en historique. La vérification professionnelle est l’unique décision ; le membre vérifié ouvre sa boutique."},{status:410});
 
     case "update-store": {
         // Boutique résolue et propriété vérifiée (propriétaire ou admin).
         const targetStore = await requireStoreAccess(auth, data.storeId);
 
+        if(data.status!==undefined){
+          if(!auth.isAdmin)throw new WriteError(403,"Modération réservée à l’administration.");
+          const requested=data.status;
+          if(requested!=="active"&&requested!=="suspended")throw new WriteError(400,"Transition de modération invalide.");
+          const current=await prisma.store.findUnique({where:{id:targetStore.id},select:{status:true,vendorId:true}});
+          if(!current)throw new WriteError(404,"Boutique introuvable.");
+          if(current.status==="pending")throw new WriteError(409,"L’ouverture d’une boutique pending relève de son propriétaire vérifié.");
+          if(requested==="active"){
+            if(current.status!=="suspended")throw new WriteError(409,"Seule une boutique suspendue peut être rétablie.");
+            const account=current.vendorId?await prisma.user.findUnique({where:{id:current.vendorId},select:{accountType:true,kycStatus:true,isActive:true,accountStatus:true,kycSubmissions:{select:{status:true,applicantType:true},orderBy:{submittedAt:"desc"}}}}):null;
+            if(!account||professionalVerification(account,account.kycSubmissions).status!=="approuve")throw new WriteError(403,"Identité professionnelle rattachée et vérifiée requise pour rétablir la boutique.");
+          }
+          if(requested==="suspended"&&current.status!=="active")throw new WriteError(409,"Seule une boutique active peut être suspendue.");
+          const changed=await prisma.store.updateMany({where:{id:targetStore.id,status:current.status},data:{status:requested}});
+          if(changed.count!==1)throw new WriteError(409,"Le statut a changé.");
+          return NextResponse.json({success:true,id:targetStore.id,status:requested});
+        }
         const storeData: any = {};
         if (typeof data.name === "string" && data.name) storeData.name = data.name;
         if (typeof data.description === "string") storeData.description = data.description;

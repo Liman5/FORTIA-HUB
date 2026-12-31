@@ -62,7 +62,7 @@ interface InstructorDashboardProps {
   storagePurchases: InstructorStoragePurchase[];
   isUserLoggedIn: boolean;
   userEmail?: string;
-  onCreateCenter: (data: { centerName: string; description: string }) => void;
+  onCreateCenter: (data: { centerName: string; description: string }) => Promise<{success:boolean;error?:string}>;
   onAddCourse: (
     course: Course
   ) => Promise<{ success: boolean; id?: string; error?: string }> | void;
@@ -73,7 +73,7 @@ interface InstructorDashboardProps {
   onSuspendCourse: (courseId: string) => void;
   onDeleteCourse: (courseId: string) => void;
   onBuyStorage: (center: TrainingCenter, amountGb: number, amountUsd: number) => void;
-  onPayCenterFee?: (center: TrainingCenter) => void;
+  onActivateCenter?: (center: TrainingCenter) => Promise<{success:boolean;error?:string}>;
   onOpenAuthModal: () => void;
 }
 
@@ -90,7 +90,7 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
   onSuspendCourse,
   onDeleteCourse,
   onBuyStorage,
-  onPayCenterFee,
+  onActivateCenter,
   onOpenAuthModal,
 }) => {
   const [localTab, setActiveTab] = useState<"overview" | "lectures" | "drafts" | "students" | "earnings" | "storage" | "settings">("overview");
@@ -259,9 +259,9 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
   const usedLabel = hasRealQuota ? usedGb.toLocaleString("fr-FR", { maximumFractionDigits: 2 }) + " / " + quotaGb + " Go" : "Non renseigné";
   const money = useDisplayMoneyConfig(siteContent);
   const { rate } = money;
-  const centerFee = Number(center?.feeAmountUsd);
-  const feeLabel = Number.isFinite(centerFee) && centerFee > 0 ? formatDisplayPrice(centerFee, money) : "";
-  const canActivateCenter = !!center?.id && !center.feePaid && center.status === "pending" && !!onPayCenterFee;
+  const canActivateCenter = !!center?.id && center.status === "pending" && !!onActivateCenter;
+  const [centerBusy,setCenterBusy]=useState(false);
+  const [centerError,setCenterError]=useState("");
   const accountStoragePurchases = center?.ownerId ? storagePurchases.filter(purchase => purchase.instructorId === center.ownerId) : [];
  useEffect(()=>{if(center?.id&&activeTab==="storage")studioRequest({action:"info",draft:crypto.randomUUID(),center:center.id}).then(loadStorage).catch(()=>loadStorage(undefined))},[activeTab,center?.id]);
 
@@ -297,21 +297,24 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
         {showCenterSetup && <div><button type="button" className={w.heroSecondary} onClick={() => setShowCenterSetup(false)}><ArrowLeft className={w.icon} />Retour à mes formations</button></div>}
       </header>
       <div className={w.setupGrid}>
-        <form className={w.panel + " " + w.structured} onSubmit={event => {
+        <form className={w.panel + " " + w.structured} onSubmit={async event => {
           event.preventDefault();
+          if(centerBusy)return;
+          setCenterError("");
           if (!centerName.trim()) { alert("Veuillez indiquer le nom de votre centre."); return; }
-          onCreateCenter({ centerName: centerName.trim(), description: centerDesc });
+          setCenterBusy(true);
+          try{const result=await onCreateCenter({centerName:centerName.trim(),description:centerDesc});if(result.success)setShowCenterSetup(false);else setCenterError(result.error||"Création impossible.");}finally{setCenterBusy(false);}
         }}>
           <div><h2 className={w.sectionTitle}>Informations du centre</h2><p className={w.muted}>Votre nom de centre sera visible dans l’Académie.</p></div>
           <label className={w.formLabel}>Nom du centre <input type="text" required value={centerName} onChange={event => setCenterName(event.target.value)} placeholder="Ex. Académie Digital Pro" /></label>
           <label className={w.formLabel}>Présentation du centre <textarea rows={4} value={centerDesc} onChange={event => setCenterDesc(event.target.value)} placeholder="Présentez les formations que vous proposez." /></label>
-          <div><button type="submit" className={w.primary}>Créer mon centre <ArrowRight className={w.icon} /></button></div>
+          {centerError&&<p role="alert">{centerError}</p>}<div><button type="submit" disabled={centerBusy} className={w.primary}>{centerBusy?"Ouverture…":"Ouvrir mon centre"} <ArrowRight className={w.icon} /></button></div>
         </form>
         <aside className={w.panel + " " + w.setupExplainer}>
           <h2 className={w.sectionTitle}>Les prochaines étapes</h2>
           <ol>
             <li><span>1</span><div><strong>Créez votre centre</strong><p className={w.muted}>Indiquez son nom et sa présentation.</p></div></li>
-            <li><span>2</span><div><strong>Activez votre espace</strong><p className={w.muted}>Le montant des frais s’affichera sur l’écran de paiement avant confirmation.</p></div></li>
+            <li><span>2</span><div><strong>Activez votre espace</strong><p className={w.muted}>Votre vérification professionnelle suffit ; aucun paiement d’ouverture supplémentaire.</p></div></li>
             <li><span>3</span><div><strong>Préparez vos formations</strong><p className={w.muted}>Organisez vos chapitres, vos leçons et vos quiz.</p></div></li>
           </ol>
         </aside>
@@ -371,8 +374,8 @@ export const InstructorDashboard: React.FC<InstructorDashboardProps> = ({
       </div>}
 
       {canActivateCenter && <div className={w.notice}>
-        <div><strong>Activez votre centre</strong><p className={w.muted}>Vérifiez le montant et réglez les frais d’ouverture sur l’écran de paiement.</p></div>
-        <button type="button" className={w.primary} onClick={() => onPayCenterFee?.(center)}>{feeLabel ? "Payer " + feeLabel : "Voir les frais d’ouverture"}</button>
+        <div><strong>Activez votre centre</strong><p className={w.muted}>Votre identité professionnelle suffit. Reprenez votre centre historique sans nouvelle vérification ni frais.</p></div>
+        <div>{centerError&&<p role="alert">{centerError}</p>}<button type="button" className={w.primary} disabled={centerBusy} onClick={async()=>{if(centerBusy||!onActivateCenter)return;setCenterBusy(true);setCenterError("");try{const result=await onActivateCenter(center);if(!result.success)setCenterError(result.error||"Activation impossible.");}finally{setCenterBusy(false)}}}>{centerBusy?"Activation…":"Activer mon centre"}</button></div>
       </div>}
 
       {activeTab === "overview" && <div className={w.structured}>

@@ -102,19 +102,17 @@ export function VendorPage({productNet,section="products",available=0,storeId,em
   const myStore = stores.find((s) => (!storeId || s.id === storeId) && professionalOwnsStore(s,identity) && s.status === "active") || null;
   const myPendingStore = stores.find((s) => (!storeId||s.id===storeId)&&professionalOwnsStore(s,identity) && s.status === "pending") || null;
 
-  if (!myStore && myPendingStore) {
-    return (
-      <VendorGate pending title="Boutique en attente d’approbation" label="Retour à mon espace membre" onAction={() => setActiveTab("member")}>
-        L’administration examine votre demande. Vous recevrez une notification quand votre boutique pourra être gérée ici.
-      </VendorGate>
-    );
+  if(!myStore&&stores.some(s=>(!storeId||s.id===storeId)&&professionalOwnsStore(s,identity)&&s.status==="suspended"))return <VendorGate title="Boutique suspendue" label="Contacter l’assistance" onAction={()=>router.push("/assistance")}>La suspension ne peut pas être levée par une nouvelle demande d’ouverture.</VendorGate>;
+  if (!myStore && myPendingStore && myPendingStore.vendorId!==identity.id) return <VendorGate title="Boutique historique à rattacher" label="Contacter l’assistance" onAction={()=>router.push("/assistance")}>Cette boutique doit être rattachée à votre compte par l’assistance avant de pouvoir l’ouvrir.</VendorGate>;
+  if (!myStore && myPendingStore && userProfile.kycStatus==="approuve") {
+    return <VendorGate pending title="Reprendre ma boutique" label="Confirmer l’ouverture" onAction={()=>setVendorApplicationModalOpen(true)}>Votre identité professionnelle est vérifiée. Confirmez les informations de cette boutique historique, sans nouvelle validation.</VendorGate>;
   }
 
   if (!myStore&&userProfile.kycStatus!=="approuve")return <VendorGate title="Vérification professionnelle requise" label="Vérifier mon identité" onAction={()=>setKycModalOpen(true)}>Une seule vérification pour les produits numériques, les formations et les prestations.</VendorGate>;
   if (!myStore) {
     return (
       <VendorGate title="Ouvrir ma boutique" label="Créer ma boutique" onAction={() => setVendorApplicationModalOpen(true)}>
-        Soumettez votre candidature depuis la marketplace. Cet espace sera disponible après l’approbation de votre boutique.
+        Votre identité professionnelle est approuvée. Renseignez les informations de votre boutique pour l’ouvrir directement.
       </VendorGate>
     );
   }

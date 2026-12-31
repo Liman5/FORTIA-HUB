@@ -1,3 +1,4 @@
+import "./admin-workspace.css";
 import { AdminModernPage } from "@/components/admin/AdminModernPage";
 
 export const metadata = {

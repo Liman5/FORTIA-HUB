@@ -23,7 +23,7 @@ export const GET = withApiRoute(async (req) => {
     where: {
       id: courseId,
       instructorId: user.id,
-      OR: [{ centerId: null }, { center: { status: { not: "banned" } } }],
+      OR: [{ centerId: null }, { center: { status: "active" } }],
     },
     select: {
       id: true,

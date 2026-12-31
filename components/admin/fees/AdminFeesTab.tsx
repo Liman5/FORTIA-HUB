@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import React from "react";
 import { CheckCircle2, ShieldCheck } from "lucide-react";
@@ -23,9 +23,9 @@ export function AdminFeesTab(props: AdminFeesTabProps) {
   return (
             <form onSubmit={onSubmit} className="p-6 space-y-6 max-w-2xl">
               <div>
-                <h3 className="font-bold text-white text-base">Configuration des Frais d'Inscription</h3>
+                <h3 className="font-bold text-white text-base">Tarifs de la vérification professionnelle</h3>
                 <p className="text-xs text-slate-400 mt-1">
-                  DÃ©finissez le montant des frais requis pour la vÃ©rification KYC et l'attribution des Badges (Vert et DorÃ©). Tapez en USD pour conversion automatique instantanÃ©e en FCFA (Taux fixe : 1 USD = 600 FCFA).
+                  Paramétrez les éventuels frais de vérification unique, selon le type de dossier. Ces tarifs ne sont pas des frais d’inscription client ni d’ouverture d’une boutique ou d’un centre. Aucun paiement supplémentaire n’est exigé pour activer les activités après KYC.
                 </p>
               </div>
 
@@ -34,10 +34,10 @@ export function AdminFeesTab(props: AdminFeesTabProps) {
                 <div className="font-bold text-xs text-emerald-400 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
                   <div className="flex items-center gap-1.5">
                     <CheckCircle2 className="w-4 h-4" />
-                    <span>Frais Inscription Freelance (Badge Vert)</span>
+                    <span>Vérification Particulier (Badge Vert)</span>
                   </div>
                   <span className="text-[10px] text-amber-400 font-bold bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20 w-fit">
-                    âš¡ Auto-conversion : 1 USD = 600 FCFA
+                    ⚡ Estimation du formulaire : 1 USD = 600 FCFA
                   </span>
                 </div>
                 <div className="grid grid-cols-2 gap-3">
@@ -81,10 +81,10 @@ export function AdminFeesTab(props: AdminFeesTabProps) {
                 <div className="font-bold text-xs text-amber-400 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
                   <div className="flex items-center gap-1.5">
                     <ShieldCheck className="w-4 h-4" />
-                    <span>Frais Inscription Entreprise / Agence (Badge DorÃ©)</span>
+                    <span>Vérification Entreprise (Badge Doré)</span>
                   </div>
                   <span className="text-[10px] text-amber-400 font-bold bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20 w-fit">
-                    âš¡ Auto-conversion : 1 USD = 600 FCFA
+                    ⚡ Estimation du formulaire : 1 USD = 600 FCFA
                   </span>
                 </div>
                 <div className="grid grid-cols-2 gap-3">

@@ -581,24 +581,9 @@ async function run() {
         items: [{ type: "feature", planCode: "center_fee", centerId: state.centerA.id }],
       },
     });
-    check(feeCheckout.json?.totalMinor === 200, "Prix frais de centre serveur (200)", `total=${feeCheckout.json?.totalMinor}`);
-    state.orderIds.push(feeCheckout.json?.orderId);
-    const feeWebhook = await sendWebhook({
-      id: `evt-${tag}-center-fee`,
-      type: "payment.succeeded",
-      paymentId: feeCheckout.json?.paymentId,
-      amountMinor: 200,
-      currency: "USD",
-    });
-    check(feeWebhook.status === 200, "Paiement des frais de centre confirmé", `status=${feeWebhook.status}`);
-    const centerAfterFee = await prisma.trainingCenter.findUnique({
-      where: { id: state.centerA.id },
-    });
-    check(
-      centerAfterFee?.feePaid === true && centerAfterFee?.status === "active",
-      "Centre activé après paiement des frais",
-      `feePaid=${centerAfterFee?.feePaid} status=${centerAfterFee?.status}`
-    );
+    check(feeCheckout.status === 410, "Ancien frais de centre retiré → 410", `status=${feeCheckout.status}`);
+    const centerAfterFee = await prisma.trainingCenter.findUnique({where:{id:state.centerA.id}});
+    check(centerAfterFee?.feePaid === false && centerAfterFee?.status === "pending", "Aucun paiement ni activation simulés", `feePaid=${centerAfterFee?.feePaid} status=${centerAfterFee?.status}`);
 
     console.log("\n=== 7. Remboursements ===");
     const memberRefund = await adminApi("/api/admin/refunds", {

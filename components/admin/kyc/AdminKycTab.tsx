@@ -163,13 +163,13 @@ export function AdminKycTab({
               ) : (
                 kycSubmissions.map((sub) => (
                   <div key={sub.id} className="p-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-white text-sm">{sub.applicantName}</span>
+                    <div className="min-w-0 w-full space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-white text-sm">{sub.applicantName || "Dossier historique"}</span>
                         <span className={`text-[10px] px-2 py-0.5 rounded font-extrabold uppercase ${
                           sub.applicantType === 'freelance' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-amber-500/20 text-amber-400'
                         }`}>
-                          {sub.applicantType === 'freelance' ? 'Freelance (Badge Vert)' : 'Entreprise (Badge Doré)'}
+                          {sub.applicantType === 'freelance' ? 'Particulier' : 'Entreprise'}
                         </span>
                         <span className="text-[10px] bg-blue-500/20 text-blue-300 px-2 py-0.5 rounded">
                           {sub.status}
@@ -183,15 +183,15 @@ export function AdminKycTab({
                       <p className="text-xs text-slate-400">
                         {String(sub.hiddenFields || '') !== ''
                           ? '•••••• • N° de pièce : ••••••'
-                          : `${sub.email} • ${sub.documentType} N° : ${sub.documentNumber}`}
+                          : [sub.email, [sub.documentType, sub.documentNumber ? `N° : ${sub.documentNumber}` : ""].filter(Boolean).join(" ")].filter(Boolean).join(" • ") || "Informations non renseignées"}
                       </p>
-                      <p className="text-[10px] text-slate-500">Soumis le : {sub.submittedAt}</p>
+                      <p className="text-[10px] text-slate-500">Soumis le : {sub.submittedAt || "Date indisponible"}</p>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2 w-full md:w-auto md:shrink-0">
                       <button
                         onClick={() => {setSelectedKyc(sub);setDecisionReason("");setDecisionError("");}}
-                        className="px-3.5 py-1.5 rounded-lg bg-blue-600/30 border border-blue-500/40 text-blue-300 hover:bg-blue-600 hover:text-white font-bold text-xs flex items-center gap-1.5 transition"
+                        className="min-h-11 px-3.5 py-1.5 rounded-lg bg-blue-600/30 border border-blue-500/40 text-blue-300 hover:bg-blue-600 hover:text-white font-bold text-xs flex items-center gap-1.5 transition"
                       >
                         <FileCheck className="w-3.5 h-3.5" />
                         <span>Examiner le dossier</span>
@@ -204,7 +204,7 @@ export function AdminKycTab({
           )}
 
           {selectedKyc && (
-            <div className="p-6 space-y-6">
+            <div className="min-w-0 p-3 sm:p-6 space-y-6">
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
                 <div>
                   <h3 className="text-lg font-black text-white flex items-center gap-2">
@@ -228,7 +228,7 @@ export function AdminKycTab({
                 <span className={`px-3 py-1.5 rounded-xl text-[11px] font-black uppercase ${
                   selectedKyc.applicantType === 'freelance' ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40' : 'bg-amber-500/20 text-amber-400 border border-amber-500/40'
                 }`}>
-                  {selectedKyc.applicantType === 'freelance' ? '🚀 Freelance — Badge Vert' : '🏢 Entreprise — Badge Doré'}
+                  {selectedKyc.applicantType === 'freelance' ? 'Particulier' : 'Entreprise'}
                 </span>
                 <span className={`px-3 py-1.5 rounded-xl text-[11px] font-black uppercase ${
                   (String(selectedKyc.status) === 'Approuvé' || String(selectedKyc.status) === 'Approuve') ? 'bg-emerald-500/20 text-emerald-400' :
@@ -385,7 +385,7 @@ export function AdminKycTab({
                   </div>
                   <div className="bg-[#011D46] p-3 rounded-xl border border-slate-800">
                     <span className="text-[10px] text-slate-400 font-bold uppercase block">Numéro du document</span>
-                    <Masked hidden={kycGroupHidden(selectedKyc, 'document')} className="text-sm font-bold text-white font-mono">{selectedKyc.documentNumber}</Masked>
+                    <Masked hidden={kycGroupHidden(selectedKyc, 'document')} className="text-sm font-bold text-white font-mono">{selectedKyc.documentNumber || "Non renseigné"}</Masked>
                   </div>
                   <div className="bg-[#011D46] p-3 rounded-xl border border-slate-800">
                     <span className="text-[10px] text-slate-400 font-bold uppercase block">Date d'expiration</span>
@@ -474,7 +474,7 @@ export function AdminKycTab({
                 {String(selectedKyc.status) === 'Approuvé' || String(selectedKyc.status) === 'Approuve' ? (
                   <div className="flex items-center gap-2 text-emerald-400 font-bold text-sm">
                     <CheckCircle2 className="w-5 h-5" />
-                    <span>✅ Dossier déjà approuvé — Badge attribué</span>
+                    <span>✅ Dossier professionnel approuvé</span>
                   </div>
                 ) : kycLocked(selectedKyc) ? (
                   <div className="flex flex-col sm:flex-row items-center gap-3">

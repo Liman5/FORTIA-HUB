@@ -32,7 +32,7 @@ export const POST=withApiRoute(async req=>{
  const body=await req.json().catch(()=>null);const parsed=schema.safeParse(body);
  if(!parsed.success)return fail("Fichiers ou identifiants invalides.");
  const {action,center,draft,course,files,file}=parsed.data;
- const where={id:center,ownerId:user.id,status:{not:"banned"}};
+ const where={id:center,ownerId:user.id,status:"active"};
  const account=await prisma.trainingCenter.findFirst({where});if(!account)throw forbiddenError();
  const prefix="academy:studio:"+center+":",key=prefix+draft;
  const settings=(await prisma.platformConfig.findUnique({where:{key:"academy:settings"}}))?.value as {limits?:typeof limits}|null;
@@ -54,6 +54,7 @@ export const POST=withApiRoute(async req=>{
  if(new Set(files.map(f=>f.id)).size!==files.length||files.some(f=>f.size>caps[f.kind]*1048576)||["cover","demo"].some(k=>files.filter(f=>f.kind===k).length>1))return fail("Fichiers en double ou hors limite.");
  return prisma.$transaction(async tx=>{
  const locked=await tx.trainingCenter.update({where:{id:center},data:{storageUsedBytes:{increment:0}}});
+ if(locked.status!=="active"||locked.ownerId!==user.id)throw forbiddenError("Centre de formation inaccessible.");
  const latest=(await tx.platformConfig.findUnique({where:{key}}))?.value as unknown as Job|undefined;
  if(latest?.result)return ok({result:latest.result});
  if(!fits(Number(locked.storageUsedBytes),await reservations(tx),files.reduce((n,f)=>n+f.size,0),locked.storageQuotaGb))return fail("Quota insuffisant. Ajoutez du stockage ou réduisez les fichiers.");
@@ -117,6 +118,7 @@ export const POST=withApiRoute(async req=>{
  const payload={title:data.title,category:data.category,categoryLabel:data.categoryLabel,level:data.level,description:data.description,fullDescription:data.fullDescription,price,learningOutcomes:data.objectives,image:cover?"/api/academy/cover/"+courseId+"?v="+cover.id:data.removeCover?"":current?.image||"",instructorName:account.centerName,lessonsCount:lessons.length,durationHours:Math.round(seconds/3600),isPublished:data.publish,chapters,quiz:data.quiz,pedagogy:policy};
  const result=await prisma.$transaction(async tx=>{
  const locked=await tx.trainingCenter.update({where:{id:center},data:{storageUsedBytes:{increment:0}}});
+ if(locked.status!=="active"||locked.ownerId!==user.id)throw forbiddenError("Centre de formation inaccessible.");
  const latest=(await tx.platformConfig.findUnique({where:{key}}))?.value as unknown as Job;
  if(latest?.result)return latest.result;
  if(!latest||JSON.stringify(latest)!==JSON.stringify(job)||latest.until<Date.now())return fail("Réservation modifiée.");
