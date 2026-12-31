@@ -9,7 +9,7 @@ function subscribeNativeArtwork() { return () => {}; } // The native UA cannot c
 function readNativeArtwork() { return typeof navigator !== "undefined" && navigator.userAgent.includes("FortiaAndroid/"); }
 function readServerArtwork() { return false; }
 // Approved rendered WebP assets only; categories pending artwork fall through to the original SVG.
-const availableMobileArtwork = new Set(["book", "business", "calculator", "chip", "coin", "digital-shop", "formation", "gift", "languages", "layers", "megaphone", "palette", "project", "services", "shop"]);
+const availableMobileArtwork = new Set(["book", "business", "calculator", "calendar", "camera", "chip", "code", "coin", "digital-shop", "formation", "gift", "languages", "laptop", "layers", "megaphone", "palette", "project", "services", "sheet", "shop", "video"]);
 const mobileCategoryArtwork: Record<FortiaMotif, string> = {
   chip: "chip", laptop: "laptop", briefcase: "business", megaphone: "megaphone",
   calculator: "calculator", palette: "palette", sheet: "sheet", video: "video",
