@@ -1,3 +1,4 @@
+import { professionalVerification } from "@/lib/data/professionalKyc";
 // ============================================================
 // FORTIA HUB — HANDLERS D'ÉCRITURE (Phase 5)
 // Généré depuis l'ancien switch ; l'autorisation et la validation
@@ -56,7 +57,7 @@ export async function handleFinanceAction(
 
     case "configure-wallet-destination": {
         const user=auth.user;
-        if(!user)throw new WriteError(403,"Connectez-vous avec votre compte professionnel.");
+        if(!user||user.kycStatus!=="approuve")throw new WriteError(403,"Connectez-vous avec votre compte professionnel.");
         const store=await requireStoreAccess(auth,data.storeId);
         if(!professionalOwnsStore(store,user))throw new WriteError(403,"Seul le propriétaire peut configurer son Mobile Money.");
         const number=normalizeMobileMoneyNumber(data.accountNumber);
@@ -83,8 +84,8 @@ export async function handleFinanceAction(
         const issuing=data.phase==="request-code";
         const outcome=await prisma.$transaction(async tx=>{
           await lockWithdrawalAccount(tx,user.id);
-          const account=await tx.user.findUnique({where:{id:user.id},select:{email:true,kycStatus:true,isActive:true,accountStatus:true,name:true}});
-          if(!account||!account.email||account.kycStatus!=="approuve"||!account.isActive||account.accountStatus!=="active")throw new WriteError(403,"Vérification du compte requise.");
+          const account=await tx.user.findUnique({where:{id:user.id},select:{email:true,kycStatus:true,isActive:true,accountStatus:true,accountType:true,name:true,kycSubmissions:{select:{status:true,applicantType:true},orderBy:{submittedAt:"desc"}}}});
+          if(!account||!account.email||professionalVerification(account,account.kycSubmissions).status!=="approuve"||!account.isActive||account.accountStatus!=="active")throw new WriteError(403,"Vérification du compte requise.");
           const balance=await payoutGuard(tx,store.id,true);
           if(balance.reconciliationRequired)throw new WriteError(409,"Retenues à rapprocher avant retrait.");
           if(money(amountUsd)>balance.available)throw new WriteError(409,"Solde retirable prouvé insuffisant. L'historique non rapproché reste conservé.");

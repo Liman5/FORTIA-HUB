@@ -67,8 +67,10 @@ export function safeParse<T>(schema:z.ZodType<T>,body:unknown):T {
 export const reply=(data:unknown)=>Response.json(data,{headers:{"Cache-Control":"private, no-store"}});
 async function user(db:Tx,id:string,lock=false):Promise<UserRow|null>{
   const rows=lock?
-    await db.$queryRaw<UserRow[]>`SELECT id::text,name,email,is_active,account_status,kyc_status::text FROM users WHERE id::text=${id} FOR SHARE`:
-    await db.$queryRaw<UserRow[]>`SELECT id::text,name,email,is_active,account_status,kyc_status::text FROM users WHERE id::text=${id}`;
+    await db.$queryRaw<UserRow[]>`SELECT u.id::text,u.name,u.email,u.is_active,u.account_status,
+    CASE WHEN u.kyc_status::text='approuve' AND EXISTS(SELECT 1 FROM kyc_submissions k WHERE k.applicant_id=u.id AND k.status::text='Approuve' AND (u.account_type::text<>'enterprise' OR k.applicant_type::text='enterprise')) THEN 'approuve' ELSE 'non_soumis' END AS kyc_status FROM users u WHERE u.id::text=${id} FOR SHARE`:
+    await db.$queryRaw<UserRow[]>`SELECT u.id::text,u.name,u.email,u.is_active,u.account_status,
+    CASE WHEN u.kyc_status::text='approuve' AND EXISTS(SELECT 1 FROM kyc_submissions k WHERE k.applicant_id=u.id AND k.status::text='Approuve' AND (u.account_type::text<>'enterprise' OR k.applicant_type::text='enterprise')) THEN 'approuve' ELSE 'non_soumis' END AS kyc_status FROM users u WHERE u.id::text=${id}`;
   return rows[0]??null;
 }
 async function assertActive(db:Tx,id:string):Promise<UserRow>{
@@ -82,7 +84,7 @@ async function course(db:Tx,id:string,lock=false):Promise<CourseRow|null>{
   const rows=await db.$queryRaw<CourseRow[]>`
     SELECT c.id::text,c.title,c.slug,c.category_id::text,c.instructor_id::text,t.owner_id::text AS center_owner,t.status AS center_status,
            c.is_published,c.moderation_status,c.funds_frozen,
-           COALESCE(u.is_active AND u.account_status='active',false) AS teacher_active,u.kyc_status::text AS teacher_kyc
+           COALESCE(u.is_active AND u.account_status='active',false) AS teacher_active,CASE WHEN u.kyc_status::text='approuve' AND EXISTS(SELECT 1 FROM kyc_submissions k WHERE k.applicant_id=u.id AND k.status::text='Approuve' AND (u.account_type::text<>'enterprise' OR k.applicant_type::text='enterprise')) THEN 'approuve' ELSE 'non_soumis' END AS teacher_kyc
     FROM courses c LEFT JOIN training_centers t ON c.center_id=t.id
     LEFT JOIN users u ON c.instructor_id=u.id
     WHERE c.id::text=${id}`;
@@ -220,7 +222,7 @@ async function adminExtras(tx:Tx,row:EnrollmentRow){
   const [audit,candidates]=await Promise.all([
     tx.$queryRaw<{action:string;actor:string;detail:unknown;created_at:Date}[]>`SELECT action,actor,detail,created_at FROM fortia_protection_events WHERE enrollment_id=${row.id} ORDER BY created_at DESC LIMIT 200`,
     row.snapshot.categoryId?tx.$queryRaw<{id:string;name:string;center_name:string}[]>`SELECT DISTINCT ON(u.id) u.id::text,u.name,t.center_name FROM users u JOIN courses c ON c.instructor_id=u.id
-      JOIN training_centers t ON c.center_id=t.id AND t.owner_id=u.id WHERE u.id::text<>${row.learner_id} AND u.id::text<>${row.teacher_id} AND u.is_active AND u.account_status='active' AND u.kyc_status::text='approuve' AND
+      JOIN training_centers t ON c.center_id=t.id AND t.owner_id=u.id WHERE u.id::text<>${row.learner_id} AND u.id::text<>${row.teacher_id} AND u.is_active AND u.account_status='active' AND u.kyc_status::text='approuve' AND EXISTS(SELECT 1 FROM kyc_submissions k WHERE k.applicant_id=u.id AND k.status::text='Approuve' AND (u.account_type::text<>'enterprise' OR k.applicant_type::text='enterprise')) AND
       t.status='active' AND c.category_id::text=${row.snapshot.categoryId} AND c.is_published AND c.moderation_status='ok' AND NOT c.funds_frozen ORDER BY u.id,t.center_name LIMIT 100`:Promise.resolve([])
   ]);
   return {refundableMinFcfa:reservedFunds(row)-earnedFunds(row),refundableMaxFcfa:reservedFunds(row),audit:audit.map(a=>({action:a.action,actor:a.actor,detail:redactAudit(a.detail),createdAt:a.created_at})),eligibleTeachers:candidates.map(c=>({id:c.id,name:c.name,centerName:c.center_name}))};

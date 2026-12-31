@@ -88,9 +88,9 @@ test("kyc-set-lock exige kycId (et non un id générique)", () => {
   assert.equal(schema.safeParse({ kycId: COURSE_ID }).success, true);
 });
 
-test("approve-kyc-full accepte un id OU un email", () => {
+test("approve-kyc-full exige l’identifiant du dossier", () => {
   const schema = writeActionSchemas["approve-kyc-full"];
   assert.equal(schema.safeParse({ id: COURSE_ID }).success, true);
-  assert.equal(schema.safeParse({ email: "membre@example.com" }).success, true);
+  assert.equal(schema.safeParse({ email: "membre@example.com" }).success, false);
   assert.equal(schema.safeParse({}).success, false);
 });

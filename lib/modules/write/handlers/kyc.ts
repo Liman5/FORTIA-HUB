@@ -11,14 +11,14 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { notifyUser } from "@/lib/services/notifyUser";
 import { requireAdmin } from "@/lib/server/requireAdmin";
-import { requireActorUser } from "@/lib/server/writeAuthorization";
+import { WriteError, requireActorUser } from "@/lib/server/writeAuthorization";
 
 import { KYC_BLOCK_MINUTES, KYC_DOC_SLOTS, KYC_MAX_ATTEMPTS, hashKycCode, normalizeKycCode, normalizeMaskGroups, signKycUnlockToken, validateKycCode, verifyKycCode } from "@/lib/server/kycLock";
 import { UUID_PATTERN, uuidOrNull } from "@/lib/validation/common";
 import { deleteFromR2, r2KeyFromValue } from "@/lib/services/r2Storage";
 import {
-  applyKycApprovalToUser,
   approveKycSubmissionById,
+  rejectKycSubmissionById,
   submitKycSubmission,
 } from "@/lib/modules/kyc/submissions";
 import type { WriteHandlerContext } from "../types";
@@ -42,28 +42,25 @@ export async function handleKycAction(
         return NextResponse.json({ success: true, id });
       }
 
-    case "approve-kyc": {
-        const id = await approveKycSubmissionById(String(data.id));
-        // Le compte doit refléter l'approbation (users.kyc_status + badge),
-        // sinon le membre voit encore « KYC non validé » dans son profil.
-        const sub = await prisma.kycSubmission.findUnique({
-          where: { id },
-          select: { applicantId: true, applicantType: true, email: true },
-        });
-        if (sub) {
-          let targetId = sub.applicantId;
-          if (!targetId && sub.email) {
-            const owner = await prisma.user.findFirst({
-              where: { email: sub.email.toLowerCase() },
-              select: { id: true },
-            });
-            targetId = owner?.id || null;
-          }
-          if (targetId) await applyKycApprovalToUser(targetId, sub.applicantType);
-          if(sub.applicantId&&sub.applicantId===targetId)await sendUserTransactionalNotice(targetId,"kyc-approved",id);
-        }
-        return NextResponse.json({ success: true, id });
-      }
+    case "approve-kyc":
+    case "approve-kyc-full": {
+      if(!UUID_PATTERN.test(String(data.id||"")))return NextResponse.json({error:"Identifiant de dossier requis."},{status:400});
+      const approved=await approveKycSubmissionById(String(data.id),data.adminNotes,data.kycUnlockToken);
+      await sendUserTransactionalNotice(approved.userId,"kyc-approved",approved.id);
+      await notifyUser(approved.userId,{
+        title:"Identité professionnelle vérifiée",
+        message:"Votre vérification est approuvée. Activez les activités de votre choix dans votre espace professionnel : produits, formations et prestations.",
+        type:"success",linkTab:"member",
+      });
+      return NextResponse.json({success:true,id:approved.id,message:"Identité professionnelle vérifiée."});
+    }
+
+    case "reject-kyc": {
+      if(!UUID_PATTERN.test(String(data.id||"")))throw new WriteError(400,"Identifiant de dossier invalide.");
+      const rejected=await rejectKycSubmissionById(String(data.id),data.reason,data.kycUnlockToken);
+      await notifyUser(rejected.userId,{title:"Vérification à compléter",message:"Votre dossier professionnel doit être corrigé. Consultez le motif dans votre espace professionnel.",type:"warning",linkTab:"member"});
+      return NextResponse.json({success:true,id:rejected.id});
+    }
 
     case "kyc-set-lock": {
         const actor = await requireAdmin(req).catch(() => null);
@@ -308,164 +305,6 @@ export async function handleKycAction(
         });
       }
 
-    case "approve-kyc-full": {
-        if (!data.id && !data.email) return NextResponse.json({ error: "id ou email requis" }, { status: 400 });
-        // Chercher d'abord par UUID direct (si l'ID est valide)
-        let sub = null;
-        const rawId = data.id ? String(data.id) : "";
-        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawId);
-        if (isUuid) {
-          try {
-            sub = await prisma.kycSubmission.findUnique({ where: { id: rawId } });
-          } catch { sub = null; }
-        }
-        // Si introuvable, chercher par email (fallback pour les IDs locaux mockes)
-        if (!sub && data.email) {
-          sub = await prisma.kycSubmission.findFirst({
-            where: { email: String(data.email).toLowerCase() },
-            orderBy: { submittedAt: "desc" },
-          });
-        }
-        if (!sub) return NextResponse.json({ error: "Demande KYC introuvable" }, { status: 404 });
-
-        // 1. Marquer la demande comme approuvée
-        await prisma.kycSubmission.update({
-          where: { id: sub.id },
-          data: { status: "Approuve", adminNotes: data.adminNotes || sub.adminNotes || "" } as any,
-        });
-
-        // 2. Résoudre l'utilisateur (via applicantId réel sinon par email du candidat)
-        let user = null;
-        if (sub.applicantId) {
-          try {
-            user = await prisma.user.findUnique({ where: { id: sub.applicantId } });
-          } catch {
-            user = null;
-          }
-        }
-        if (!user && sub.email) {
-          user = await prisma.user.findFirst({ where: { email: sub.email.toLowerCase() } });
-        }
-
-        const userId = user?.id || data.userId || undefined;
-        const fullName = (sub.firstName || "") + " " + (sub.lastName || "");
-        const displayName = fullName.trim() || sub.applicantName || sub.email.split("@")[0];
-
-        let profileId: string | null = null;
-        let badgeLabel = "";
-
-        if (sub.applicantType === "enterprise") {
-          // Créer le profil ENTREPRISE
-        const existingEnterprise = userId
-          ? await prisma.enterpriseProfile.findFirst({ where: { userId } })
-          : null;
-        const enterprise = existingEnterprise
-          ? await prisma.enterpriseProfile.update({
-              where: { id: existingEnterprise.id },
-              data: {
-                companyName: sub.companyName || undefined,
-                country: sub.country || undefined,
-                verifiedDocuments: true,
-                registrationFeePaid: true,
-                badge: "gold",
-                contactEmail: sub.email,
-                contactPhone: sub.phone || undefined,
-                isVisible: true,
-              },
-            })
-          : await prisma.enterpriseProfile.create({
-              data: {
-                userId,
-                companyName: sub.companyName || displayName,
-                tagline: "",
-                description: "",
-                logo: "",
-                badge: "gold",
-                badgeLabel: "Badge Doré (Société Certifiée)",
-                sector: "",
-                country: sub.country || "",
-                verifiedDocuments: true,
-                registrationFeePaid: true,
-                canReceivePayments: data.canReceivePayments ?? false,
-                canSellServices: true,
-                contactEmail: sub.email,
-                contactPhone: sub.phone || "",
-                website: data.website || "",
-                isVisible: true,
-              },
-            });
-          profileId = enterprise.id;
-          badgeLabel = enterprise.badgeLabel;
-        } else {
-          // Créer le profil FREELANCE
-          const existingFreelance = userId
-            ? await prisma.freelanceProfile.findFirst({ where: { userId } })
-            : null;
-          const freelance = existingFreelance
-            ? await prisma.freelanceProfile.update({
-                where: { id: existingFreelance.id },
-                data: {
-                  kycVerified: true,
-                  registrationFeePaid: true,
-                  badge: "green",
-                  location: sub.country || undefined,
-                  isVisible: true,
-                },
-              })
-            : await prisma.freelanceProfile.create({
-                data: {
-                  userId,
-                  name: displayName,
-                  title: data.title || "",
-                  bio: "",
-                  avatar: user?.avatar || "",
-                  badge: "green",
-                  badgeLabel: "Badge Vert Vérifié",
-                  category: data.category || "",
-                  rating: 5,
-                  completedJobs: 0,
-                  hourlyRate: data.hourlyRate || 0,
-                  skills: data.skills || [],
-                  kycVerified: true,
-                  registrationFeePaid: true,
-                  canReceivePayments: data.canReceivePayments ?? false,
-                  canSellServices: true,
-                  location: sub.country || "",
-                  isVisible: true,
-                },
-              });
-          profileId = freelance.id;
-          badgeLabel = freelance.badgeLabel;
-        }
-
-        // 3. Répercuter l'approbation sur le compte (profil : KYC vérifié)
-        if (userId) {
-          await applyKycApprovalToUser(userId, sub.applicantType);
-          if(sub.applicantId&&sub.applicantId===userId)await sendUserTransactionalNotice(userId,"kyc-approved",sub.id);
-        }
-
-        // 4. Notifier l'utilisateur
-        if (userId) {
-          await notifyUser(userId, {
-            title: sub.applicantType === "enterprise" ? "Entreprise certifiée Badge Doré" : "Profil Freelance approuvé",
-            message:
-              "Félicitations " + displayName + " ! Votre dossier KYC a été approuvé. " +
-              "Vous êtes désormais visible dans l'annuaire " +
-              (sub.applicantType === "enterprise" ? "Entreprises avec le Badge Doré." : "Freelances avec le Badge Vert.") +
-              " Accédez à votre espace membre pour compléter votre profil et vos services.",
-            type: "success",
-            linkTab: "member",
-          });
-        }
-
-        return NextResponse.json({
-          success: true,
-          id: sub.id,
-          profileId,
-          badgeLabel,
-          message: "KYC approuvé et profil " + (sub.applicantType === "enterprise" ? "entreprise" : "freelance") + " activé.",
-        });
-      }
   }
   return null;
 }

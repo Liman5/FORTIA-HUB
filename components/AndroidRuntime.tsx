@@ -55,7 +55,9 @@ export function AndroidRuntime() {
       track(() => app.addListener("appStateChange", event => {
         if (!event.isActive) return;
         update();
-        window.dispatchEvent(new Event("fortia:native-foreground"));
+        // MainActivity.onStart owns the true foreground-launch event. This
+        // Capacitor callback also fires on permission dialogs/focus changes;
+        // redispatching here used to reopen the launch campaign over the page.
         void readNativePermission().then(permission => {
           if (!disposed && ownerRef.current && permission === "granted" && getNotifSettings().enabled)
             void registerNativePush();

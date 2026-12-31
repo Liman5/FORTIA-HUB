@@ -7,6 +7,7 @@ import "./atelier.css";
 import "./android-appearance.css";
 import { CampaignRuntime } from "@/components/campaign/Runtime";
 import { AndroidRuntime } from "@/components/AndroidRuntime";
+import { nativeLaunchBootstrap, nativeLaunchStyle } from "@/lib/services/nativeCampaignLaunch";
 
 export const metadata: Metadata = {
   title: "FORTIA HUB | Formation, Boutique Digitale & Services Experts",
@@ -46,7 +47,10 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="fr" className="dark" suppressHydrationWarning>
-      <head><script dangerouslySetInnerHTML={{__html:'if(navigator.userAgent.includes("FortiaAndroid/"))document.documentElement.dataset.android="true";'}} /></head>
+      <head>
+        <style dangerouslySetInnerHTML={{ __html: nativeLaunchStyle }} />
+        <script dangerouslySetInnerHTML={{ __html: nativeLaunchBootstrap }} />
+      </head>
       <body className="min-h-screen bg-[#021231] font-sans antialiased text-slate-100">
         <ThemeProvider>
           <AppStoreProvider>

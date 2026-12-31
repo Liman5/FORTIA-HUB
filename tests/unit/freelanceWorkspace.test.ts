@@ -16,8 +16,8 @@ test("l’espace freelance exige un compte actif avec une identité approuvée",
 test("un profil existant ou une validation freelance historique conserve l’accès", () => {
   assert.equal(canManageFreelance({ ...approved, accountType: "buyer", badge: "none" }, true), true);
   assert.equal(canManageFreelance({ ...approved, accountType: "buyer" }, false), true);
-  assert.equal(canManageFreelance({ ...approved, accountType: "buyer", badge: "none" }, false), false);
-  assert.equal(canManageFreelance({ ...approved, accountType: "enterprise", badge: "gold" }, false), false);
+  assert.equal(canManageFreelance({ ...approved, accountType: "buyer", badge: "none" }, false), true);
+  assert.equal(canManageFreelance({ ...approved, accountType: "enterprise", badge: "gold" }, false), true);
   assert.equal(canManageFreelance({ ...approved, accountType: "admin" }, false), false);
 });
 

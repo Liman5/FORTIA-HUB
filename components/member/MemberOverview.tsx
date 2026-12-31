@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
-import { ArrowRight, BriefcaseBusiness, GraduationCap, Store, Bell, FileText, LockKeyhole, LifeBuoy, Receipt, Settings, ShieldCheck, Wallet } from "lucide-react";
+import { ArrowRight, BriefcaseBusiness, Bell, FileText, LockKeyhole, LifeBuoy, Receipt, Settings, ShieldCheck, Wallet } from "lucide-react";
 import { useFavorites } from "@/lib/store/favoritesStore";
 import { LEGAL_TERMS_URL, LEGAL_PRIVACY_URL } from "@/lib/data/legal";
 import type { MarketplaceOrder, MarketplaceProduct, TrainingCenter, UserProfile, VendorStore } from "@/lib/types";
@@ -58,28 +58,16 @@ export function MemberOverview({ user, kycStatus, badgeType, orders, ownedStore,
   const instructorWaiting = instructorStatus === "pending";
   const canEditProvider = providerTypeLabel === "entreprise" && providerEligible && !!providerProfileManager;
   const professional=sellerActive||sellerSuspended||instructorActive||instructorSuspended;
-  const showPro=professional||sellerWaiting||instructorWaiting;
   const showFreelance=(providerHasProfile&&providerTypeLabel!=="entreprise")||freelanceEligible;
-  const freelanceHref = "/freelances/espace";
 
   return <section className={styles.scope}>
     <div className={styles.wrap+" "+styles.compact}>
       <ProfileHeader professional={professional||showFreelance} user={user} kycStatus={kycStatus} badgeType={badgeType} onOpenKyc={openKyc}
         stats={{ courses: new Set((user.enrolledCourseIds ?? []).filter(Boolean)).size, favorites, purchases: bought.size, certificates: user.earnedCertificates?.length ?? 0 }} />
 
-      {(showPro||showFreelance)&&<nav className={styles.destinations} aria-label="Activités">
-        {showPro&&<Link href="/professional"><Atelier motif="shop" width={84}/><strong>Espace professionnel</strong><small>Produits et formations</small></Link>}
-        {showFreelance&&<Link href={freelanceHref}><Atelier motif="freelance" width={84}/><strong>Espace freelance</strong><small>Prestations et portfolio</small></Link>}
-      </nav>}
-      {(!ownedStore||!instructorStatus||(!showFreelance&&user.accountType!=="enterprise"))&&<section className={styles.activationPanel} aria-label="Développer mes activités">
-        <h2>Développer mes activités</h2>
-        <p>Ajoutez une activité à votre compte, sans nouvelle inscription. Les vérifications restent nécessaires avant activation.</p>
-        <div className={styles.activationList}>
-          {!ownedStore&&<button type="button" onClick={openVendor}><Store size={21}/><span><strong>{vendorPending?"Candidature vendeur en cours":"Devenir vendeur"}</strong><small>{vendorPending?"Consulter le suivi":kycStatus==="approuve"?"Ouvrir ma boutique":"Vérifier mon identité"}</small></span><ArrowRight size={16}/></button>}
-          {!instructorStatus&&<button type="button" onClick={openInstructor}><GraduationCap size={21}/><span><strong>Devenir formateur</strong><small>Créer mon centre de formation</small></span><ArrowRight size={16}/></button>}
-          {!showFreelance&&user.accountType!=="enterprise"&&<Link href="/freelances/espace"><BriefcaseBusiness size={21}/><span><strong>Devenir freelance</strong><small>Présenter mes prestations</small></span><ArrowRight size={16}/></Link>}
-        </div>
-      </section>}
+      <nav className={styles.destinations} aria-label="Activités professionnelles">
+        <Link href="/professional"><Atelier motif="shop" width={84}/><strong>Mon espace professionnel</strong><small>{kycStatus==="approuve"?"Produits, formations et prestations":kycStatus==="en_attente"?"Suivre ma vérification":"Une seule vérification pour toutes les activités"}</small></Link>
+      </nav>
       {canEditProvider && <section className={styles.providerPanel} id="provider-profile-section" hidden={!providerOpen} aria-label="Mon profil professionnel">
         {providerOpen ? providerProfileManager : null}
       </section>}

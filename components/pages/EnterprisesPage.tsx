@@ -11,8 +11,7 @@ export function EnterprisesPage() {
   const { feeConfig, isUserLoggedIn, userProfile } = useAuth();
   const { enterprises } = useMarketplace();
   const { platformLoaded } = useAppStore();
-  const hasVerifiedEnterprise = userProfile?.badge === "gold" ||
-    (userProfile?.accountType === "enterprise" && userProfile.kycStatus === "approuve");
+  const hasVerifiedEnterprise = userProfile?.kycStatus === "approuve";
 
   return (
     <EnterpriseDirectory

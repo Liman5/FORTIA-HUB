@@ -40,7 +40,7 @@ export async function GET(request: NextRequest) {
       }),
       inbox(),
       prisma.kycSubmission.findMany({
-        where: { OR: [{ applicantId: user.id }, ...(normalizedEmail ? [{ applicantId: null, email: { equals: normalizedEmail, mode: "insensitive" as const } }] : [])] },
+        where: { applicantId: user.id },
         orderBy: { submittedAt: "desc" },
       }),
     ]);

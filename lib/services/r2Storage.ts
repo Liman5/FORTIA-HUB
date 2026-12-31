@@ -63,10 +63,10 @@ if (!R2_ACCOUNT_ID || !R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY) {
   );
 }
 
-if (!R2_PRIVATE_BUCKET) {
+if (!R2_PRIVATE_BUCKET||R2_PRIVATE_BUCKET===R2_PUBLIC_BUCKET) {
   console.warn(
-    "[R2] ⚠️ CLOUDFLARE_PRIVATE_BUCKET_NAME n'est pas défini : les documents KYC, " +
-      "livrables produits et vidéos de formation restent dans le bucket public. " +
+    "[R2] ⚠️ CLOUDFLARE_PRIVATE_BUCKET_NAME doit désigner un bucket distinct : les documents KYC, " +
+      "livrables produits et vidéos de formation sont bloqués. " +
       "Créez un bucket privé (sans domaine public) et renseignez la variable."
   );
 }
@@ -141,7 +141,7 @@ export function bucketForKey(key: string): string {
  * Le bucket privé est-il configuré ?
  */
 export function isPrivateBucketConfigured(): boolean {
-  return !!R2_PRIVATE_BUCKET;
+  return !!R2_PRIVATE_BUCKET && R2_PRIVATE_BUCKET!==R2_PUBLIC_BUCKET;
 }
 
 /**
@@ -153,9 +153,9 @@ export function isPrivateBucketConfigured(): boolean {
  * se retrouvaient lisibles par n'importe qui via l'URL publique.
  */
 export function assertPrivateBucketConfigured(): void {
-  if (!R2_PRIVATE_BUCKET) {
+  if (!isPrivateBucketConfigured()) {
     throw new Error(
-      "Stockage privé non configuré : renseignez CLOUDFLARE_PRIVATE_BUCKET_NAME " +
+      "Stockage privé distinct requis : renseignez CLOUDFLARE_PRIVATE_BUCKET_NAME " +
         "(et de préférence CLOUDFLARE_PRIVATE_BUCKET_ACCESS_KEY / _SECRET_KEY). " +
         "Aucun document confidentiel ne sera écrit dans le bucket public."
     );

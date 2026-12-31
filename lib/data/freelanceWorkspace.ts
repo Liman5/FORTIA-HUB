@@ -7,7 +7,7 @@ type FreelanceAccount = {
 
 export function canManageFreelance(account: FreelanceAccount | null, ownsProfile: boolean): boolean {
   return !!account?.isActive && account.kycStatus === "approuve" &&
-    (ownsProfile || account.accountType === "freelance" || (account.accountType === "buyer" && account.badge === "green"));
+    (ownsProfile || ["freelance","buyer","enterprise"].includes(account.accountType));
 }
 
 export type FreelanceServiceDraft = {

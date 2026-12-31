@@ -1,3 +1,4 @@
+import { professionalVerification } from "@/lib/data/professionalKyc";
 // ============================================================
 // FORTIA HUB — HANDLERS D'ÉCRITURE (Phase 5)
 // Généré depuis l'ancien switch ; l'autorisation et la validation
@@ -23,13 +24,13 @@ export async function handleProfilesAction(
       const profile = await prisma.$transaction(async (tx) => {
         const owner = await tx.user.findUnique({
           where: { id: ownerUserId },
-          select: { id: true, name: true, avatar: true, isActive: true, accountType: true, badge: true, kycStatus: true },
+          select: { id: true, name: true, avatar: true, isActive: true, accountType: true, badge: true, kycStatus: true, accountStatus:true, kycSubmissions:{select:{applicantType:true,status:true,companyName:true},orderBy:{submittedAt:"desc"}} },
         });
         const existing = owner && await tx.freelanceProfile.findFirst({
           where: { userId: owner.id },
           select: { id: true, isDemo: true },
         });
-        if (!owner || existing?.isDemo || !canManageFreelance(owner, !!existing)) {
+        if (!owner || existing?.isDemo || !canManageFreelance({...owner,kycStatus:professionalVerification(owner,owner.kycSubmissions).status}, !!existing)) {
           throw new WriteError(403, "Un compte freelance actif avec une identité approuvée est requis.");
         }
         if (!existing && (!data.title?.trim() || !data.bio?.trim())) {
@@ -86,9 +87,14 @@ export async function handleProfilesAction(
         // La vérification KYC ne peut JAMAIS être auto-attribuée par ce formulaire.
         const owner = await prisma.user.findUnique({
           where: { id: ownerUserId },
-          select: { kycStatus: true },
+          select: { kycStatus: true, accountType:true, accountStatus:true, isActive:true, kycSubmissions:{select:{applicantType:true,status:true,companyName:true},orderBy:{submittedAt:"desc"}} },
         });
-        const kycApproved = owner?.kycStatus === "approuve";
+        const verification=owner?professionalVerification(owner,owner.kycSubmissions):null;
+        const kycApproved=verification?.status==="approuve"&&verification.kind==="enterprise";
+        if(!kycApproved)throw new WriteError(403,"Une vérification d’entreprise approuvée est requise.");
+        const companyName=owner?.kycSubmissions.find(d=>d.status==="Approuve"&&d.applicantType==="enterprise")?.companyName?.trim();
+        if(!companyName)throw new WriteError(409,"Raison sociale du dossier à vérifier.");
+        if(data.companyName&&String(data.companyName).trim()!==companyName)throw new WriteError(403,"La raison sociale doit correspondre à votre dossier approuvé.");
         // La table enterprise_profiles n'a PAS de contrainte unique sur user_id :
         // on utilise findFirst + update/create (l'upsert Prisma échouerait en base).
         const existingEnterpriseProfile = await prisma.enterpriseProfile.findFirst({
@@ -98,7 +104,7 @@ export async function handleProfilesAction(
           ? await prisma.enterpriseProfile.update({
               where: { id: existingEnterpriseProfile.id },
               data: {
-                companyName: data.companyName ?? undefined,
+                companyName,
                 tagline: data.tagline ?? undefined,
                 description: data.description ?? undefined,
                 logo: data.logo ?? undefined,
@@ -115,7 +121,7 @@ export async function handleProfilesAction(
           : await prisma.enterpriseProfile.create({
               data: {
                 userId: ownerUserId,
-                companyName: data.companyName || "Entreprise",
+                companyName,
                 tagline: data.tagline || "",
                 description: data.description || "",
                 logo: data.logo || "",

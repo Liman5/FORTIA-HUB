@@ -42,12 +42,13 @@ interface WritePolicy {
 export const WRITE_POLICIES: Record<string, WritePolicy> = {
   // ---- Public (validées + limitées) ----
   "submit-quote": { actor: "public", limit: { max: 20, windowMs: 60_000 } },
-  "submit-vendor-app": { actor: "public", limit: { max: 10, windowMs: 60_000 } },
+
   "submit-support": { actor: "public", limit: { max: 20, windowMs: 60_000 } },
   "order-service": { actor: "public", limit: { max: 10, windowMs: 60_000 } },
 
   // ---- Membre : identité imposée par la session ----
   "submit-kyc": { actor: "user", adminBypassDomain: "kyc" },
+  "submit-vendor-app": {actor:"user",adminBypassDomain:"content"},
   "update-profile": { actor: "user", adminBypassDomain: "content" },
   "update-freelance-profile": { actor: "user", adminBypassDomain: "content" },
   "update-enterprise-profile": { actor: "user", adminBypassDomain: "content" },
@@ -77,6 +78,7 @@ export const WRITE_POLICIES: Record<string, WritePolicy> = {
   "save-commission-rule": { actor: "admin", adminDomain: "finance" },
   "approve-payout": { actor: "admin", adminDomain: "finance" },
   "approve-kyc": { actor: "admin", adminDomain: "kyc" },
+  "reject-kyc": { actor: "admin", adminDomain: "kyc" },
   "kyc-set-lock": { actor: "admin", adminDomain: "kyc" },
   "kyc-unlock": { actor: "admin", adminDomain: "kyc" },
   "kyc-remove-doc": { actor: "admin", adminDomain: "kyc" },
@@ -116,6 +118,7 @@ export const WRITE_ACTION_NAMES = Object.keys(WRITE_POLICIES);
  */
 const AUTHENTICATED_LIMITS: Record<string, { max: number; windowMs: number }> = {
   "submit-kyc": { max: 5, windowMs: 10 * 60_000 },
+  "submit-vendor-app": {max:5,windowMs:60_000},
   "submit-payout": { max: 10, windowMs: 60_000 },
   "configure-wallet-destination": { max: 5, windowMs: 60_000 },
   "issue-certificate": { max: 10, windowMs: 60_000 },

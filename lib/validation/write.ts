@@ -104,9 +104,9 @@ export const writeActionSchemas: Record<string, z.ZodTypeAny> = {
   "submit-vendor-app": z
     .object({
       storeName: shortText(2, 120),
-      applicantName: shortText(2, 120),
-      email: emailSchema,
-      phone: z.string().trim().min(3).max(30),
+      storeCategory:shortText(1,150),
+      storeDescription:z.string().trim().max(5000).optional(),
+      experienceBio:z.string().trim().max(2000).optional(),
     })
     .passthrough(),
 
@@ -161,15 +161,9 @@ export const writeActionSchemas: Record<string, z.ZodTypeAny> = {
     .passthrough(),
 
   "approve-kyc": z.object({ id: uuidSchema }).passthrough(),
+  "reject-kyc":z.object({id:uuidSchema,reason:z.string().trim().min(5).max(1000)}).passthrough(),
   "approve-kyc-full": z
-    .object({
-      id: uuidSchema.optional(),
-      email: emailSchema.optional(),
-    })
-    .passthrough()
-    .refine((value) => !!value.id || !!value.email, {
-      message: "id ou email requis.",
-    }),
+    .object({id:uuidSchema}).passthrough(),
   "kyc-set-lock": z.object({ kycId: uuidSchema }).passthrough(),
   "kyc-unlock": z.object({ kycId: uuidSchema }).passthrough(),
   "kyc-remove-doc": z.object({ kycId: uuidSchema }).passthrough(),

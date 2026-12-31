@@ -4,7 +4,7 @@ import React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Clock3, Loader2, Lock, MessageCircle, Star, Store } from "lucide-react";
-import { useAuth, useMarketplace } from "@/lib/store/domains/contexts";
+import { useAuth, useMarketplace, useUi } from "@/lib/store/domains/contexts";
 import { useAppStore } from "@/lib/store/AppStore";
 import { useActiveSection } from "@/lib/store/useActiveSection";
 import { VendorDashboard } from "@/components/VendorDashboard";
@@ -46,6 +46,7 @@ function VendorGate({
 
 export function VendorPage({productNet,section="products",available=0,storeId,embedded=false}:{productNet?:Record<string,number>;section?:string;available?:number;storeId?:string;embedded?:boolean}={}) {
   const { isUserLoggedIn, userProfile } = useAuth();
+  const {setKycModalOpen,setVendorApplicationModalOpen}=useUi();
   const { platformLoaded } = useAppStore();
   const { stores, marketplaceProducts, marketplaceOrders, payoutRequests, addProduct, updateProduct, deleteProduct, updateStore, requestPayout } = useMarketplace();
   const [spaceTab, setSpaceTab] = React.useState<"dashboard" | "reviews">("dashboard");
@@ -109,9 +110,10 @@ export function VendorPage({productNet,section="products",available=0,storeId,em
     );
   }
 
+  if (!myStore&&userProfile.kycStatus!=="approuve")return <VendorGate title="Vérification professionnelle requise" label="Vérifier mon identité" onAction={()=>setKycModalOpen(true)}>Une seule vérification pour les produits numériques, les formations et les prestations.</VendorGate>;
   if (!myStore) {
     return (
-      <VendorGate title="Aucune boutique approuvée" label="Devenir vendeur" onAction={() => setActiveTab("marketplace")}>
+      <VendorGate title="Ouvrir ma boutique" label="Créer ma boutique" onAction={() => setVendorApplicationModalOpen(true)}>
         Soumettez votre candidature depuis la marketplace. Cet espace sera disponible après l’approbation de votre boutique.
       </VendorGate>
     );

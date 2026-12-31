@@ -116,6 +116,7 @@ export const FINANCE_ACTIONS = new Set([
 export const KYC_ACTIONS = new Set([
   "submit-kyc",
   "approve-kyc",
+  "reject-kyc",
   "approve-kyc-full",
   // Masquage verrouillé par code à 6 chiffres + suppression des pièces
   "kyc-set-lock",

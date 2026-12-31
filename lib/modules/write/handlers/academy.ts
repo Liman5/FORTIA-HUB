@@ -40,6 +40,7 @@ export async function handleAcademyAction(
     (action === "submit-course-by-instructor" || action === "update-course")
   ) {
     const owner = requireActorUser(auth);
+    if(action==="submit-course-by-instructor"&&owner.kycStatus!=="approuve")throw new WriteError(403,"Vérification professionnelle requise pour créer une formation.");
     if (action === "update-course") await assertCourseAccess(auth, data.id);
     const course =
       action === "update-course"
@@ -64,7 +65,7 @@ export async function handleAcademyAction(
       data.isPublished &&
       (owner.kycStatus !== "approuve" ||
         (course && course.moderationStatus !== "ok") ||
-        (center && !center.feePaid && center.status !== "active"))
+        (!center || center.status !== "active"))
     )
       throw new WriteError(
         403,

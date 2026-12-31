@@ -86,7 +86,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     feeConfig,
     submitKyc,
     myKycSubmissions,
-    kycSubmissions,
     submitVendorApplication,
     isAdminAuthModalOpen,
     setAdminAuthModalOpen,
@@ -103,24 +102,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
    * un formulaire quand le dossier est déjà en cours de traitement.
    */
   const myKycSubmission = (() => {
-    const list =
-      (myKycSubmissions && myKycSubmissions.length > 0 ? myKycSubmissions : kycSubmissions) || [];
-    const email = (userProfile?.email || "").toLowerCase();
-    const mine = list.filter(
-      (k) =>
-        (k.applicantId && userProfile?.id && k.applicantId === userProfile.id) ||
-        (!!email && !!k.email && k.email.toLowerCase() === email)
-    );
-    if (mine.length === 0) return null;
-    // Un dossier déjà APPROUVÉ prime sur une nouvelle demande en attente :
-    // le membre vérifié ne doit jamais réapparaître comme « en attente ».
-    const isApproved = (status: unknown) =>
-      String(status || "")
-        .normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "")
-        .toLowerCase()
-        .startsWith("approuv");
-    return mine.find((k) => isApproved(k.status)) || mine[0];
+    const mine=(myKycSubmissions||[]).filter(k=>userProfile?.id&&k.applicantId===userProfile.id&&(userProfile.accountType!=="enterprise"||k.applicantType==="enterprise"));
+    const status=(raw:unknown)=>String(raw||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace("_"," ");
+    if(userProfile?.kycStatus==="approuve")return mine.find(k=>status(k.status)==="approuve"&&k.applicantType===userProfile.verificationKind)||null;
+    return mine.find(k=>status(k.status)==="en attente")||mine.find(k=>status(k.status)==="rejete")||null;
   })();
 
   const router = useRouter();

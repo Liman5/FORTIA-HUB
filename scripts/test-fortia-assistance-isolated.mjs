@@ -75,6 +75,9 @@ try{
       is_demo BOOLEAN NOT NULL DEFAULT false,enrolled_course_ids TEXT[] NOT NULL DEFAULT '{}',purchased_product_ids TEXT[] NOT NULL DEFAULT '{}',
       course_progress JSONB NOT NULL DEFAULT '{}',earned_certificates JSONB NOT NULL DEFAULT '[]',payment_history JSONB NOT NULL DEFAULT '[]'
     );
+    CREATE TYPE applicant_type AS ENUM ('freelance','enterprise');
+    CREATE TYPE approval_status AS ENUM ('En_attente','Approuve','Rejete');
+    CREATE TABLE kyc_submissions(id TEXT PRIMARY KEY,applicant_id TEXT REFERENCES users(id),applicant_type applicant_type NOT NULL,status approval_status NOT NULL,company_name TEXT NOT NULL DEFAULT '',submitted_at TIMESTAMP NOT NULL DEFAULT now());
     CREATE TABLE admin_users(id TEXT PRIMARY KEY,email TEXT UNIQUE NOT NULL,name TEXT NOT NULL,password_hash TEXT NOT NULL DEFAULT 'not-a-real-password',
       role TEXT NOT NULL,is_active BOOLEAN NOT NULL DEFAULT true,last_login_at TIMESTAMP,created_at TIMESTAMP NOT NULL DEFAULT now(),updated_at TIMESTAMP NOT NULL DEFAULT now());
     CREATE TABLE sessions(id TEXT PRIMARY KEY,user_id TEXT,admin_user_id TEXT,token TEXT UNIQUE NOT NULL,user_agent TEXT,ip_address TEXT,

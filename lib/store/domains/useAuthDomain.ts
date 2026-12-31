@@ -253,9 +253,9 @@ export function useAuthDomain({ setNotifications }: AuthDomainDeps) {
   }, []);
 
   // --- KYC : dépôt d'un dossier ---
-  const submitKyc = useCallback((submission: KycSubmission) => {
-    setKycSubmissions((prev) => [submission, ...prev]);
-    apiWritePlatform("submit-kyc", {
+  const submitKyc = useCallback(async (submission: KycSubmission) => {
+    const epoch=sessionEpoch.current;
+    const res=await apiWritePlatform("submit-kyc", {
       applicantType: submission.applicantType || "freelance",
       applicantId: submission.applicantId || undefined,
       applicantName: submission.applicantName || "",
@@ -277,33 +277,22 @@ export function useAuthDomain({ setNotifications }: AuthDomainDeps) {
       rccmNumber: submission.rccmNumber || "",
       companyDocUrl: submission.companyDocUrl || "",
       documentFileUrl: submission.documentFileUrl || "",
-    }).then((res) => {
-      if (res.success && res.id) {
-        // Remplace l'ID temporaire par l'ID réel généré en base
-        setKycSubmissions((prev) =>
-          prev.map((k) => (k.id === submission.id ? { ...k, id: res.id as string } : k))
-        );
-      } else {
-        console.warn("[AppStore] KYC non persisté en base:", res.error);
-      }
     });
+    if(res.success&&res.id&&epoch===sessionEpoch.current&&!logoutIntent.current){
+      setMyKycSubmissions(prev=>[{...submission,id:res.id!},...prev.filter(k=>k.id!==res.id)]);
+      window.dispatchEvent(new Event("fortia:rights"));
+    }
+    return res;
   }, []);
 
   // --- KYC : approbation (profil + badge + notification côté serveur) ---
   const approveKyc = useCallback(
     (id: string) => {
-      const sub = kycSubmissions.find((k) => k.id === id);
-      setKycSubmissions((prev) =>
-        prev.map((k) => (k.id === id ? { ...k, status: "Approuvé" } : k))
-      );
-      apiWritePlatform("approve-kyc-full", {
-        id,
-        email: sub?.email || "",
-        userId: sub?.applicantId || userProfile?.id || undefined,
-        canReceivePayments: false,
+      void apiWritePlatform("approve-kyc-full",{id}).then(res=>{
+        if(res.success)setKycSubmissions(prev=>prev.map(k=>k.id===id?{...k,status:"Approuvé"}:k));
+        else window.alert(res.error||"Impossible de valider ce dossier.");
       });
-    },
-    [kycSubmissions, userProfile?.id]
+    },[]
   );
 
   // --- Apprentissage : progression & attestations du membre ---

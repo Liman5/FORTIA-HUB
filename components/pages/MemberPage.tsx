@@ -21,7 +21,7 @@ const normalized = (value?: string) => (value ?? "").normalize("NFD").replace(/[
 
 export function MemberPage({ view = "overview", editProfile = false, verifyOnArrival=false }: { view?: "overview" | "settings"; editProfile?: boolean; verifyOnArrival?:boolean }) {
   const { setKycModalOpen, setVendorApplicationModalOpen } = useUi();
-  const { isUserLoggedIn, userProfile, sessionChecking, kycSubmissions, myKycSubmissions, myOrders, isAdmin, loginUser } = useAuth();
+  const { isUserLoggedIn, userProfile, sessionChecking, myOrders, isAdmin, loginUser } = useAuth();
   const { stores, marketplaceProducts, freelances, enterprises, vendorApplications } = useMarketplace();
   const { trainingCenters } = useCatalog();
   const { platformLoaded, refreshPlatformData } = useAppStore();
@@ -60,15 +60,9 @@ export function MemberPage({ view = "overview", editProfile = false, verifyOnArr
   const matchesProvider = (profile: { id: string }) => !!id && ((profile as { userId?: string }).userId === id || profile.id === id);
   const freelance = (freelances ?? []).find(matchesProvider) || null;
   const enterprise = (enterprises ?? []).find(matchesProvider) || null;
-  const ownKyc = (myKycSubmissions?.length ? myKycSubmissions : kycSubmissions ?? []).filter(
-    request => request.applicantId && id ? request.applicantId === id : !!email && request.email?.toLowerCase() === email
-  );
-  const submissionState = normalized(ownKyc[0]?.status);
-  const verifiedIdentity = userProfile.kycStatus === "approuve" || ownKyc.some(request => normalized(request.status).startsWith("approuv"));
-  const approved = verifiedIdentity || userProfile.badge === "green" || userProfile.badge === "gold" || !!freelance || !!enterprise;
-  const status: UserProfile["kycStatus"] = verifiedIdentity ? "approuve"
-    : submissionState.startsWith("en attente") || submissionState.startsWith("en_attente") ? "en_attente"
-    : submissionState.startsWith("rejet") ? "rejete" : userProfile.kycStatus;
+  // Session projection is authoritative; badges and public profiles cannot grant verification.
+  const status=userProfile.kycStatus;
+  const approved=status==="approuve";
   const ownedStores = id ? (stores ?? []).filter(store=>professionalOwnsStore(store,{id,email})) : [];
   const activeStore = ownedStores.find(store => store.status === "active");
   const memberStore = activeStore ?? ownedStores.find(store => store.status === "pending") ?? ownedStores.find(store => store.status === "suspended");
@@ -84,13 +78,13 @@ export function MemberPage({ view = "overview", editProfile = false, verifyOnArr
     [...ownedCenters].sort((a, b) => String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")))[0];
 
   return <MemberOverview
-    user={userProfile} kycStatus={status} badgeType={freelance?.badge || (enterprise ? "gold" : userProfile.badge)}
+    user={userProfile} kycStatus={status} badgeType={approved?(userProfile.verificationKind==="enterprise"?"gold":"green"):"none"}
     orders={myOrders} products={marketplaceProducts ?? []} stores={stores ?? []} ownedStore={memberStore}
     instructorStatus={center?.status} providerEligible={approved} isAdmin={isAdmin}
     providerHasProfile={!!freelance || !!enterprise} vendorPending={vendorPending}
     freelanceEligible={canManageFreelance({ ...userProfile, isActive: true, badge: userProfile.badge ?? "", kycStatus: userProfile.kycStatus ?? "" }, !!freelance)}
-    providerTypeLabel={freelance || userProfile.accountType === "freelance" ? "freelance" : enterprise ? "entreprise" : undefined}
-    providerProfileManager={approved && !freelance && enterprise && userProfile.accountType !== "freelance" ? <ProviderProfileManager user={userProfile} enterprise={enterprise} onSaved={refreshPlatformData} /> : null}
-    openKyc={openKyc} openVendor={() => vendorPending ? setActiveTab("marketplace") : userProfile.kycStatus==="approuve"?setVendorApplicationModalOpen(true):openKyc()} openInstructor={() => setActiveTab("instructor")}
+    providerTypeLabel={userProfile.verificationKind==="enterprise" ? "entreprise" : freelance ? "freelance" : undefined}
+    providerProfileManager={approved && userProfile.verificationKind==="enterprise" ? <ProviderProfileManager user={userProfile} enterprise={enterprise} onSaved={refreshPlatformData} /> : null}
+    openKyc={openKyc} openVendor={() => vendorPending ? setActiveTab("marketplace") : userProfile.kycStatus==="approuve"?setVendorApplicationModalOpen(true):openKyc()} openInstructor={() => approved?setActiveTab("instructor"):openKyc()}
   />;
 }

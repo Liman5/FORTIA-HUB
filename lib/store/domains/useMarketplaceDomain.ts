@@ -288,19 +288,13 @@ export function useMarketplaceDomain({ userProfile, onSaved }: MarketplaceDomain
     []
   );
 
+  // The modal has already persisted the application. Never replay its write.
   const submitVendorApplication = useCallback((app: VendorApplication) => {
-    setVendorApplications((prev) => [app, ...prev]);
-    apiWritePlatform("submit-vendor-app", {
-      userId: app.userId,
-      applicantName: app.applicantName || "",
-      email: app.email || "",
-      phone: app.phone || "",
-      storeName: app.storeName || "",
-      storeCategory: app.storeCategory || "",
-      storeDescription: app.storeDescription || "",
-      experienceBio: app.experienceBio || "",
-    });
-  }, []);
+    setVendorApplications(prev=>[app,...prev.filter(a=>a.id!==app.id)]);
+    window.dispatchEvent(new Event("fortia:rights"));
+    window.dispatchEvent(new Event("fortia:wallet"));
+    refreshPublicData();
+  }, [refreshPublicData]);
 
   const approveVendorApplication = useCallback((id: string) => {
     setVendorApplications((prev) =>

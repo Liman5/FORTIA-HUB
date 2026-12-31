@@ -28,8 +28,9 @@ import {
   FolderOpen,
   Star,
   ChevronDown,
+  BriefcaseBusiness,
 } from "lucide-react";
-import { useAuth } from "@/lib/store/domains/contexts";
+import { useAuth, useUi } from "@/lib/store/domains/contexts";
 import {
   saleLabels,
   type LedgerRow,
@@ -69,6 +70,7 @@ function href(t: string) {
 export function Professional({ tab: requestedTab, storeId }: { tab: string; storeId?:string }) {
   const router = useRouter();
   const { isUserLoggedIn, userProfile, sessionChecking } = useAuth();
+  const {setKycModalOpen}=useUi();
   const [snapshot, set] = useState<{ owner: string; payload: ProData }>();
   const [denied,deny]=useState(false);
   const [error, report] = useState(false);
@@ -113,6 +115,7 @@ export function Professional({ tab: requestedTab, storeId }: { tab: string; stor
     {sessionChecking ? <p role="status">Chargement de votre compte…</p> : !owner ? <Link href="/login" className={s.pill}>Se connecter</Link> : error ? <button className={s.pill} onClick={() => refresh.current()}>Réessayer</button> : <p role="status">Chargement de vos activités…</p>}
   </section></div>;
   const allowed=hasWallet(data.stores,data.centers,data.counts.course);
+  if(!data.kyc&&!allowed&&!walletMode)return <div className={s.scope}><Link href="/member" className={s.pill}><ArrowLeft size={16}/>Mon compte</Link><header className={s.hero}><h1>Mon espace professionnel</h1><ShieldCheck aria-hidden="true"/></header><section className={s.panel}><h2>{userProfile.kycStatus==="en_attente"?"Vérification en cours":"Vérifiez votre identité professionnelle"}</h2><p>Un seul dossier particulier ou entreprise vous donne accès aux produits numériques, formations et prestations.</p><button type="button" className={s.pill} onClick={()=>setKycModalOpen(true)}>{userProfile.kycStatus==="en_attente"?"Suivre mon dossier":"Commencer la vérification"}</button></section></div>;
   const activeStore = data.stores.find(x => x.status === "active" && (!storeId || x.id === storeId));
 
   const productNet:Record<string,number>={};for(const row of data.rows){if(row.kind==="product"&&row.resourceId&&row.nature==="sale"&&row.state!=="reconciliation"&&row.paymentMode==="live")productNet[row.resourceId]=(productNet[row.resourceId]??0)+row.net;}
@@ -129,7 +132,7 @@ export function Professional({ tab: requestedTab, storeId }: { tab: string; stor
   const clients = new Set(data.rows.filter(r => r.nature === "sale" && r.kind === "product" && r.customer).map(r => r.customer)).size;
   return <div className={s.scope}>
     <Link className={s.pill} href={tab === "home" ? "/member" : "/professional"}><ArrowLeft size={16}/> {tab === "home" ? "Mon compte" : "Tableau de bord"}</Link>
-    {tab==="home"?<header className="fh-scene"><h1>Espace professionnel</h1><p>Vos produits et formations</p><div aria-hidden="true" className="fh-shop"/></header>:<header className={s.hero+" "+s.professionalHero}><h1>{current[1]}</h1>{tab==="courses"||tab==="products"?<Atelier motif={tab==="courses"?"academy":"shop"} width={92}/>:<CurrentIcon size={26}/>}</header>}
+    {tab==="home"?<header className="fh-scene"><h1>Espace professionnel</h1><p>Vos produits, formations et prestations</p><div aria-hidden="true" className="fh-shop"/></header>:<header className={s.hero+" "+s.professionalHero}><h1>{current[1]}</h1>{tab==="courses"||tab==="products"?<Atelier motif={tab==="courses"?"academy":"shop"} width={92}/>:<CurrentIcon size={26}/>}</header>}
     <div className={s.frame}>
       <nav className={`${s.nav} ${tab === "home" ? s.homeNav : s.subNav}`} data-expanded={expanded} aria-label="Gestion professionnelle">
         {tab==="home"&&<button type="button" className={s.expand} onClick={()=>expand(!expanded)} aria-expanded={expanded}>{expanded?"Réduire":"Menu"}<ChevronDown size={16}/></button>}
@@ -139,14 +142,17 @@ export function Professional({ tab: requestedTab, storeId }: { tab: string; stor
       {tab !== "home" && <label className={s.mobileNav}><span>Aller à une rubrique</span><select value={tab} onChange={e => router.push(href(e.target.value))}>{tabs.map(([id,name]) => <option key={id} value={id}>{name}</option>)}{allowed&&<option value="wallet">{walletTitle}</option>}</select></label>}
       <div className={s.stack}>
         {warning}
+        {!data.kyc&&<section className={s.panel}><p>Vérification professionnelle nécessaire pour publier et retirer des fonds.</p><button className={s.pill} type="button" onClick={()=>setKycModalOpen(true)}>Vérifier mon identité</button></section>}
+        {tab==="home"&&data.kyc&&<section className={s.quick}><h2>Mes activités</h2><div><Link href={href("products")}><Store/>Produits numériques</Link><Link href={href("courses")}><GraduationCap/>Formations</Link><Link href="/freelances/espace"><BriefcaseBusiness/>Prestations freelance</Link></div></section>}
         {["home","sales"].includes(tab) && <Financial key={tab} data={data} tab={tab}/>}
         {tab === "sales" && <section className={s.panel}>
           <button className={s.pill} type="button" aria-expanded={showOrders} onClick={() => setShowOrders(v => !v)}>{showOrders ? "Masquer les commandes de produits" : "Voir les commandes de produits"}</button>
           {showOrders && <Vendor section="orders" {...vendorProps}/>}
         </section>}
         {tab === "students" && <section className={s.panel}><h2>Clients et apprenants</h2><p>{clients} clients identifiés · {data.counts.students} apprenants inscrits</p><Link href="/messages" className={s.pill}>Voir les échanges privés</Link></section>}
-        {tab === "settings" && <section className={s.panel}><h2>Paramètres professionnels</h2><p>{data.kyc ? "Identité vérifiée pour les deux activités" : "Vérification du compte requise"}</p>
+        {tab === "settings" && <section className={s.panel}><h2>Paramètres professionnels</h2><p>{data.kyc ? "Identité vérifiée pour toutes les activités" : "Vérification du compte requise"}</p>
           <div className={s.settingsLinks}>
+            {data.kyc&&<Link className={s.pill} href="/freelances/espace"><BriefcaseBusiness size={16}/>Prestations freelance</Link>}
             <Link className={s.pill} href="/settings"><ShieldCheck size={16}/> Identité et compte</Link>
             <button className={s.pill} type="button" aria-expanded={settingsArea === "shop"} onClick={() => setSettingsArea(v => v === "shop" ? null : "shop")}><Store size={16}/> Ma boutique</button>
             <button className={s.pill} type="button" aria-expanded={settingsArea === "center"} onClick={() => setSettingsArea(v => v === "center" ? null : "center")}><GraduationCap size={16}/> Mon centre de formation</button>
@@ -364,7 +370,7 @@ export function Financial({
       </div>}
       {rows.some(r=>r.paymentMode==="sandbox")&&<p>Les paiements de test inclus dans les ventes ne sont pas retirables.</p>}
       {metrics}
-      {tab==="home"&&!admin&&<section className={s.quick}><h2>Actions rapides</h2><div>
+      {tab==="home"&&!admin&&data.kyc&&<section className={s.quick}><h2>Actions rapides</h2><div>
         <Link href={href(data.stores.some(x=>x.status==="active")?"new":"products")}><Plus/>Ajouter un produit</Link>
         <Link href={data.centers.some(x=>x.status==="active")?"/instructor/studio":href("courses")}><GraduationCap/>Créer une formation</Link>
         <Link href={href("promotions")}><TicketPercent/>Promotions</Link>

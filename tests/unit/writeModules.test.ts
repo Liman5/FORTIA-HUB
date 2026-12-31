@@ -28,11 +28,11 @@ function actionsByDomain(): Record<string, string[]> {
   return result;
 }
 
-test("les 57 actions actives sont réparties sans doublon", () => {
+test("les 58 actions actives sont réparties sans doublon", () => {
   const byDomain = actionsByDomain();
   const all = Object.values(byDomain).flat();
-  assert.equal(all.length, 57, `actions trouvées : ${all.length}`);
-  assert.equal(new Set(all).size, 57, "une action est présente dans deux domaines");
+  assert.equal(all.length, 58, `actions trouvées : ${all.length}`);
+  assert.equal(new Set(all).size, 58, "une action est présente dans deux domaines");
   for (const deprecated of DEPRECATED) {
     assert.equal(all.includes(deprecated), false, `${deprecated} ne doit plus avoir de handler`);
   }
@@ -45,7 +45,7 @@ test("chaque domaine possède une responsabilité identifiable", () => {
     "centers.ts": 5,
     "content.ts": 8,
     "finance.ts": 4,
-    "kyc.ts": 6,
+    "kyc.ts": 7,
     "learning.ts": 5,
     "marketplace.ts": 5,
     "notifications.ts": 2,
@@ -83,6 +83,5 @@ test("le dispatch route les actions publiques vers leur domaine", async () => {
   assert.equal(support?.status, 400);
   const quote = await dispatchWriteAction("submit-quote", context);
   assert.equal(quote?.status, 400);
-  const vendor = await dispatchWriteAction("submit-vendor-app", context);
-  assert.equal(vendor?.status, 400);
+  await assert.rejects(()=>dispatchWriteAction("submit-vendor-app",context), (error:unknown)=>(error as {status?:number}).status===401);
 });

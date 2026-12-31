@@ -122,7 +122,7 @@ export interface AppStoreContextValue {
   feeConfig: RegistrationFeeConfig;
   setFeeConfig: (config: RegistrationFeeConfig) => void;
   kycSubmissions: KycSubmission[];
-  submitKyc: (submission: KycSubmission) => void;
+  submitKyc: (submission: KycSubmission) => Promise<{success:boolean;id?:string;error?:string}>;
   approveKyc: (id: string) => void;
 
   // Cart (page dédiée /cart — plus aucune fenêtre superposée)

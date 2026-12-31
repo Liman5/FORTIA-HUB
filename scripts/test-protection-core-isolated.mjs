@@ -24,6 +24,7 @@ try{
  for(const who of ["teacher","learner","other","learner2","learner3","learner4","learner5","replacement"]){
   await q("INSERT INTO users(id,email,password_hash,name,kyc_status) VALUES($1,$2,'fixture-no-real-password',$3,$4::kyc_status)",[ids[who],who+"@example.invalid",who,["teacher","replacement"].includes(who)?"approuve":"non_soumis"]);
  }
+ for(const who of ["teacher","replacement"])await q("INSERT INTO kyc_submissions(id,applicant_type,applicant_id,applicant_name,email,document_type,document_number,status) VALUES($1,\'freelance\',$2,$3,$4,\'fixture\',\'12345\',\'Approuve\')",[randomUUID(),ids[who],who,who+"@example.invalid"]);
  await q("INSERT INTO training_centers(id,owner_id,center_name,slug,status) VALUES($1,$2,'Centre 1','test-centre-1','active'),($3,$4,'Centre 2','test-centre-2','active')",[ids.center,ids.teacher,ids.center2,ids.replacement]);
  await q("INSERT INTO course_categories(id,code,label) VALUES($1,'test-protection','Test Protection')",[ids.category]);
  await q("INSERT INTO courses(id,title,slug,category_id,category_label,instructor_id,center_id,price,is_published) VALUES($1,'Cours test','cours-test-protection',$2,'Test Protection',$3,$4,50,true),($5,'Cours replacement','cours-remplacement',$2,'Test Protection',$6,$7,80,true)",[ids.course,ids.category,ids.teacher,ids.center,ids.course2,ids.replacement,ids.center2]);

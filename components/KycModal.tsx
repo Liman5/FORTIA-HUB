@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { RegistrationFeeConfig, KycSubmission } from '../types';
 import { uploadFileToR2 } from '../lib/services/clientUpload';
+import styles from "./KycModal.module.css";
 import { CountrySelect } from './CountrySelect';
 import {
   ShieldCheck,
@@ -26,7 +27,7 @@ interface KycModalProps {
   isOpen: boolean;
   onClose: () => void;
   feeConfig: RegistrationFeeConfig;
-  onSubmitKyc: (kyc: KycSubmission) => void;
+  onSubmitKyc: (kyc: KycSubmission) => Promise<{success:boolean;id?:string;error?:string}>;
   userId?: string;
   initialApplicantType?: "freelance" | "enterprise";
   /**
@@ -144,6 +145,8 @@ export const KycModal: React.FC<KycModalProps> = ({
   // Envoi des documents : ces états DOIVENT rester avant le `return null`
   // ci-dessous, sinon les hooks changent d'ordre à l'ouverture/fermeture
   // de la modale (React error #310).
+  const [submitting,setSubmitting]=useState(false);
+  const [submitError,setSubmitError]=useState("");
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploadingField, setUploadingField] = useState<string | null>(null);
 
@@ -176,7 +179,7 @@ export const KycModal: React.FC<KycModalProps> = ({
   ) => {
     const input = e.currentTarget;
     const file = input.files?.[0];
-    if (!file) return;
+    if (!file||uploadingField||submitting) return;
 
     setUploadError(null);
     setUploadingField(field);
@@ -208,8 +211,10 @@ export const KycModal: React.FC<KycModalProps> = ({
   };
 
   // Strict Automated Validation Engine
-  const handleValidateAndSubmit = (e: React.FormEvent) => {
+  const handleValidateAndSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if(submitting||uploadingField)return;
+    setSubmitError("");
     const errors: string[] = [];
 
     // 1. Strict Name & First Name Check
@@ -317,16 +322,21 @@ export const KycModal: React.FC<KycModalProps> = ({
       companyDocUrl: accountType === 'enterprise' ? (companyDocFile || undefined) : undefined,
       submittedAt: new Date().toLocaleDateString('fr-FR'),
       status: 'En attente',
-      adminNotes: 'Dossier 100% conforme aux règles automatiques. En attente de contrôle final.'
+      adminNotes: 'Informations transmises, en attente de vérification humaine.'
     };
 
-    onSubmitKyc(newKyc);
-    setIsSuccess(true);
+    setSubmitting(true);
+    try {
+      const response=await onSubmitKyc(newKyc);
+      if(response.success&&response.id)setIsSuccess(true);
+      else setSubmitError(response.error||"Le dossier n’a pas été enregistré. Réessayez.");
+    }catch{setSubmitError("Connexion indisponible. Votre dossier n’a pas été confirmé.");}
+    finally{setSubmitting(false);}
   };
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
-      <div className="bg-white rounded-3xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-6 sm:p-8 relative border border-slate-200 shadow-2xl">
+      <div role="dialog" aria-modal="true" aria-label="Vérification professionnelle" className={styles.modal+" bg-white rounded-3xl max-w-2xl w-full overflow-y-auto p-5 sm:p-8 relative border border-slate-200 shadow-2xl"}>
         
         {/* Close Button */}
         <button
@@ -384,7 +394,7 @@ export const KycModal: React.FC<KycModalProps> = ({
                 <span className="text-[#021231]">
                   {existingSubmission?.applicantType === "enterprise"
                     ? "Entreprise"
-                    : "Particulier / Freelance"}
+                    : "Particulier"}
                 </span>
               </div>
               <div className="flex items-center justify-between gap-3 text-[11px] font-bold text-slate-600">
@@ -464,10 +474,10 @@ export const KycModal: React.FC<KycModalProps> = ({
                 <span>Vérification d'identité (KYC)</span>
               </div>
               <h2 className="text-2xl font-black text-[#021231]">
-                Faisons connaissance
+                Vérification professionnelle unique
               </h2>
               <p className="text-xs text-slate-600 leading-relaxed">
-                Remplissez ce formulaire en quelques minutes pour obtenir votre badge vérifié.
+                Une seule vérification pour vendre des produits numériques, proposer des formations et des prestations.
                 Vos informations restent confidentielles et servent uniquement à confirmer votre identité.
               </p>
             </div>
@@ -480,6 +490,8 @@ export const KycModal: React.FC<KycModalProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <button
                   type="button"
+                  aria-pressed={accountType==='freelance'}
+                  disabled={initialApplicantType==='enterprise'}
                   onClick={() => {
                     setAccountType('freelance');
                     setIsRejected(false);
@@ -491,17 +503,18 @@ export const KycModal: React.FC<KycModalProps> = ({
                   }`}
                 >
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-xs text-[#021231]">Particulier / Freelance</span>
+                    <span className="font-bold text-xs text-[#021231]">Particulier</span>
                     <span className="w-3 h-3 rounded-full bg-emerald-500 shadow-sm" />
                   </div>
                   <div className="text-xs font-black text-emerald-700">Badge Vert Certifié</div>
                   <div className="text-[10px] text-slate-500">
-                    Frais de contrôle : {feeConfig.freelanceFeeUsd}$ / {feeConfig.freelanceFeeFcfa.toLocaleString()} FCFA
+                    {feeConfig.feeEnabled&&feeConfig.freelanceFeeUsd>0?("Frais de contrôle : "+feeConfig.freelanceFeeFcfa.toLocaleString()+" FCFA"):"Identité personnelle"}
                   </div>
                 </button>
 
                 <button
                   type="button"
+                  aria-pressed={accountType==='enterprise'}
                   onClick={() => {
                     setAccountType('enterprise');
                     setIsRejected(false);
@@ -518,7 +531,7 @@ export const KycModal: React.FC<KycModalProps> = ({
                   </div>
                   <div className="text-xs font-black text-amber-700">Badge Doré Pro Certifié</div>
                   <div className="text-[10px] text-slate-500">
-                    Frais de contrôle : {feeConfig.enterpriseFeeUsd}$ / {feeConfig.enterpriseFeeFcfa.toLocaleString()} FCFA
+                    {feeConfig.feeEnabled&&feeConfig.enterpriseFeeUsd>0?("Frais de contrôle : "+feeConfig.enterpriseFeeFcfa.toLocaleString()+" FCFA"):"Identité et justificatifs professionnels"}
                   </div>
                 </button>
               </div>
@@ -529,10 +542,10 @@ export const KycModal: React.FC<KycModalProps> = ({
               <div className="bg-rose-50 border-2 border-rose-500 text-rose-900 p-4 sm:p-5 rounded-2xl space-y-3 shadow-lg animate-fade-in">
                 <div className="flex items-center gap-2 text-xs font-black text-rose-700 uppercase tracking-wider">
                   <XCircle className="w-5 h-5 text-rose-600 shrink-0" />
-                  <span>DOSSIER KYC REJETÉ AUTOMATIQUEMENT (Avant transmission)</span>
+                  <span>Vérifiez les champs de votre dossier</span>
                 </div>
                 <p className="text-xs text-rose-800 font-semibold leading-relaxed">
-                  Votre dossier contient des erreurs ou des informations manquantes incompatibles avec les normes de contrôle strictes de FORTIA HUB :
+                  Corrigez les éléments suivants avant l’envoi :
                 </p>
                 <ul className="list-disc list-inside text-xs text-rose-700 space-y-1.5 font-medium pl-1">
                   {validationErrors.map((err, idx) => (
@@ -855,27 +868,29 @@ export const KycModal: React.FC<KycModalProps> = ({
             </div>
 
             {/* Fee summary */}
-            <div className="bg-[#021231] text-white rounded-2xl p-4 space-y-2 border border-[#D69E25]/40 shadow-inner">
+            {feeConfig.feeEnabled&&feeUsd>0&&<div className="bg-[#021231] text-white rounded-2xl p-4 space-y-2 border border-[#D69E25]/40 shadow-inner">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-bold">Frais de vérification du dossier</span>
                 <span className="font-black text-[#D69E25] text-sm">{feeUsd}$ ({feeFcfa.toLocaleString()} FCFA)</span>
               </div>
               <p className="text-[11px] text-slate-300 leading-relaxed">
-                Le paiement (Wave, Orange Money ou USDT) se fait après validation de votre dossier.
+                Les modalités de paiement seront communiquées après validation de votre dossier.
               </p>
-            </div>
+            </div>}
 
+            {submitError&&<p role="alert" className="text-sm font-semibold text-red-700">{submitError}</p>}
             {/* Action Submit Button */}
             <button
               type="submit"
+              disabled={submitting||!!uploadingField}
               className="w-full py-4 rounded-xl bg-gradient-to-r from-[#D69E25] to-[#AB6F10] text-[#021231] font-black text-xs sm:text-sm hover:brightness-110 transition flex items-center justify-center gap-2 shadow-xl cursor-pointer"
             >
               <ShieldCheck className="w-5 h-5" />
-              <span>Envoyer mon dossier</span>
+              <span>{submitting?"Envoi en cours…":"Envoyer mon dossier"}</span>
             </button>
 
           </form>
-        ) : (
+        ) : isSuccess ? (
           /* SUCCESS STATE */
           <div className="text-center py-8 space-y-6">
             <div className="w-20 h-20 rounded-full bg-emerald-100 text-emerald-600 border-2 border-emerald-500 flex items-center justify-center mx-auto shadow-lg animate-bounce">
@@ -884,13 +899,13 @@ export const KycModal: React.FC<KycModalProps> = ({
 
             <div className="space-y-3">
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold">
-                <span>Dossier Conforme à 100%</span>
+                <span>Dossier reçu</span>
               </div>
               <h3 className="text-2xl sm:text-3xl font-black text-[#021231]">
                 Dossier KYC Transmis avec Succès !
               </h3>
               <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto leading-relaxed">
-                Toutes les vérifications automatiques (Nom/Prénom, validité de la pièce d'identité, photos Recto/Verso et documents d'immatriculation) ont été <strong>validées avec succès</strong>. Votre dossier a été transmis à l'équipe technique pour l'activation finale de votre badge.
+                Votre dossier a bien été enregistré. L’équipe vérifiera vos justificatifs et vous notifiera sa décision. Aucune deuxième vérification ne sera requise pour les trois activités.
               </p>
             </div>
 
@@ -905,7 +920,7 @@ export const KycModal: React.FC<KycModalProps> = ({
               Retour à la plateforme
             </button>
           </div>
-        )}
+        ) : null}
 
       </div>
     </div>

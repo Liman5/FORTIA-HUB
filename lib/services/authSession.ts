@@ -11,6 +11,7 @@ import { SignJWT, jwtVerify } from "jose";
 import { randomUUID } from "node:crypto";
 import type { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { professionalVerification } from "@/lib/data/professionalKyc";
 import { withDbRetry } from "@/lib/server/dbRetry";
 
 /** Nom du cookie de session utilisateur. */
@@ -212,6 +213,8 @@ export async function getCurrentUser(request: NextRequest): Promise<{
   badge: string;
   accountType: string;
   kycStatus: string;
+  verificationKind: "freelance" | "enterprise" | null;
+  verificationCompanyName?: string;
   enrolledCourseIds: string[];
   purchasedProductIds: string[];
   courseProgress: Record<string, number>;
@@ -246,6 +249,7 @@ export async function getCurrentUser(request: NextRequest): Promise<{
     isActive: boolean;
     accountStatus: string;
     kycStatus: string;
+    kycSubmissions?: {applicantType:string;status:string;companyName:string}[];
     enrolledCourseIds: string[];
     purchasedProductIds: string[];
     courseProgress: unknown;
@@ -268,6 +272,7 @@ export async function getCurrentUser(request: NextRequest): Promise<{
           isActive: true,
           accountStatus: true,
           kycStatus: true,
+          kycSubmissions: {select:{applicantType:true,status:true,companyName:true},orderBy:{submittedAt:"desc"}},
           enrolledCourseIds: true,
           purchasedProductIds: true,
           courseProgress: true,
@@ -299,6 +304,7 @@ export async function getCurrentUser(request: NextRequest): Promise<{
     if (Array.isArray(parsed)) paymentHistory = parsed;
   } catch {}
 
+  const verification=professionalVerification(user,user.kycSubmissions);
   const profile = {
     id: user.id,
     name: user.name,
@@ -307,7 +313,9 @@ export async function getCurrentUser(request: NextRequest): Promise<{
     avatar: user.avatar || "",
     badge: user.badge || "none",
     accountType: user.accountType,
-    kycStatus: user.kycStatus || "non_soumis",
+    kycStatus: verification.status,
+    verificationKind: verification.kind,
+    verificationCompanyName:verification.kind==="enterprise"?user.kycSubmissions?.find(d=>d.status==="Approuve"&&d.applicantType==="enterprise")?.companyName||"":undefined,
     enrolledCourseIds: safeArray(user.enrolledCourseIds),
     purchasedProductIds: safeArray(user.purchasedProductIds),
     courseProgress: progress,

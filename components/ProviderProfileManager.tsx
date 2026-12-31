@@ -74,7 +74,7 @@ export const ProviderProfileManager: React.FC<ProviderProfileManagerProps> = ({
   });
 
   // ===== État ENTREPRISE =====
-  const [enCompanyName, setEnCompanyName] = useState(enterprise?.companyName || "");
+  const [enCompanyName, setEnCompanyName] = useState(user.verificationCompanyName || enterprise?.companyName || "");
   const [enTagline, setEnTagline] = useState(enterprise?.tagline || "");
   const [enDescription, setEnDescription] = useState(enterprise?.description || "");
   const [enLogo, setEnLogo] = useState(enterprise?.logo || "");
@@ -349,6 +349,7 @@ export const ProviderProfileManager: React.FC<ProviderProfileManagerProps> = ({
                 <input
                   type="text"
                   value={enCompanyName}
+                  readOnly={!!user.verificationCompanyName}
                   onChange={(e) => setEnCompanyName(e.target.value)}
                   className="w-full bg-[#021231] border border-slate-700 text-sm rounded-xl p-3 text-white focus:outline-none focus:border-[#D69E25]"
                 />

@@ -37,9 +37,9 @@ export default async function Page() {
     },
   });
   const profile = account?.freelanceProfile;
-  const pending = account?.kycStatus === "en_attente";
-  const approved = account?.kycStatus === "approuve";
-  const allowed = !!account && !profile?.isDemo && canManageFreelance(account, !!profile);
+  const pending = viewer.kycStatus === "en_attente";
+  const approved = viewer.kycStatus === "approuve";
+  const allowed = !!account && !profile?.isDemo && canManageFreelance({...account,kycStatus:viewer.kycStatus}, !!profile);
   const data: FreelanceWorkspaceData | null = allowed ? {
     id: profile?.id, name: profile?.name || account.name, avatar: account.avatar || profile?.avatar || "",
     title: profile?.title ?? "", bio: profile?.bio ?? "", category: profile?.category ?? "",
@@ -55,7 +55,7 @@ export default async function Page() {
   return <AppShell>
     <main className={styles.scope}>
       <div className={styles.wrap}>
-        <Link href="/member" className={styles.back}><ArrowLeft aria-hidden="true" /> Mon compte</Link>
+        <Link href="/professional" className={styles.back}><ArrowLeft aria-hidden="true" /> Espace professionnel</Link>
         {!data&&<header className="fh-scene"><h1>Espace freelance</h1><div aria-hidden="true" className="fh-freelance"/></header>}
         {data ? <FreelanceWorkspace key={viewer.id + ":" + (data.id || "new")} initial={data} /> :
           <section className={styles.panel}><div className={styles.panelHead}>
@@ -64,7 +64,7 @@ export default async function Page() {
               <p>{pending ? "Votre dossier doit être approuvé avant de gérer une fiche freelance." :
                 approved ? "Ce compte n’a pas de rôle freelance autorisé. Retrouvez vos autres espaces professionnels depuis Mon compte." :
                 "Une identité approuvée est nécessaire avant de gérer ou publier un profil freelance."}</p></div>
-          </div><Link href={approved ? "/member" : "/settings"} className={styles.secondary}>{approved ? "Voir mes espaces" : "Accéder à ma vérification"}</Link></section>}
+          </div><Link href={approved ? "/professional" : "/member?verify=1"} className={styles.secondary}>{approved ? "Voir mes espaces" : "Accéder à ma vérification"}</Link></section>}
       </div>
     </main>
   </AppShell>;

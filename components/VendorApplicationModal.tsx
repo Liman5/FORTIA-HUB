@@ -1,9 +1,8 @@
 "use client";
 
 import React, { useState } from 'react';
-import { Store, ShieldCheck, X, CheckCircle2, Phone, Mail, XCircle, Loader2, User } from 'lucide-react';
+import { Store, ShieldCheck, X, CheckCircle2, XCircle, Loader2 } from 'lucide-react';
 import { VendorApplication } from '../types';
-import { validateEmailFormat } from '../utils/authValidation';
 import { apiWritePlatform } from '../lib/services/platformWrite';
 
 interface VendorApplicationModalProps {
@@ -26,9 +25,9 @@ export const VendorApplicationModal: React.FC<VendorApplicationModalProps> = ({
   userEmail = '',
   userName = ''
 }) => {
-  const [applicantName, setApplicantName] = useState(userName);
-  const [email, setEmail] = useState(userEmail);
-  const [phone, setPhone] = useState('');
+  const applicantName=userName;
+  const email=userEmail;
+  const phone='';
   const [storeName, setStoreName] = useState('');
   const [storeCategory, setStoreCategory] = useState('Formations & Coaching');
   const [storeDescription, setStoreDescription] = useState('');
@@ -39,29 +38,22 @@ export const VendorApplicationModal: React.FC<VendorApplicationModalProps> = ({
 
   if (!isOpen) return null;
 
-  const emailValidation = validateEmailFormat(email);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setRefusalError(null);
 
-    if (!applicantName || !email || !storeName) {
-      setRefusalError("Veuillez remplir tous les champs requis (nom, email, boutique).");
+    if(!isLoggedIn||!storeName.trim()){
+      setRefusalError("Connectez-vous et saisissez le nom de votre boutique.");
       return;
     }
-
-    if (!emailValidation.isValid) {
-      setRefusalError(`Adresse e-mail invalide : ${emailValidation.errorMessage || "Format d'adresse e-mail invalide."}`);
-      return;
-    }
-
     setLoading(true);
 
     // Ne PAS ré-inscrire un utilisateur connecté : on utilise directement ses infos de session
     // et on enregistre UNIQUEMENT la candidature vendeur dans Supabase.
     const application: VendorApplication = {
       id: `app-${Date.now()}`,
-      userId: `user-session-${Date.now()}`, // id de session côté client (sera relié au user réel via email)
+      userId: "",
       applicantName,
       email: email.trim().toLowerCase(),
       phone,
@@ -70,7 +62,7 @@ export const VendorApplicationModal: React.FC<VendorApplicationModalProps> = ({
       storeDescription,
       experienceBio,
       submittedAt: new Date().toISOString().split('T')[0],
-      status: 'En attente'
+      status: 'Approuvé'
     };
 
     // Persister la candidature via l'API d'écriture (branchée Supabase)
@@ -92,14 +84,14 @@ export const VendorApplicationModal: React.FC<VendorApplicationModalProps> = ({
     if (!res.success) {
       setRefusalError(
         "La candidature n'a pas pu être envoyée à Supabase. " +
-        "Vérifiez que le serveur (npm run dev) est lancé, puis réessayez. " +
+        "Réessayez après avoir vérifié votre identité. " +
         (res.error ? `Détail : ${res.error}` : "")
       );
       return;
     }
 
     // ✅ Mettre à jour le store local (candidature réellement persistée en base)
-    onSubmitApplication(application);
+    onSubmitApplication({...application,id:res.id||application.id});
     setIsSubmitted(true);
   };
 
@@ -123,8 +115,8 @@ export const VendorApplicationModal: React.FC<VendorApplicationModalProps> = ({
                 <Store className="w-7 h-7" />
               </div>
               <div>
-                <h3 className="text-xl font-black text-white">Devenir Vendeur & Ouvrir sa Boutique</h3>
-                <p className="text-xs text-slate-300">Créez et vendez vos formations, e-books et services sur FORTIA HUB Marketplace</p>
+                <h3 className="text-xl font-black text-white">Ouvrir ma boutique</h3>
+                <p className="text-xs text-slate-300">Présentez vos produits numériques sur Fortia Hub.</p>
               </div>
             </div>
 
@@ -139,7 +131,7 @@ export const VendorApplicationModal: React.FC<VendorApplicationModalProps> = ({
                 </p>
               ) : (
                 <p className="text-[11px] text-slate-400 leading-relaxed">
-                  Une fois votre demande approuvée par l'administration, vous aurez accès à votre <strong>Espace Vendeur dédié</strong> pour personnaliser votre boutique (Nom, Logo, Bannière), ajouter vos produits numériques, et retirer vos revenus par Wave, Orange Money ou Paypal.
+                  Connectez-vous et vérifiez votre identité pour ouvrir votre boutique.
                 </p>
               )}
             </div>
@@ -155,53 +147,6 @@ export const VendorApplicationModal: React.FC<VendorApplicationModalProps> = ({
             )}
 
             <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="text-[11px] text-slate-300 block mb-1">Nom complet du responsable *</label>
-                  <div className="relative">
-                    <User className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      required
-                      value={applicantName}
-                      onChange={(e) => setApplicantName(e.target.value)}
-                      placeholder="Ex: Ibrahima Ndiaye"
-                      className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 pl-9 text-white focus:outline-none focus:border-[#D69E25]"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="text-[11px] text-slate-300 block mb-1">Email professionnel *</label>
-                  <div className="relative">
-                    <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="email"
-                      required
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="contact@maboutique.com"
-                      className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 pl-9 text-white focus:outline-none focus:border-[#D69E25]"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="text-[11px] text-slate-300 block mb-1">Numéro Téléphone (Wave / OM) *</label>
-                  <div className="relative">
-                    <Phone className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="tel"
-                      required
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      placeholder="+221 77 000 00 00"
-                      className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 pl-9 text-white focus:outline-none focus:border-[#D69E25]"
-                    />
-                  </div>
-                </div>
-
                 <div>
                   <label className="text-[11px] text-slate-300 block mb-1">Nom souhaité pour la boutique *</label>
                   <input
@@ -213,7 +158,6 @@ export const VendorApplicationModal: React.FC<VendorApplicationModalProps> = ({
                     className="w-full bg-[#021231] border border-slate-700 text-xs rounded-xl p-3 text-white focus:outline-none focus:border-[#D69E25]"
                   />
                 </div>
-              </div>
 
               <div>
                 <label className="text-[11px] text-slate-300 block mb-1">Catégorie Principale de la Boutique</label>
@@ -256,18 +200,18 @@ export const VendorApplicationModal: React.FC<VendorApplicationModalProps> = ({
 
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading||!isLoggedIn}
                 className="w-full py-3.5 bg-[#D69E25] text-[#021231] font-black text-xs rounded-xl hover:bg-amber-400 transition shadow-lg flex items-center justify-center gap-2 disabled:opacity-50"
               >
                 {loading ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Envoi de la candidature...</span>
+                    <span>Ouverture de la boutique…</span>
                   </>
                 ) : (
                   <>
                     <ShieldCheck className="w-4 h-4" />
-                    <span>Soumettre ma Candidature Vendeur</span>
+                    <span>Ouvrir ma boutique</span>
                   </>
                 )}
               </button>
@@ -278,9 +222,9 @@ export const VendorApplicationModal: React.FC<VendorApplicationModalProps> = ({
             <div className="w-16 h-16 bg-emerald-500/20 border border-emerald-400 text-emerald-400 rounded-full flex items-center justify-center mx-auto">
               <CheckCircle2 className="w-8 h-8" />
             </div>
-            <h3 className="text-xl font-black text-white">Demande Vendeur Envoyée !</h3>
+            <h3 className="text-xl font-black text-white">Votre boutique est ouverte !</h3>
             <p className="text-xs text-slate-300 max-w-md mx-auto leading-relaxed">
-              Votre dossier de candidature pour la boutique <strong className="text-amber-400">{storeName}</strong> a été transmis à l'équipe FORTIA HUB. L'administrateur examinera vos données et activera votre boutique.
+              Votre boutique <strong className="text-amber-400">{storeName}</strong> est accessible dans votre espace professionnel. Vous pouvez ajouter vos produits.
             </p>
             <button
               onClick={() => {

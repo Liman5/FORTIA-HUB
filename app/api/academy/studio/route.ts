@@ -27,6 +27,7 @@ const fail=(msg:string):never=>{throw new AppError(409,"STUDIO",msg)};
 const ok=(v:object)=>Response.json({success:true,...v},{headers:{"Cache-Control":"private,no-store"}});
 export const POST=withApiRoute(async req=>{
  const user=await getCurrentUser(req);if(!user)throw unauthorizedError();
+ if(user.kycStatus!=="approuve")throw forbiddenError("Vérification professionnelle requise.");
  await enforceRateLimit("academyProgress",req,user.id);
  const body=await req.json().catch(()=>null);const parsed=schema.safeParse(body);
  if(!parsed.success)return fail("Fichiers ou identifiants invalides.");

@@ -106,7 +106,8 @@ export function MarketplacePage() {
 
   const handleOpenVendorApplication = () => {
     if (isUserLoggedIn) {
-      setVendorApplicationModalOpen(true);
+      if(userProfile.kycStatus==="approuve")setVendorApplicationModalOpen(true);
+      else setKycModalOpen(true);
     } else {
       router.push("/login");
     }

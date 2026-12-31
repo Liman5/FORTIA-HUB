@@ -13,7 +13,7 @@ import {
 } from "@/lib/services/paymentsClient";
 import { useAppStore } from "@/lib/store/AppStore";
 import { clearCache } from "@/lib/services/api/http";
-import { useAuth, useCatalog } from "@/lib/store/domains/contexts";
+import { useAuth, useCatalog, useUi } from "@/lib/store/domains/contexts";
 import { InstructorDashboard } from "@/components/InstructorDashboard";
 import { ReviewsManagerPanel } from "@/components/reviews/ReviewsManagerPanel";
 import { fetchUnreadSummary } from "@/lib/services/messagingClient";
@@ -22,6 +22,7 @@ import type { TrainingCenter } from "@/lib/types";
 export function InstructorPage({section,embedded=false}:{section?:"lectures"|"drafts"|"students"|"storage"|"settings";embedded?:boolean}={}) {
   const router = useRouter();
   const { isUserLoggedIn, userProfile, sessionChecking } = useAuth();
+  const {setKycModalOpen}=useUi();
   const [spaceTab, setSpaceTab] = React.useState<"dashboard" | "reviews">("dashboard");
 
   // Messages reçus en tant que formateur (badge numéroté sur l'onglet).
@@ -87,6 +88,7 @@ export function InstructorPage({section,embedded=false}:{section?:"lectures"|"dr
 
   // Accès BANNI par l'administration : le formateur ne peut plus entrer.
 
+  if(isUserLoggedIn&&!myCenter&&userProfile.kycStatus!=="approuve")return <section className={w.scope}><div className={w.wrap}><section className={w.panel}><h2>Vérification professionnelle requise</h2><p>Votre identité est vérifiée une seule fois pour les trois activités.</p><button type="button" className={w.secondary} onClick={()=>setKycModalOpen(true)}>Vérifier mon identité</button></section></div></section>;
   if (isUserLoggedIn && myCenter?.status === "banned") {
     return <section className={w.scope}><div className={w.wrap}>
       <Link href="/member" className={w.crumb}><ArrowLeft className={w.icon} />Mon compte</Link>

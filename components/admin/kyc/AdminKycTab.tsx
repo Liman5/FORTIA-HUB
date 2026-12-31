@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { FileCheck, CheckCircle2, Lock, XCircle, Clock, ShieldCheck, Eye, EyeOff, ArrowLeft, X, Unlock, KeyRound, Trash2 } from "lucide-react";
+import { useAppStore } from "@/lib/store/AppStore";
 import type { KycSubmission } from "@/lib/types";
 import { KycDocumentViewer, Masked } from "./KycViewer";
 
@@ -12,6 +13,10 @@ export function AdminKycTab({
   kycSubmissions: KycSubmission[];
   onApproveKyc: (id: string) => void;
 }) {
+  const {loadAdminData}=useAppStore();
+  const [decisionReason,setDecisionReason]=useState("");
+  const [decisionBusy,setDecisionBusy]=useState(false);
+  const [decisionError,setDecisionError]=useState("");
   const [selectedKyc, setSelectedKyc] = useState<KycSubmission | null>(null);
 
   // ---- Verrouillage des dossiers KYC (masquage + code à 6 chiffres) ----
@@ -185,21 +190,12 @@ export function AdminKycTab({
 
                     <div className="flex items-center gap-2">
                       <button
-                        onClick={() => setSelectedKyc(sub)}
+                        onClick={() => {setSelectedKyc(sub);setDecisionReason("");setDecisionError("");}}
                         className="px-3.5 py-1.5 rounded-lg bg-blue-600/30 border border-blue-500/40 text-blue-300 hover:bg-blue-600 hover:text-white font-bold text-xs flex items-center gap-1.5 transition"
                       >
                         <FileCheck className="w-3.5 h-3.5" />
                         <span>Examiner le dossier</span>
                       </button>
-                      {String(sub.status) !== 'Approuvé' && String(sub.status) !== 'Approuve' && (
-                        <button
-                          onClick={() => onApproveKyc(sub.id)}
-                          className="px-3.5 py-1.5 rounded-lg bg-emerald-600 text-white font-bold text-xs hover:bg-emerald-500 flex items-center gap-1.5"
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>Valider</span>
-                        </button>
-                      )}
                     </div>
                   </div>
                 ))
@@ -498,14 +494,19 @@ export function AdminKycTab({
                       <span>Déverrouiller le dossier</span>
                     </button>
                   </div>
-                ) : (
-                  <button
-                    onClick={() => onApproveKyc(selectedKyc.id)}
-                    className="px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs uppercase tracking-wide flex items-center gap-2 shadow-lg transition"
-                  >
-                    <CheckCircle2 className="w-4 h-4" />
-                    <span>Vérifier & Approuver le Dossier (Attribution du Badge)</span>
-                  </button>
+                ) : String(selectedKyc.status)==="Rejete"||String(selectedKyc.status)==="Rejeté" ? <p>Dossier refusé : {selectedKyc.rejectionReason||selectedKyc.adminNotes}</p> : (
+                  <div className="w-full space-y-3">
+                    {decisionError&&<p role="alert" className="text-red-300 text-sm">{decisionError}</p>}
+                    <label className="block text-sm text-slate-300">Motif si vous refusez ce dossier<textarea value={decisionReason} maxLength={1000} onChange={e=>setDecisionReason(e.target.value)} className="block w-full rounded-xl bg-[#011D46] border border-slate-600 p-2 mt-1" /></label>
+                    <div className="flex flex-wrap gap-2 justify-end">
+                    {(["approve-kyc","reject-kyc"] as const).map(action=><button type="button" key={action} disabled={decisionBusy||(action==="reject-kyc"&&decisionReason.trim().length<5)} className={"px-4 py-2.5 rounded-xl text-white font-bold text-sm disabled:opacity-50 "+(action==="approve-kyc"?"bg-emerald-600":"bg-red-600")} onClick={async()=>{
+                      setDecisionBusy(true);setDecisionError("");
+                      try{await kycWrite(action,{id:selectedKyc.id,reason:decisionReason,kycUnlockToken:kycUnlockTokens[selectedKyc.id]});setSelectedKyc(null);setDecisionReason("");await loadAdminData();}
+                      catch(error){setDecisionError(error instanceof Error?error.message:"Décision non enregistrée.");}
+                      finally{setDecisionBusy(false);}
+                    }}>{action==="approve-kyc"?"Approuver le dossier":"Refuser avec motif"}</button>)}
+                    </div>
+                  </div>
                 )}
               </div>
 

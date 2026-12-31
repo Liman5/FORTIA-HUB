@@ -30,7 +30,7 @@ assertIsolatedTestEnvironment({database:false});
 await assertTestServerIsolation();
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BASE_URL = process.env.BASE_URL || "http://localhost:3100";
-const PUBLIC_ACTIONS = ["submit-quote", "submit-vendor-app", "submit-support", "order-service"];
+const PUBLIC_ACTIONS = ["submit-quote", "submit-support", "order-service"];
 const PROTECTED_ACTIONS = [
   "update-profile",
   "approve-payout",
@@ -51,6 +51,8 @@ const PROTECTED_ACTIONS = [
   "configure-wallet-destination",
   "issue-certificate",
   "submit-kyc",
+  "submit-vendor-app",
+  "reject-kyc",
   "rate-course",
   "moderate-content",
   "update-training-center-config",
@@ -207,7 +209,6 @@ if (!health || !health.ok) {
 
   const publicCases = [
     ["submit-quote", {}],
-    ["submit-vendor-app", {}],
     ["submit-support", {}],
     ["order-service", {}],
   ];

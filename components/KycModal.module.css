@@ -1,0 +1,24 @@
+/* The identity form is a single responsive, theme-aware dialog. */
+.modal{max-height:92dvh;overscroll-behavior:contain;box-sizing:border-box}
+.modal label{font-size:12px;line-height:1.3}
+.modal input:not([type=file]),.modal select,.modal textarea{font-size:14px;min-height:42px;max-width:100%}
+.modal button{min-height:40px;overflow-wrap:anywhere}
+.modal button:disabled{opacity:.55;cursor:not-allowed}
+.modal [aria-pressed]{min-height:76px}
+:global(html.dark) .modal{background:#111c2c!important;border-color:#35445a!important;color:#e7edf6!important}
+:global(html.dark) .modal [class*="bg-white"],
+:global(html.dark) .modal [class*="bg-slate-50"],
+:global(html.dark) .modal [class*="bg-slate-100"]{background:#18263b!important}
+:global(html.dark) .modal [class*="border-slate-"]{border-color:#3a4e68!important}
+:global(html.dark) .modal [class*="text-slate-"],
+:global(html.dark) .modal [class*="text-[#021231]"]{color:#e3ebf7!important}
+:global(html.dark) .modal [class*="bg-amber-50"]{background:#342b16!important;color:#ffe6ad!important}
+:global(html.dark) .modal [class*="bg-emerald-50"]{background:#13342c!important;color:#d3ffe7!important}
+:global(html.dark) .modal [class*="bg-rose-50"],
+:global(html.dark) .modal [class*="bg-red-50"]{background:#421c29!important;color:#ffdae1!important}
+:global(html.dark) .modal [class*="text-rose-"],
+:global(html.dark) .modal [class*="text-red-"]{color:#ffbdc6!important}
+:global(html.dark) .modal [class*="text-emerald-700"],:global(html.dark) .modal [class*="text-emerald-800"]{color:#9df4c8!important}
+:global(html.dark) .modal button[type="submit"]{color:#021231!important}
+:global(html.dark) .modal input::placeholder,:global(html.dark) .modal textarea::placeholder{color:#9fafc8!important}
+@media(max-width:420px){.modal{padding:18px!important}.modal [aria-pressed]{min-height:68px}.modal [class*="text-[10px]"]{font-size:11px}}

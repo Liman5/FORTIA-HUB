@@ -8,7 +8,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { notifyUser } from "@/lib/services/notifyUser";
 
-import { assertCenterAccess, requireActorUser } from "@/lib/server/writeAuthorization";
+import { WriteError, assertCenterAccess, requireActorUser } from "@/lib/server/writeAuthorization";
 
 import { uuidOrNull } from "@/lib/validation/common";
 import type { WriteHandlerContext } from "../types";
@@ -20,6 +20,7 @@ export async function handleCentersAction(
   const { auth, data } = context;
   switch (action) {
     case "create-training-center": {
+        if(!auth.isAdmin&&requireActorUser(auth).kycStatus!=="approuve")throw new WriteError(403,"Vérification professionnelle requise pour créer votre centre.");
         const centerName = data.centerName || "Centre de Formation";
         // UN COMPTE = UN SEUL CENTRE : si l'utilisateur possède déjà un centre,
         // on renvoie celui-ci au lieu d'en créer un doublon (c'est ce qui faisait

@@ -6,6 +6,7 @@ import { assertIsolatedTestEnvironment, assertTestServerIsolation } from "./guar
 // ============================================================
 
 import path from "node:path";
+import {randomUUID} from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 import { PrismaClient } from "@prisma/client";
@@ -237,6 +238,10 @@ try {
       applicantType: "freelance",
       applicantId: owner.id,
       applicantName: "Test KYC",
+      firstName:"Test",lastName:"Fixture",phone:"+22890000000",country:"Togo",address:"Fixture address",idExpirationDate:"2099-01-01",
+      idRectoUrl:"kyc-documents/kyc-"+owner.id+"-"+randomUUID()+"/recto.png",
+      idVersoUrl:"kyc-documents/kyc-"+owner.id+"-"+randomUUID()+"/verso.png",
+      selfieUrl:"kyc-documents/kyc-"+owner.id+"-"+randomUUID()+"/selfie.png",
       documentType: "CNI",
       documentNumber: "TEST-1234",
       email: owner.email,
@@ -392,7 +397,7 @@ try {
     { applicantType: "freelance", firstName: "Test", lastName: "KYC" },
     { cookie: owner.token }
   );
-  check(kycSubmit.status === 200, "membre dépose son propre KYC", kycSubmit.text);
+  check(kycSubmit.status === 400, "dossier incomplet refusé", kycSubmit.text);
   if (kycSubmit.json?.id) state.kyc.push({ id: kycSubmit.json.id });
 
   console.log("\n=== 4. Finance, retraits, commissions ===");
@@ -463,28 +468,14 @@ try {
   );
   check(ownNotification.status === 200, "destinataire lit sa notification", ownNotification.text);
 
-  console.log("\n=== 6. Candidature vendeur : double approbation ===");
-  const vendorApp = await api("submit-vendor-app", {
-    storeName: `Candidature ${tag}`,
-    applicantName: "Candidat Test",
-    email: `${tag}-candidat@example.invalid`,
-    phone: "+22890000000",
-  });
-  check(vendorApp.status === 200, "candidature vendeur publique acceptée", vendorApp.text);
-  if (vendorApp.json?.id) state.vendorApps.push({ id: vendorApp.json.id });
-  const approveVendor = await api(
-    "approve-vendor-app",
-    { id: vendorApp.json?.id },
-    { cookie: contentAdmin.token }
-  );
-  check(approveVendor.status === 200, "admin contenu approuve la candidature", approveVendor.text);
-  const approveVendorAgain = await api(
-    "approve-vendor-app",
-    { id: vendorApp.json?.id },
-    { cookie: contentAdmin.token }
-  );
-  check(approveVendorAgain.status === 409, "seconde approbation refusée", approveVendorAgain.text);
-  if (approveVendor.json?.storeId) state.stores.push({ id: approveVendor.json.storeId });
+  console.log("\n=== 6. Ouverture de boutique et vérification ===");
+  const vendorApp=await api("submit-vendor-app",{storeName:"Fixture boutique",storeCategory:"Digital"});
+  check(vendorApp.status===401,"activation anonyme refusée",vendorApp.text);
+  const unverified=await api("submit-vendor-app",{storeName:"Fixture boutique",storeCategory:"Digital"},{cookie:other.token});
+  check(unverified.status===403,"activation sans KYC refusée",unverified.text);
+  const already=await api("submit-vendor-app",{storeName:"Fixture boutique",storeCategory:"Digital"},{cookie:owner.token});
+  check(already.status===409,"un compte vérifié ne duplique pas sa boutique",already.text);
+
 
   console.log("\n=== 7. Fuites de contenus payants ===");
   const anonymousMarket = await get("/api/marketplace");

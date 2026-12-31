@@ -12,6 +12,13 @@ import { useAppStore } from "@/lib/store/AppStore";
 import { useTheme } from "@/lib/store/ThemeProvider";
 import { isNativeAndroid } from "@/lib/services/nativePush";
 import {
+  beginNativeForegroundLaunch,
+  launchResolutionMs,
+  nativeLaunchDeadline,
+  nativeLaunchExpiredEvent,
+  releaseNativeLaunch,
+} from "@/lib/services/nativeCampaignLaunch";
+import {
   channels,
   due,
   eligible,
@@ -89,6 +96,8 @@ export function CampaignRuntime({ children }: { children: React.ReactNode }) {
   const initial = useRef(path);
   const native = useRef(false);
   const launchPending = useRef(true);
+  const launchDeadline = useRef(0);
+  const campaignReadyAt = useRef(0);
   const dialog = useRef<HTMLDialogElement>(null);
   const blocked =
     isKycModalOpen || isVendorApplicationModalOpen || isAdminAuthModalOpen;
@@ -106,48 +115,59 @@ export function CampaignRuntime({ children }: { children: React.ReactNode }) {
   }
   useLayoutEffect(() => {
     let dead = false;
+    let request = 0;
     let timeout: ReturnType<typeof setTimeout> | undefined;
     native.current = isNativeAndroid();
+    function completeLaunch() {
+      clearTimeout(timeout);
+      launchPending.current = false;
+      storage(true, "opened", "1");
+      setSplash(false);
+      setTick(Date.now());
+    }
     function beginLaunch(warm: boolean) {
       clearTimeout(timeout);
+      // Invalidate any unfinished request from an earlier opening.
+      ++request;
       initial.current = warm ? location.pathname : initial.current;
       const safe = target(initial.current === "/home" ? "/" : initial.current);
-      launchPending.current = safe;
-      if (!safe) {
-        storage(true, "opened", "1");
-        setSplash(false);
+      if (warm) storage(true, "opened", "");
+      // Never show a late launch over a page whose bounded pre-hydration
+      // cover already expired, or on a normal same-session document reload.
+      launchDeadline.current = native.current
+        ? safe && (warm || !storage(true, "opened"))
+          ? warm ? beginNativeForegroundLaunch() : nativeLaunchDeadline()
+          : 0
+        : Date.now() + launchResolutionMs;
+      // On a warm Android opening, MainActivity keeps its native logo over
+      // the web view for 650 ms. Do not consume the campaign duration beneath it.
+      campaignReadyAt.current = native.current && warm ? Date.now() + 650 : 0;
+      launchPending.current = safe && launchDeadline.current > Date.now();
+      if (!launchPending.current) {
+        if (native.current) releaseNativeLaunch();
+        completeLaunch();
         return;
       }
-      // Native Android already supplies one real launch logo. Its warm starts
-      // receive a dedicated lifecycle event, not every permission/focus change.
-      if (warm) storage(true, "opened", "");
-      if (!native.current && !storage(true, "opened")) setSplash(true);
-      timeout = setTimeout(() => {
-        setSplash(false);
-        launchPending.current = false;
-        storage(true, "opened", "1");
-        setTick(Date.now());
-      }, 2400);
+      if (!storage(true, "opened")) setSplash(true);
+      timeout = setTimeout(completeLaunch, Math.min(
+        launchResolutionMs, launchDeadline.current - Date.now(),
+      ));
     }
     resume(Number(storage(true, "idle") || 30));
     beginLaunch(false);
     async function load() {
       if (document.hidden) return;
+      const current = ++request;
       try {
         const res = await fetch("/api/campaigns", {
           signal: AbortSignal.timeout(2200),
         });
         if (!res.ok) throw Error();
         const data = settings.parse(await res.json());
-        if (dead) return;
-        if (document.hidden) return;
-
+        if (dead || current !== request || document.hidden) return;
         setConfig(data);
       } catch {
-        if (!dead) {
-          setSplash(false);
-          launchPending.current = false;
-        }
+        if (!dead && current === request && launchPending.current) completeLaunch();
       }
     }
     void load();
@@ -189,6 +209,7 @@ export function CampaignRuntime({ children }: { children: React.ReactNode }) {
       void load();
     }
     window.addEventListener("fortia:native-foreground", nativeForeground);
+    window.addEventListener(nativeLaunchExpiredEvent, completeLaunch);
     document.addEventListener("visibilitychange", visibility);
     window.addEventListener("pagehide", hide);
     window.addEventListener("pageshow", visibility);
@@ -198,6 +219,7 @@ export function CampaignRuntime({ children }: { children: React.ReactNode }) {
       clearInterval(refresh);
 
       window.removeEventListener("fortia:native-foreground", nativeForeground);
+      window.removeEventListener(nativeLaunchExpiredEvent, completeLaunch);
       document.removeEventListener("visibilitychange", visibility);
       window.removeEventListener("pagehide", hide);
       window.removeEventListener("pageshow", visibility);
@@ -256,6 +278,8 @@ export function CampaignRuntime({ children }: { children: React.ReactNode }) {
     }
     if (
       !launchPending.current ||
+      Date.now() >= launchDeadline.current ||
+      (native.current && !nativeLaunchDeadline()) ||
       storage(true, "opened") ||
       path !== initial.current ||
       !candidate ||
@@ -277,10 +301,12 @@ export function CampaignRuntime({ children }: { children: React.ReactNode }) {
     }, 1600);
     Promise.all([
       image.decode(),
-      new Promise((resolve) => setTimeout(resolve, 300)),
+      new Promise((resolve) => setTimeout(resolve, Math.max(300, campaignReadyAt.current - Date.now()))),
     ])
       .then(() => {
-        if (cancelled || !launchPending.current || document.hidden) return;
+        if (cancelled || !launchPending.current || document.hidden ||
+            Date.now() >= launchDeadline.current ||
+            (native.current && !nativeLaunchDeadline())) return;
         clearTimeout(timer);
         done();
         if (!candidate.end || Date.parse(candidate.end) > Date.now())
@@ -356,7 +382,13 @@ export function CampaignRuntime({ children }: { children: React.ReactNode }) {
       window.removeEventListener("keydown", key);
     };
   }, [show, !!active, launch]);
-  const full = splash || launch;
+  // Native uses the same pre-paint cover through the decision. Release it
+  // only after React has committed either the real campaign or the content.
+  // There is no second web logo on top of the native startup image.
+  useLayoutEffect(() => {
+    if (native.current && !launchPending.current) releaseNativeLaunch();
+  }, [splash, show]);
+  const full = launch || (splash && !native.current);
   const startupColor = full ? (splash ? "#041b39" : active?.c.background ?? "#041b39") : null;
   useLayoutEffect(() => {
     setStatusBarColor(startupColor);

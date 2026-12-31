@@ -1,3 +1,4 @@
+import { professionalVerification } from "@/lib/data/professionalKyc";
 import {walletDestination} from "@/lib/data/walletPayout";
 import {livePaymentsEnabled} from "@/lib/modules/payments/providerMode";
 import {hasWallet} from "@/lib/data/professionalWorkspace";
@@ -65,7 +66,7 @@ export const GET = withApiRoute(async (req) => {
   if (!ownerId) throw unauthorizedError();
   const u = await prisma.user.findUnique({
     where: { id: ownerId },
-    select: { id: true, name: true, email: true, kycStatus: true, isActive: true, accountStatus: true },
+    select: { id: true, name: true, email: true, kycStatus: true, isActive: true, accountStatus: true, accountType:true, kycSubmissions:{select:{applicantType:true,status:true},orderBy:{submittedAt:"desc"}} },
   });
   if (!u || (!target && (!u.isActive || u.accountStatus !== "active"))) throw unauthorizedError();
   await enforceRateLimit("academyProgress", req, u.id);
@@ -103,7 +104,7 @@ export const GET = withApiRoute(async (req) => {
   ]);
   if(!target&&!hasWallet(stores,centers,courses.length)){
     if(params.get("view")==="wallet")throw forbiddenError();
-    return reply({name:u.name,kyc:false,rate:config?.fcfaRate,stores:[],centers:[],storage:{capacity:0,used:0,products:0,retained:0,files:0},counts:{product:0,course:0,students:0},rows:[],publications:[]});
+    return reply({name:u.name,kyc:professionalVerification(u,u.kycSubmissions).status==="approuve",rate:config?.fcfaRate,stores:[],centers:[],storage:{capacity:0,used:0,products:0,retained:0,files:0},counts:{product:0,course:0,students:0},rows:[],publications:[]});
   }
   const storeIds = stores.map((s) => s.id);
   const products = await prisma.product.findMany({
@@ -364,7 +365,7 @@ export const GET = withApiRoute(async (req) => {
         .map(({ id, title }) => ({ id, title, kind: "Formation" })),
     ],
     name: u.name,
-    kyc: u.kycStatus === "approuve",
+    kyc: professionalVerification(u,u.kycSubmissions).status==="approuve",
     rate: resolveMoneyConfig(config).rate,
     withdrawalsEnabled: livePaymentsEnabled(),
     stores: stores.map((s, i) => ({ id:s.id,name:s.name,status:s.status, available: balances[i].available, reconciliationRequired: balances[i].reconciliationRequired, historicalExcluded: balances[i].historicalExcluded, ...(!target&&params.get("view")==="wallet"?{destination:walletDestination(s.payoutInfo)}:{}) })),

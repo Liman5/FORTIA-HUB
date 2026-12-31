@@ -35,6 +35,7 @@ export async function handleMarketplaceAction(
 
   switch (action) {
     case "create-product": {
+      if(!auth.isAdmin&&requireActorUser(auth).kycStatus!=="approuve")throw new WriteError(403,"Vérifiez votre identité professionnelle avant de créer un produit.");
       // Un vendeur ne peut publier que dans SA boutique (admin : ciblage libre).
       const storeRef = data.storeId || data.storeName;
       let store: ProductStoreRef | null = storeRef
@@ -59,6 +60,7 @@ export async function handleMarketplaceAction(
     }
 
     case "update-product": {
+      if(!auth.isAdmin&&requireActorUser(auth).kycStatus!=="approuve"&&data.isPublished===true)throw new WriteError(403,"Vérification professionnelle requise.");
       const product=await assertProductAccess(auth, data.id);
       if(!auth.isAdmin && data.downloadUrl!==undefined && !allowsProductDelivery(data.downloadUrl,requireActorUser(auth).id,product.id,product.downloadUrl))throw new WriteError(403,"Fichier livrable non autorisé : importez votre propre fichier.");
       const id = await updateProductRecord(String(data.id), data, {

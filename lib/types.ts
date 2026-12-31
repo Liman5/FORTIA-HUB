@@ -412,6 +412,8 @@ export interface UserProfile {
   badge: BadgeType;
   twoFactorEnabled?: boolean;
   kycStatus: 'non_soumis' | 'en_attente' | 'approuve' | 'rejete';
+  verificationKind?: 'freelance' | 'enterprise' | null;
+  verificationCompanyName?: string;
   deletionRequestedAt?: string;
   deletionScheduledFor?: string;
   enrolledCourseIds: string[];
