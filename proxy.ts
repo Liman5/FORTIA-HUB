@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { jwtVerify } from "jose";
+import { assistanceMessagesHref } from "./lib/shared/fortiaAssistance";
 
 /**
  * FORTIA HUB — Proxy de protection des pages privées (Next.js 16).
@@ -30,6 +31,11 @@ export async function proxy(req: NextRequest) {
     const next = reader && lesson && lesson.length <= 128
       ? req.nextUrl.pathname + "?" + new URLSearchParams({ lesson }).toString()
       : req.nextUrl.pathname;
+    if(req.nextUrl.pathname==="/messages" && req.nextUrl.searchParams.get("section")==="assistance"){
+      loginUrl.search="";
+      loginUrl.searchParams.set("next",assistanceMessagesHref(req.nextUrl.searchParams));
+      return NextResponse.redirect(loginUrl);
+    }
     const thread = req.nextUrl.pathname === "/messages" ? req.nextUrl.searchParams.get("c") : null;
     if (reader || thread) loginUrl.search = "";
     if (thread && /^[a-z0-9_-]{1,128}$/i.test(thread)) {
@@ -40,11 +46,11 @@ export async function proxy(req: NextRequest) {
     const privateProtection = /^\/(formation-accompagnee|assistance|instructor\/protection)(?:\/|$)/.test(req.nextUrl.pathname);
     if (privateProtection) {
       const params = new URLSearchParams();
-      const names = req.nextUrl.pathname.startsWith("/assistance") ? ["c", "enrollmentId", "dispute"] :
+      const names = req.nextUrl.pathname.startsWith("/assistance") ? ["c", "case", "enrollmentId", "dispute", "courseId", "purchaseIssue"] :
         req.nextUrl.pathname.startsWith("/instructor/protection") ? ["courseId"] : [];
       for (const key of names) {
         const value = req.nextUrl.searchParams.get(key);
-        if (value && (key === "dispute" ? value === "1" : /^[a-z0-9_-]{1,128}$/i.test(value))) params.set(key, value);
+        if (value && ((key === "dispute" || key === "purchaseIssue") ? value === "1" : /^[a-z0-9_-]{1,128}$/i.test(value))) params.set(key, value);
       }
       loginUrl.search = "";
       loginUrl.searchParams.set("next", req.nextUrl.pathname + (params.size ? "?" + params.toString() : ""));

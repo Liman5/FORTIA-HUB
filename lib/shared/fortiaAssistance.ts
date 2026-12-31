@@ -15,6 +15,8 @@ export type AssistanceCase = {
   category: AssistanceCategory;
   subject: string;
   enrollmentId: string | null;
+  purchaseCourseId?: string | null;
+  purchaseOrderId?: string | null;
   status: "open" | "closed";
   role: AssistanceRole;
   lastSenderRole: AssistanceRole;
@@ -50,4 +52,20 @@ export function isAssistanceId(value: unknown): value is string {
 }
 export function isAssistanceMime(value: unknown): value is AssistanceMime {
   return typeof value === "string" && (ASSISTANCE_MIME_TYPES as readonly string[]).includes(value);
+}
+
+/** One private messaging surface, separate data channels and safe legacy URLs. */
+export function assistanceMessagesHref(source?:Pick<URLSearchParams,"get">) {
+  const params=new URLSearchParams({section:"assistance"});
+  if(source){
+    const candidate=source.get("c")||source.get("case");
+    if(isAssistanceId(candidate))params.set("c",candidate.toLowerCase());
+    const enrollment=source.get("enrollmentId");
+    if(isAssistanceId(enrollment))params.set("enrollmentId",enrollment.toLowerCase());
+    if(source.get("dispute")==="1")params.set("dispute","1");
+    const course=source.get("courseId");
+    if(isAssistanceId(course)&&source.get("purchaseIssue")==="1"){params.set("courseId",course.toLowerCase());params.set("purchaseIssue","1");}
+    if(source.get("new")==="1")params.set("new","1");
+  }
+  return "/messages?"+params.toString();
 }

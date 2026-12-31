@@ -41,6 +41,15 @@ export async function restoreContent(
   target: ModerationTarget,
   targetId: string
 ): Promise<void> {
+  if(target==="course"){
+    await prisma.$transaction(async tx=>{
+      await tx.$queryRaw`SELECT id FROM courses WHERE id::text=${targetId} FOR UPDATE`;
+      const policy=await tx.platformConfig.findUnique({where:{key:"academy:policy:"+targetId},select:{value:true}});
+      const liveOnly=(policy?.value as {baseAvailable?:boolean}|null)?.baseAvailable===false;
+      await tx.course.update({where:{id:targetId},data:{moderationStatus:"ok",moderationReason:"",moderationAt:null,fundsFrozen:false,appealStatus:"reviewed",isPublished:!liveOnly}});
+    });
+    return;
+  }
   await updateTarget(target, targetId, {
     moderationStatus: "ok",
     moderationReason: "",

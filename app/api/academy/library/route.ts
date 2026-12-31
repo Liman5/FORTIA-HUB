@@ -20,8 +20,8 @@ const {course,state,title,lesson,position,watched}=parsed.data;
 const access=await assertCourseAccess(u.id,course);
 if(state==="hidden"&&title!==access.course.title)throw forbiddenError();
 if(state==="position"&&(!lesson||position===undefined||!await prisma.courseLesson.findFirst({where:{id:lesson,chapter:{courseId:course}},select:{id:true}})))throw forbiddenError();
-if(access.hybridEnrollmentId&&state!=="position")throw forbiddenError("Gérez cette inscription dans Fortia Protection.");
-const key=state==="position"?(access.hybridEnrollmentId?"academy:position:protection:"+access.hybridEnrollmentId+":"+lesson:"academy:position:"+u.id+":"+course+":"+lesson):"academy:library:"+u.id+":"+course;
+if((access.hybridEnrollmentId||access.pilotPaymentId)&&state!=="position")throw forbiddenError("Gérez cette inscription dans Fortia Protection.");
+const key=state==="position"?(access.pilotPaymentId?"academy:position:sandbox:"+access.pilotPaymentId+":"+lesson:access.hybridEnrollmentId?"academy:position:protection:"+access.hybridEnrollmentId+":"+lesson:"academy:position:"+u.id+":"+course+":"+lesson):"academy:library:"+u.id+":"+course;
 const value=state==="position"?{position:position!,watched:watched||0,at:Date.now()}:state;
 await prisma.platformConfig.upsert({where:{key},create:{key,value},update:{value}});
 return reply({success:true})

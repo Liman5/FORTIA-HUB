@@ -12,7 +12,7 @@
 import { prisma } from "@/lib/prisma";
 import { ownedProductsWhere } from "@/lib/server/ownership";
 import { AppError } from "@/lib/server/errors";
-import { hasEntitlement } from "@/lib/modules/payments/entitlements";
+import { effectiveEntitlement,isSandboxEntitlement } from "@/lib/modules/payments/entitlements";
 import { notifyUser } from "@/lib/services/notifyUser";
 import {
   cleanComment,
@@ -107,15 +107,13 @@ export async function hasPurchasedTarget(
   type: ReviewTargetType,
   targetId: string
 ): Promise<boolean> {
-  try {
-    if (await hasEntitlement(userId, type, targetId)) return true;
-  } catch {
-    // Repli ci-dessous
-  }
+  const grant=await prisma.entitlement.findUnique({where:{userId_resourceType_resourceId:{userId,resourceType:type,resourceId:targetId}}});
+  if(grant)return await effectiveEntitlement(grant)&&!await isSandboxEntitlement(grant);
   const order = await prisma.marketplaceOrder.findFirst({
     where: {
       buyerUserId: userId,
       status: "Paye",
+      payments:{none:{provider:"sandbox"}},
       OR: [
         { items: { some: { itemType: type, resourceId: targetId } } },
         ...(type === "product" ? [{ productId: targetId }] : []),

@@ -1,10 +1,11 @@
 import {asset,type Media,type Asset,type kinds} from "@/lib/data/studio";
 import type {Question} from "@/components/learning/QuizBuilder";
+import type {Offer} from "@/components/learning/protection/instructorModel";
 import type {Pedagogy} from "@/lib/data/pedagogy";
 export type LocalFile=Asset&{file:File}
 export type Lesson={id:string;title:string;seconds:number;kind:typeof kinds[number];text:string;local?:LocalFile;existing?:boolean}
 export type Chapter={id:string;title:string;lessons:Lesson[]}
-export type Draft={id:string;owner:string;center:string;course?:string;modified:number;step:number;title:string;category:string;categoryLabel:string;description:string;fullDescription:string;level:string;objectives:string[];price:string;free:boolean;original?:number;originalXof?:string;cover?:LocalFile;demo?:LocalFile;image:string;removeDemo?:boolean;policy:Pedagogy;chapters:Chapter[];quiz:Question[];protection?:"keep"|"remove"|"set";version?:string}
+export type Draft={id:string;owner:string;center:string;course?:string;modified:number;step:number;title:string;category:string;categoryLabel:string;description:string;fullDescription:string;level:string;objectives:string[];price:string;free:boolean;original?:number;originalXof?:string;cover?:LocalFile;demo?:LocalFile;image:string;removeDemo?:boolean;policy:Pedagogy;chapters:Chapter[];quiz:Question[];protection?:"keep"|"remove"|"set";version?:string;accompaniedOffers?:Offer[];offersDirty?:boolean;savedBaseCourseId?:string;savedBasePublish?:boolean}
 export function files(d:Draft){return [d.cover,d.demo,...d.chapters.flatMap(c=>c.lessons.map(l=>l.local))].filter((a):a is LocalFile=>!!a)}
 export async function selectMedia(file:File,kind:Media):Promise<LocalFile>{
  let seconds=0;

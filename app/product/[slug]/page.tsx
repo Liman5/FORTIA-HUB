@@ -105,8 +105,7 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
     !!admin ||
     isOwner ||
     (Number(product.price) === 0 && product.isPublished) ||
-    entitled ||
-    (!!viewer?.id && (viewer.purchasedProductIds || []).includes(product.id));
+    entitled;
 
   let features: string[] = [];
   try {

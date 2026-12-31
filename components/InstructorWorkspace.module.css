@@ -122,3 +122,13 @@
 :global(html.light) .embedded .heroState { color:var(--studio-muted); background:var(--studio-soft); border-color:var(--studio-line); }
 :global(html.light) .embedded .heroState[data-status=active] { color:var(--studio-ok); background:#e7f6ed; border-color:#cce7d7; }
 :global(html.light) .embedded .heroSecondary { color:var(--studio-ink); background:var(--studio-soft); border-color:var(--studio-line); }
+
+/* Leave room for filters, metadata, action targets and the insights card. */
+.listControls{gap:12px;margin-block:4px}
+.listControls label{gap:8px}
+.courseRow{gap:12px;padding:clamp(12px,2.5vw,17px);border-radius:14px;align-items:start}
+.courseRow h3{margin-block:7px;font-size:1.04rem;line-height:1.35}
+.courseActions{gap:9px;align-items:center;margin-top:2px}
+.courseActions :is(button,a){min-height:42px;padding:9px 12px;font-size:.84rem;border-radius:10px}
+.courseActions a{white-space:normal;text-align:left}
+@media(max-width:30rem){.listControls{display:grid;grid-template-columns:1fr}.courseActions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.courseActions>a{grid-column:auto}.courseActions .danger{grid-column:1/-1;justify-content:center}.courseActions :is(button,a){font-size:.8rem;justify-content:center;padding:9px 7px}.courseActions svg{width:16px;height:16px}}

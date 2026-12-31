@@ -13,6 +13,7 @@ const root=path.resolve(__dirname,"..");
    if(p==="/admin")return r.fulfill({contentType:"text/html",body:'<!doctype html><html class="'+theme+'"><meta name=viewport content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}body{margin:8px;font:16px Arial}'+css+'</style><div id=root></div><script src=/fixture.js></script>'});
    if(p==="/fixture.js")return r.fulfill({contentType:"application/javascript",body:js});
    if(p==="/api/admin/session")return r.fulfill({contentType:"application/json",body:JSON.stringify({isAdmin:true,admin:{id:actor,role:"general"}})});
+   if(p==="/api/admin/internal-sandbox")return r.fulfill({status:403,json:{error:"Réservé au superadministrateur."}});
    if(p==="/api/admin/protection"){
     if(fail)return r.fulfill({status:403,contentType:"application/json",body:JSON.stringify({error:"Accès refusé."})});
     if(r.request().method()==="POST"){

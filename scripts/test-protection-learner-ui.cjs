@@ -9,10 +9,11 @@ import React from "react";
 import {createRoot} from "react-dom/client";
 import {CourseDetail} from "./components/pages/CourseDetail";
 import {ProtectionEnrollmentDetailPage,ProtectionEnrollmentListPage} from "./components/protection/ProtectionEnrollment";
+import {PurchaseDisputeLink} from "./components/learning/PurchaseDisputeLink";
 import {ProtectionLibraryLink} from "./components/protection/ProtectionLibraryLink";
 const course={id:"c1",slug:"c1",title:"Formation Web",categoryLabel:"Développement web",description:"Développez vos compétences.",fullDescription:"Objectifs du cours.",level:"Débutant",durationHours:4,lessonsCount:2,price:15,rating:4.5,reviewsCount:2,studentsCount:3,image:"",badge:"",instructorName:"Formateur test",instructorRole:"Développeur",instructorAvatar:"",outcomes:["Créer une page"],chapters:[{id:"1",title:"Module 1",lessons:[{id:"l1",title:"Introduction",duration:"10 min",type:"video"}]}],contact:false,quizCount:1,certificate:true};
-const p=location.pathname;
-createRoot(document.getElementById("root")).render(p==="/library"?<ProtectionLibraryLink owner="learner"/>:p.startsWith("/course/")?<CourseDetail course={course} hasAccess={false} isLoggedIn={!location.search.includes("guest")}/>:p.endsWith("/e1")?<ProtectionEnrollmentDetailPage id="e1"/>:<ProtectionEnrollmentListPage/>);
+const p=location.pathname;const direct=location.search.includes("directOnly");
+createRoot(document.getElementById("root")).render(p==="/course/reader"?<PurchaseDisputeLink courseId="33333333-3333-4333-8333-333333333333" accountId="learner"/>:p==="/library"?<ProtectionLibraryLink owner="learner"/>:p.startsWith("/course/")?<CourseDetail course={{...course,baseAvailable:!direct,chapters:direct?[]:course.chapters,quizCount:direct?0:course.quizCount,certificate:!direct}} hasAccess={false} isLoggedIn={!location.search.includes("guest")}/>:p.endsWith("/e1")?<ProtectionEnrollmentDetailPage id="e1"/>:<ProtectionEnrollmentListPage/>);
 `;
 const mocks={
  "next/navigation":'export function useRouter(){return {back(){history.back()},push(path){window.location.assign(path)}}}',
@@ -29,6 +30,7 @@ const s1={id:"s1",title:"Bases HTML",objective:"Créer une page",weekday:1,local
 const s2={...s1,id:"s2",title:"Projet final",objective:"Publier un projet",weekday:3,localTime:"15:00",installment:2};
 const offer={id:"o1",version:7,courseId:"c1",mode:"hybrid",title:"Formule hybride premium",description:"Supports et suivi en direct",priceFcfa:60001,platform:"google_meet",active:true,releasePolicy:"completion",sessions:[s1,s2]};
 const live={...offer,id:"o2",title:"Formule directe",mode:"live",platform:"zoom",priceFcfa:40000,releasePolicy:"milestones"};
+const liveLater={...live,id:"o3",title:"Direct du soir",priceFcfa:25000,sessions:[{...s1,weekday:5,localTime:"17:30"},{...s2,weekday:6,localTime:"17:30"}]};
 const baseEnrollment=()=>({id:"e1",courseId:"c1",courseTitle:"Formation Web",courseSlug:"c1",learnerId:"learner",teacherId:"teacher",role:"learner",mode:"hybrid",title:offer.title,description:offer.description,platform:offer.platform,totalFcfa:60001,progress:0,mutualProgress:0,autoConfirmedCount:0,status:"awaiting_payment",installments:[{number:1,amountFcfa:30001,status:"unpaid",releasedFcfa:0,refundedFcfa:0,feeFcfa:0},{number:2,amountFcfa:30000,status:"unpaid",releasedFcfa:0,refundedFcfa:0,feeFcfa:0}],sessions:[{...s1,startAt:"2027-01-04T10:30:00Z",endAt:"2027-01-04T12:00:00Z"},{...s2,startAt:"2027-01-06T15:00:00Z",endAt:"2027-01-06T16:30:00Z"}],sandboxEnabled:true,sandbox:true,scheduleConfirmed:false,releasePolicy:"completion",payableInstallment:1});
 const link1="https://meet.google.com/test-one";
 const link2="https://meet.google.com/test-two";
@@ -44,13 +46,14 @@ const prefix="/api/academy/protection";
     for (const [width,dark,native] of [[320,false,false],[320,true,true],[390,false,true],[390,true,false],[430,true,true],[1280,false,false]]) {
       const page=await browser.newPage({viewport:{width,height:844},reducedMotion:"reduce"});
       const errors=[];page.on("pageerror",error=>errors.push(String(error)));
-      let current=baseEnrollment(),requests=[],feature=true,sandbox=true,wrongAccount=false;
+      let current=baseEnrollment(),requests=[],feature=true,sandbox=true,wrongAccount=false,directOnly=false,purchaseEligible=false;
       await page.route("https://**/*",async route=>{
         const url=new URL(route.request().url());
         if(url.origin!==base)return route.abort();
         const response=v=>route.fulfill({contentType:"application/json",body:JSON.stringify(v)});
         if(url.pathname==="/fixture.js")return route.fulfill({contentType:"text/javascript",body:js});
-        if(url.pathname===prefix+"/offers")return response({enabled:feature,sandboxEnabled:sandbox,offers:feature?[offer,live]:[]});
+        if(url.pathname==="/api/assistance/cases"){assert.equal(url.searchParams.get("purchaseIssue"),"1");return response({success:true,data:{purchaseEligible}});}
+        if(url.pathname===prefix+"/offers")return response({enabled:feature,sandboxEnabled:sandbox,baseAvailable:!directOnly,offers:feature?(directOnly?[live,liveLater]:[offer,live,liveLater]):[]});
         if(url.pathname===prefix+"/enrollments"){
           if(route.request().method()==="POST"){requests.push(route.request().postDataJSON());return response({enrollment:current});}
           if(url.searchParams.get("summary")==="1")return response({enabled:feature,sandboxEnabled:sandbox,learnerCount:feature?1:0});
@@ -82,6 +85,9 @@ const prefix="/api/academy/protection";
       await page.getByRole("heading",{name:"Choisissez votre formule"}).waitFor();
       assert.ok(await page.getByRole("button",{name:"Ajouter au panier"}).isVisible());
       assert.equal(await page.locator('a[href*="meet.google"]').count(),0);
+      await page.getByRole("radio",{name:/Direct du soir/}).check();
+      assert.ok(await page.getByText(/vendredi.*17 h 30/).first().isVisible());
+      assert.equal(await page.getByRole("radio",{name:/Direct du soir/}).getAttribute("type"),"radio");
       await page.getByRole("radio",{name:/Formule hybride premium/}).check();
       await page.getByText(/lundi.*10 h 30.*Africa\/Lome/).first().waitFor();
       assert.equal(await page.getByRole("button",{name:"Réserver cette formule (test)"}).isDisabled(),true);
@@ -90,6 +96,7 @@ const prefix="/api/academy/protection";
       await page.getByRole("checkbox").check();
       await page.getByRole("button",{name:"Réserver cette formule (test)"}).click();
       await page.getByRole("heading",{name:"Mon calendrier"}).waitFor();
+      assert.equal(await page.getByRole("button",{name:"Ouvrir un litige",exact:true}).count(),0);
       assert.deepEqual(requests[0],{offerId:"o1",version:7,acceptTerms:true});
       assert.equal(await page.locator('a[href*="meet.google"]').count(),0);
       assert.equal(await page.getByRole("progressbar",{name:"Progression des séances accompagnées"}).getAttribute("value"),"0");
@@ -99,6 +106,8 @@ const prefix="/api/academy/protection";
       assert.equal(await page.getByRole("link",{name:"Rejoindre la séance"}).count(),1);
       assert.equal(await page.getByRole("link",{name:"Rejoindre la séance"}).getAttribute("href"),link1);
       assert.deepEqual(requests.at(-1),{action:"sandbox_pay",installment:1});
+      assert.ok(await page.getByRole("button",{name:"Ouvrir un litige",exact:true}).isVisible());
+      await page.getByRole("button",{name:"Ouvrir un litige",exact:true}).click();await page.getByLabel("Motif du litige").waitFor();await page.getByRole("button",{name:"Annuler",exact:true}).click();
       assert.equal(await page.getByRole("progressbar",{name:"Progression des vidéos et supports"}).getAttribute("value"),"25");
       assert.equal(await page.getByRole("link",{name:"Vidéos et supports"}).getAttribute("href"),"/course/c1/learn");
       assert.equal(await page.getByRole("button",{name:"Confirmer la séance reçue"}).count(),0);
@@ -131,7 +140,7 @@ const prefix="/api/academy/protection";
       await page.getByRole("link",{name:"Rejoindre la séance"}).waitFor();
       assert.deepEqual(requests.at(-1),{action:"accept_reschedule",sessionId:"s2",proposalId:"2027-01-05T14:05:00Z"});
       await page.getByText("Historique des reports (1)").click();await page.getByText("Ancien créneau :",{exact:false}).waitFor();
-      await page.getByRole("button",{name:"Signaler un problème",exact:true}).click();
+      await page.getByRole("button",{name:"Ouvrir un litige pour cette séance",exact:true}).click();
       await page.getByLabel("Motif du litige").fill("La prestation annoncée manque.");
       await page.getByRole("button",{name:"Déclarer le litige"}).click();
       await page.getByRole("link",{name:"Suivre mon dossier d'assistance"}).waitFor();
@@ -169,6 +178,22 @@ const prefix="/api/academy/protection";
       assert.equal(await page.getByRole("heading",{name:"Choisissez votre formule"}).count(),0);
       await page.goto(base+"/library");await page.waitForTimeout(120);assert.equal(await page.getByRole("link",{name:/Mes formations accompagnées/}).count(),0);
       assert.ok(await overflow());assert.deepEqual(errors,[]);
+      // Direct-only catalogue entry stays fail-closed even when offers unavailable.
+      feature=false;directOnly=true;sandbox=true;
+      await page.goto(base+"/course/c1?directOnly");await page.getByText("Aucun créneau actuellement disponible à la réservation.",{exact:true}).waitFor();
+      assert.equal(await page.getByRole("button",{name:"Ajouter au panier"}).count(),0);
+      feature=true;await page.reload();
+      await page.getByRole("radio",{name:/Direct du soir/}).check();
+      assert.equal(await page.getByRole("radio",{name:/Formation à son rythme/}).count(),0);
+      assert.equal(await page.getByRole("button",{name:"Ajouter au panier"}).count(),0);
+      await page.getByRole("checkbox").check();await page.getByRole("button",{name:"Réserver cette formule (test)"}).click();
+      await page.getByRole("heading",{name:"Mon calendrier"}).waitFor();
+      assert.deepEqual(requests.at(-1),{offerId:"o3",version:7,acceptTerms:true});
+      assert.ok(await overflow());assert.deepEqual(errors,[]);
+      await page.goto(base+"/course/reader");await page.waitForTimeout(120);assert.equal(await page.getByRole("link",{name:"Ouvrir un litige"}).count(),0);
+      purchaseEligible=true;await page.reload();const purchaseCTA=page.getByRole("link",{name:"Ouvrir un litige"});await purchaseCTA.waitFor();
+      assert.match(await purchaseCTA.getAttribute("href"),/section=assistance&courseId=33333333-3333-4333-8333-333333333333&purchaseIssue=1/);
+      await page.context().setOffline(true);await purchaseCTA.waitFor({state:"detached"});await page.context().setOffline(false);
       success++;
       console.log(width,dark?"dark":"light",native?"Android":"web","PASS: offer, protected schedule, checkout disabled/legacy, installments, confirmation, dispute, reassignment, account isolation");
       await page.close();

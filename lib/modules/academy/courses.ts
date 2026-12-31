@@ -2,7 +2,7 @@
 // FORTIA HUB — SERVICE MÉTIER DES FORMATIONS (Phase 6)
 // ============================================================
 
-import { writePolicy } from "./pedagogy";
+import { readPolicy, writePolicy } from "./pedagogy";
 import {protectionCourseInUse} from "./protectionAccess";
 import { AppError } from "@/lib/server/errors";
 import { prisma } from "@/lib/prisma";
@@ -165,6 +165,7 @@ async function createQuizzes(
 export async function createCourseRecord(
   data: CourseWriteData,
 ): Promise<string> {
+  if(data.pedagogy?.baseAvailable===false)throw new AppError(409,"LIVE_ONLY_STUDIO","Créez une formation en direct depuis votre studio formateur.");
   const categoryId = await resolveCourseCategoryId(data.category);
   return prisma.$transaction(
     async (tx) => {
@@ -212,6 +213,8 @@ export async function createInstructorCourseRecord(
   input: InstructorCourseInput,transaction?:TransactionClient,assignedId?:string,
 ): Promise<string> {
   const { data } = input;
+  if(data.pedagogy?.baseAvailable===false&&(!assignedId||!input.centerId||data.isPublished!==false||!Number.isFinite(Number(data.price))||Number(data.price)<=0||data.chapters?.length||data.quiz?.length))
+    throw new AppError(409,"LIVE_ONLY_STUDIO","Créez le brouillon en direct dans le studio, puis publiez les créneaux.");
   const categoryId = await resolveCourseCategoryId(
     data.category || data.categoryId,transaction,
   );
@@ -259,6 +262,13 @@ export async function updateCourseRecord(
     (data.category ? await resolveCourseCategoryId(data.category,transaction) : undefined);
 
   const save=async(tx:TransactionClient)=>{
+      await tx.$queryRaw`SELECT id FROM courses WHERE id::text=${courseId} FOR UPDATE`;
+      const policy=await readPolicy(courseId,tx);
+      const isLiveOnly=policy.baseAvailable===false;
+      if(data.pedagogy?.baseAvailable!==undefined&&((data.pedagogy.baseAvailable===false)!==isLiveOnly))
+        throw new AppError(409,"COURSE_MODE_IMMUTABLE","Le type de programme ne peut pas être changé après la création.");
+      if(isLiveOnly&&(data.isPublished===true||data.chapters?.length||data.quiz?.length||data.price!==undefined&&(!Number.isFinite(Number(data.price))||Number(data.price)<=0)))
+        throw new AppError(409,"LIVE_ONLY_STUDIO","Utilisez les créneaux accompagnés pour publier la formation en direct.");
       const updated = await tx.course.update({
         where: { id: courseId },
         data: {
@@ -296,7 +306,7 @@ export async function updateCourseRecord(
       if (Array.isArray(data.quiz)) {
         await createQuizzes(tx, courseId, data.quiz);
       }
-      await writePolicy(tx, courseId, data.pedagogy);
+      await writePolicy(tx, courseId, isLiveOnly&&data.pedagogy!==undefined?{...policy,...data.pedagogy,baseAvailable:false}:data.pedagogy);
       return updated.id;
     };return transaction?save(transaction):prisma.$transaction(save,{timeout:30000});
 }

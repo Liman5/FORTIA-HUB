@@ -68,13 +68,14 @@ export function InstructorCourseList({ courses, rate, compact = false, onEdit, o
     </div> : visible.length === 0 ? <p className={styles.panel + " " + styles.muted} role="status">Aucune formation ne correspond à vos filtres.</p> :
       <div className={styles.courseList}>{visible.map(course => {
         const status = getStatus(course);
+        const directOnly=course.pedagogy?.baseAvailable===false;
         const isKnownPrice = course.price != null && Number.isFinite(Number(course.price)) && Number(course.price) >= 0;
         return <article key={course.id} className={styles.courseRow}>
           <Thumbnail source={course.image} />
           <div>
             <div className={styles.rowMeta}><span className={styles.eyebrow}>{course.categoryLabel || "Formation"}</span><span className={styles.badge} data-status={status}>{labels[status]}</span></div>
             <h3>{course.title || "Formation sans titre"}</h3>
-            <p className={styles.muted}>{[isKnownPrice ? formatDisplayPrice(Number(course.price), money) : "", Number.isFinite(course.lessonsCount) ? course.lessonsCount + (course.lessonsCount === 1 ? " leçon" : " leçons") : "", Number.isFinite(course.studentsCount) ? course.studentsCount + (course.studentsCount === 1 ? " inscription" : " inscriptions") : ""].filter(Boolean).join(" · ")}</p>
+            <p className={styles.muted}>{[isKnownPrice ? (directOnly?"Dès ":"")+formatDisplayPrice(Number(course.price), money) : "", directOnly?"En visioconférence":Number.isFinite(course.lessonsCount) ? course.lessonsCount + (course.lessonsCount === 1 ? " leçon" : " leçons") : "", Number.isFinite(course.studentsCount) ? course.studentsCount + (course.studentsCount === 1 ? " inscription" : " inscriptions") : ""].filter(Boolean).join(" · ")}</p>
           </div>
           <div className={styles.courseActions}>
             <button type="button" className={styles.secondary} onClick={() => onEdit(course)}><Pencil className={styles.icon} />Modifier</button>

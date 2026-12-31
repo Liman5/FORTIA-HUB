@@ -82,8 +82,10 @@ export async function startPayment(input: StartPaymentInput): Promise<StartPayme
     );
   }
 
+  if(provider.code==="sandbox"&&process.env.NODE_ENV==="production")
+    throw new PaymentError(403,"PILOT_ACCESS","Utilisez le parcours interne de paiement de test.");
   const mode=configuredProviderMode(provider.code);
-  if(mode==="unclassified" || (mode==="live" && !livePaymentsEnabled())) throw new PaymentError(503,"PAYMENT_MODE_NOT_AUTHORIZED","Mode de paiement non autorisé. Le mode réel doit être activé et vérifié explicitement.");
+  if(mode==="unclassified" || (mode==="live" && !livePaymentsEnabled()) || (mode==="sandbox"&&(livePaymentsEnabled()||process.env.NODE_ENV==="production"))) throw new PaymentError(503,"PAYMENT_MODE_NOT_AUTHORIZED","Mode de paiement non autorisé. Le mode réel doit être activé et vérifié explicitement.");
 
   const payment = await prisma.paymentTransaction.create({
     data: {

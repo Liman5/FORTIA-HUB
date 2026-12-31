@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { blankOffer, blankSession, fcfa, isoToLocalInput, localInputToIso, sessionInstallment, splitInstallments, toOfferPayload, validateOffer, validMeetingLink } from "../../components/learning/protection/instructorModel";
+import { blankOffer, blankSession, fcfa, isoToLocalInput, localInputToIso, sessionInstallment, splitInstallments, recurringSessions, toOfferPayload, validateOffer, validMeetingLink } from "../../components/learning/protection/instructorModel";
 
 test("editor uses one recurring template with distinct live and hybrid formulas", () => {
  const offer=blankOffer("live"),hybrid=blankOffer("hybrid");
@@ -26,4 +26,13 @@ test("reject invalid price, weekly time, duration, timezone and meeting suffix",
 });
 test("civil time round-trip and invalid date safeguards",()=>{
  const input="2027-01-05T09:15",iso=localInputToIso(input);assert.ok(iso.endsWith("Z"));assert.equal(isoToLocalInput(iso),input);assert.equal(localInputToIso("2027-02-31T09:15"),"");assert.equal(localInputToIso("invalid"),"");
+});
+
+test("weekly picker expands selected days chronologically, preserves prices on independent plans",()=>{
+ const slots=recurringSessions([5,1,4,1],"17:30",90,5,"https://zoom.us/j/123456","Africa/Lome");
+ assert.deepEqual(slots.map(s=>s.weekday),[1,4,5,1,4]);assert.deepEqual(slots.map(s=>s.title),["Séance 1","Séance 2","Séance 3","Séance 4","Séance 5"]);
+ assert.ok(slots.every(s=>s.localTime==="17:30"&&s.durationMinutes===90&&s.meetingUrl==="https://zoom.us/j/123456"));
+ assert.deepEqual(recurringSessions([1,2,3],"17:30",90,2,"https://zoom.us/j/123456","UTC"),[]);
+ assert.deepEqual(recurringSessions([],"17:30",90,2,"https://zoom.us/j/123456","UTC"),[]);
+ assert.deepEqual(recurringSessions([1],"17:30",90,101,"https://zoom.us/j/123456","UTC"),[]);
 });

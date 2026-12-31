@@ -1,5 +1,6 @@
 // Starts a dedicated in-memory database. Never loads .env.local nor real transport.
 import assert from "node:assert/strict";
+import {randomUUID} from "node:crypto";
 import {readFileSync} from "node:fs";
 import {PGlite} from "@electric-sql/pglite";
 import {PGLiteSocketServer} from "@electric-sql/pglite-socket";
@@ -10,6 +11,7 @@ try{
  await db.exec(`
  CREATE ROLE anon; CREATE ROLE authenticated;
  CREATE TABLE users(id text PRIMARY KEY,email text,is_active boolean,account_status text,is_demo boolean);
+ CREATE TABLE platform_config(id text PRIMARY KEY DEFAULT gen_random_uuid()::text,key text NOT NULL UNIQUE,value jsonb NOT NULL,description text NOT NULL DEFAULT '',updated_at timestamp NOT NULL DEFAULT now());
  CREATE TYPE notification_type AS ENUM ('info','success','warning');
  CREATE TABLE notifications(id text PRIMARY KEY,user_id text REFERENCES users(id),title text,message text,type notification_type,link_tab text,is_read boolean,is_global boolean,created_at timestamp);
  `);
@@ -40,7 +42,7 @@ try{
  process.env.FORTIA_PROTECTION_NOTIFICATIONS_ENABLED="false";
  for(const name of Object.keys(process.env))if(/^(RESEND_API_KEY|FIREBASE_|VAPID_)/.test(name))delete process.env[name];
  ({prisma}=await import("../lib/prisma.ts"));
- const {dispatchProtectionNotifications,enqueueProtectionEvent}=await import("../lib/server/protectionNotificationOutbox.ts");
+ const {dispatchProtectionNotifications,enqueueProtectionEvent,runProtectionNotifications}=await import("../lib/server/protectionNotificationOutbox.ts");
  const calls=[];
  const delivery={push:async(id,data,tag)=>{calls.push({channel:"push",id,data,tag});return{webpush:{sent:1,failed:0},fcm:{sent:1,failed:0}};},email:async(data)=>{calls.push({channel:"email",...data});return true;},emailConfigured:()=>true};
  const run=(iso,external=true)=>dispatchProtectionNotifications({now:new Date(iso),external,delivery});
@@ -84,6 +86,40 @@ try{
  delete process.env.CRON_SECRET;
  assert.equal((await GET(new Request("https://localhost/api/cron/fortia-protection"))).status,503);
  assert.equal((await prisma.$queryRaw`SELECT count(*)::int n FROM notifications WHERE user_id='stranger' OR is_global OR link_tab NOT LIKE 'protection:%'`)[0].n,0);
- console.log("Fortia Notification isolated PostgreSQL: PASS. Dedupe, recipient rules, 48h grace reminder, cron-auth and provider mocks; no production I/O.");
+ // A production-mode pilot only reaches explicitly enrolled test UUIDs.
+ process.env.NODE_ENV="test";
+ const [pilotLearner,pilotTeacher,unlisted]=[randomUUID(),randomUUID(),randomUUID()];
+ for(const id of [pilotLearner,pilotTeacher,unlisted])await db.query("INSERT INTO users VALUES($1,$2,true,'active',false)",[id,id+"@example.invalid"]);
+ await db.query("INSERT INTO fortia_protection_offers(id,course_id,teacher_id,mode,version,active,details) VALUES('pilot-offer','pilot-course',$1,'live',1,true,'{}')",[pilotTeacher]);
+ const pilotSessions=[{...s1,startAt:"2027-01-10T12:00:00.000Z",endAt:"2027-01-10T13:00:00.000Z"},{...s2,startAt:"2027-01-11T12:00:00.000Z",endAt:"2027-01-11T13:00:00.000Z"}];
+ for(const [id,learner] of [["pilot-good",pilotLearner],["pilot-denied",unlisted]]){
+  await db.query(`INSERT INTO fortia_protection_enrollments(id,course_id,learner_id,teacher_id,offer_id,offer_version,snapshot,sessions,installments,status)
+  VALUES($1,'pilot-course',$2,$3,'pilot-offer',1,'{"priceFcfa":60000}',$4::jsonb,$5::jsonb,'awaiting_payment')`,[id,learner,pilotTeacher,JSON.stringify(pilotSessions),JSON.stringify(unpaid)]);
+  await db.query("INSERT INTO fortia_protection_ledger(id,enrollment_id,installment,kind,amount_fcfa) VALUES($1,$2,1,'reserve',30000)",['reserve-'+id,id]);
+  await db.query("UPDATE fortia_protection_enrollments SET status='active',installments=$2::jsonb WHERE id=$1",[id,JSON.stringify(paid)]);
+ }
+ await prisma.$transaction(async tx=>enqueueProtectionEvent(tx,{key:"previous-pilot",kind:"teacher-confirmed",enrollmentId:"pilot-denied",userId:unlisted,scheduledAt:new Date("2027-01-09T12:00:00Z")}));
+ process.env.NODE_ENV="production";
+ process.env.FORTIA_PROTECTION_ENABLED="true";
+ process.env.FORTIA_PROTECTION_SANDBOX_ENABLED="true";
+ process.env.PAYMENTS_SANDBOX_ENABLED="true";
+ process.env.PAYMENTS_LIVE_ENABLED="false";
+ process.env.FORTIA_PROTECTION_PREPROD_ENABLED="true";
+ process.env.FORTIA_PROTECTION_TEST_USER_IDS=pilotLearner+","+pilotTeacher;
+ delete process.env.FORTIA_PROTECTION_TEST_ALL_USERS;
+ await db.exec("INSERT INTO platform_config(key,value) VALUES('payments:internalSandbox','{\"enabled\":true}')");
+ await assert.rejects(()=>prisma.$transaction(tx=>enqueueProtectionEvent(tx,{key:"unauthorized-new",kind:"teacher-confirmed",enrollmentId:"pilot-denied",userId:unlisted})),/hors pilote/);
+ const previousCalls=calls.length,previousInbox=await count();
+ r=await run("2027-01-09T12:00:00Z");assert.equal(r.inboxCreated,1);assert.equal(await count(),previousInbox+1);
+ assert.equal(calls.length,previousCalls+2);assert.ok(calls.slice(previousCalls).every(c=>c.id===pilotLearner||c.to===pilotLearner+"@example.invalid"));
+ assert.equal((await prisma.$queryRaw`SELECT count(*)::int n FROM notifications WHERE user_id=${unlisted}`)[0].n,0);
+ process.env.FORTIA_PROTECTION_TEST_USER_IDS=pilotLearner;
+ const afterPilotCalls=calls.length;assert.equal((await run("2027-01-10T11:05:00Z")).inboxCreated,0);assert.equal(calls.length,afterPilotCalls);
+ process.env.FORTIA_PROTECTION_TEST_ALL_USERS="true";
+ await db.exec("UPDATE platform_config SET value='{\"enabled\":false}' WHERE key='payments:internalSandbox'");
+ assert.equal((await run("2027-01-10T12:00:00Z")).inboxCreated,0);assert.equal(calls.length,afterPilotCalls);
+ assert.deepEqual(await runProtectionNotifications(),{disabled:true});
+ process.env.PAYMENTS_LIVE_ENABLED="true";assert.deepEqual(await runProtectionNotifications(),{disabled:true});
+ console.log("Fortia Notification isolated PostgreSQL: PASS. Dedupe, recipient rules, 48h grace reminder, cron-auth, private pilot restrictions and provider mocks; no production I/O.");
 }finally{if(prisma)await prisma.$disconnect();await server.stop();await db.close();}
 

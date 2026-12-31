@@ -1,4 +1,5 @@
 "use client";
+import SandboxWallet from "./SandboxWallet";
 import {Atelier} from "../Atelier";
 import {hasWallet,walletLabel} from "@/lib/data/professionalWorkspace";
 import { useEffect, useState, useRef } from "react";
@@ -357,6 +358,7 @@ export function Financial({
         <div className={s.funds}><button type="button" aria-pressed={hidden} aria-label={hidden?"Afficher":"Masquer"} onClick={()=>hide(!hidden)}>Solde disponible {hidden?<EyeOff size={18}/>:<Eye size={18}/>}</button><strong>{kind==="course"?"Non ouvert":cash(available)}</strong></div>
         {!admin&&<WalletActions data={data} courseOnly={kind==="course"} initialOpen={initialWithdraw} initialStore={initialStore}/>}
       </header>}
+      {tab==="wallet"&&!admin&&data.kyc&&<SandboxWallet/>}
       {tab==="home"?<div className={s.report}><h2>Performances globales</h2><select aria-label="Période" value={days} onChange={e=>period(+e.target.value)}>{[0,7,30,90,365].map(d=><option key={d} value={d}>{d?d+" jours":"Depuis le début"}</option>)}</select><select aria-label="Activité" value={kind} onChange={e=>filter(e.target.value)}><option value="">Toutes les activités</option><option value="product">Produits numériques</option><option value="course">Formations</option></select></div>:<div className={s.filter}>
         {[
           ["", "Tout"],
@@ -368,7 +370,7 @@ export function Financial({
           </button>
         ))}
       </div>}
-      {rows.some(r=>r.paymentMode==="sandbox")&&<p>Les paiements de test inclus dans les ventes ne sont pas retirables.</p>}
+      {rows.some(r=>r.paymentMode==="sandbox")&&<p>Les paiements de test sont exclus du solde réel. Les gains rapprochés apparaissent dans le portefeuille de simulation.</p>}
       {metrics}
       {tab==="home"&&!admin&&data.kyc&&<section className={s.quick}><h2>Actions rapides</h2><div>
         <Link href={href(data.stores.some(x=>x.status==="active")?"new":"products")}><Plus/>Ajouter un produit</Link>

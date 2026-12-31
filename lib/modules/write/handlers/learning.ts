@@ -6,6 +6,7 @@
 
 import { NextResponse } from "next/server";
 import { hasPurchasedTarget } from "@/lib/modules/reviews/reviews";
+import {effectiveEntitlement,isSandboxEntitlement} from "@/lib/modules/payments/entitlements";
 import { prisma } from "@/lib/prisma";
 
 import { assertCenterAccess, requireActorUser, resolveTargetUserId } from "@/lib/server/writeAuthorization";
@@ -35,11 +36,11 @@ export async function handleLearningAction(
         // navigateur (elles proviennent du paiement vérifié ou d'un admin).
         const legacyEnrolled = Array.isArray(user.enrolledCourseIds) ? [...user.enrolledCourseIds] : [];
         const entitled = await prisma.entitlement.findMany({
-          where: { userId, resourceType: "course", status: "active" },
-          select: { resourceId: true },
+          where: { userId, resourceType: "course" },
         });
+        const valid=(await Promise.all(entitled.map(async row=>!await isSandboxEntitlement(row)&&await effectiveEntitlement(row)?row.resourceId:null))).filter((id):id is string=>!!id);
         const enrolled = Array.from(
-          new Set([...legacyEnrolled, ...entitled.map((row) => row.resourceId)])
+          new Set([...legacyEnrolled.filter(id=>!entitled.some(row=>row.resourceId===id)), ...valid])
         ).filter(Boolean);
 
         // Phase 3 : la progression est CALCULÉE À PARTIR DES LEÇONS TERMINÉES

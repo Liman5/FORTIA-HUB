@@ -23,6 +23,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 
+import { PurchaseDisputeLink } from "./PurchaseDisputeLink";
 import { courseLearnHref } from "@/lib/data/courseLearnLink";
 import {
   deleteLessonOffline,
@@ -604,6 +605,7 @@ export function CourseLearningPage({
             <a href="#programme-formation">
               <ChevronDown size={17} aria-hidden="true" /> Programme
             </a>
+            <PurchaseDisputeLink courseId={course.id} accountId={accountId}/>
           </nav>
 
           <h1>{course.title}</h1>

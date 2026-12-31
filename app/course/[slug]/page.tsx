@@ -76,7 +76,7 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
   const requestLike = { cookies: cookieStore } as unknown as NextRequest;
   const viewer = await getCurrentUser(requestLike).catch(() => null);
 
-const policy=await readPolicy(course.id); const hasAccess=Number(course.price)===0||!!(viewer && await assertCourseAccess(viewer.id,course.id).catch(()=>null));
+const policy=await readPolicy(course.id); const baseAvailable=policy.baseAvailable!==false; const hasAccess=baseAvailable&&(Number(course.price)===0||!!(viewer && await assertCourseAccess(viewer.id,course.id).catch(()=>null)));
 
   let outcomes: string[] = [];
   try {
@@ -87,7 +87,7 @@ const parsed=Array.isArray(course.learningOutcomes)?course.learningOutcomes:JSON
   }
 
   const serialized = {
-id:course.id,quizCount:course._count.quizzes,certificate:policy.certificate,contact:!!(course.instructorId||course.centerId)&&course.instructorId!==viewer?.id,
+id:course.id,baseAvailable,quizCount:course._count.quizzes,certificate:baseAvailable&&policy.certificate,contact:!!(course.instructorId||course.centerId)&&course.instructorId!==viewer?.id,
     slug: course.slug,
     title: course.title,
     categoryLabel: course.categoryLabel || course.category?.label || "Formation",

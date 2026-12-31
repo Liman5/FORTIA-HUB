@@ -48,6 +48,7 @@ export default async function Page({
   }
 
   const hybrid=access.hybridEnrollmentId;
+  const pilot=access.pilotPaymentId;
   const [chapters, quiz, finished, certificate] = await Promise.all([
     prisma.courseChapter.findMany({
       where: { courseId: course.id },
@@ -65,20 +66,20 @@ export default async function Page({
       orderBy: { displayOrder: "asc" },
       select: { id: true, question: true, options: { orderBy: { displayOrder: "asc" }, select: { id: true, optionText: true } } },
     }),
-    hybrid?protectedLessonRows(prisma,hybrid,course.id):prisma.courseLessonProgress.findMany({
+    pilot?prisma.$queryRaw<{lessonId:string}[]>`SELECT p.lesson_id AS "lessonId" FROM fortia_sandbox_lesson_progress p JOIN course_lessons l ON l.id=p.lesson_id JOIN course_chapters c ON c.id=l.chapter_id WHERE p.payment_id=${pilot}::uuid AND c.course_id=${course.id}::uuid`:hybrid?protectedLessonRows(prisma,hybrid,course.id):prisma.courseLessonProgress.findMany({
       where: { userId: viewer.id, courseId: course.id },
       select: { lessonId: true },
     }),
 
-    hybrid?Promise.resolve(null):prisma.certificate.findFirst({
+    hybrid||pilot?Promise.resolve(null):prisma.certificate.findFirst({
       where: { userId: viewer.id, courseId: course.id },
       select: { certificateNumber: true, studentName: true, courseTitle: true, category: true, issueDate: true, grade: true, qrCodeUrl: true, verified: true },
     }),
   ]);
 
-  const [basePolicy,summary]=await Promise.all([readPolicy(course.id),computeCourseProgress(viewer.id,course.id,prisma,hybrid)]);
-  const policy=hybrid?{...basePolicy,offline:false,certificate:false}:basePolicy;
-  const prefix=hybrid?"academy:position:protection:"+hybrid+":":"academy:position:"+viewer.id+":"+course.id+":";
+  const [basePolicy,summary]=await Promise.all([readPolicy(course.id),computeCourseProgress(viewer.id,course.id,prisma,hybrid,pilot)]);
+  const policy=hybrid||pilot?{...basePolicy,offline:false,certificate:false}:basePolicy;
+  const prefix=pilot?"academy:position:sandbox:"+pilot+":":hybrid?"academy:position:protection:"+hybrid+":":"academy:position:"+viewer.id+":"+course.id+":";
  const positions=Object.fromEntries((await prisma.platformConfig.findMany({where:{key:{startsWith:prefix}}})).map(r=>[r.key.slice(prefix.length),r.value])) as NonNullable<LearnCourse["positions"]>;
  const last=Object.keys(positions).sort((a,b)=>positions[b].at-positions[a].at)[0];
  const serialized: LearnCourse = {positions,last,policy,cover:course.image,

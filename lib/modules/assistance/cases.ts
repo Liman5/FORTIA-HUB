@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import {effectiveEntitlement} from "@/lib/modules/payments/entitlements";
 import { AppError, conflictError, forbiddenError, notFoundError } from "@/lib/server/errors";
 import { deliverUserPush, type NotifyUserData } from "@/lib/services/notifyUser";
 import {
@@ -15,7 +16,7 @@ export type AssistanceActor =
   | { type: "staff"; id: string; memberId: string; write: boolean };
 type CaseRow = {
   id: string; owner_id: string; category: AssistanceCategory; subject: string;
-  enrollment_id: string | null; instructor_id: string | null; invited_at: Date | null;
+  enrollment_id: string | null; purchase_course_id: string | null; purchase_order_id: string | null; instructor_id: string | null; invited_at: Date | null;
   status: "open" | "closed"; last_sender_role: AssistanceRole;
   closure_reason: string | null; created_at: Date; updated_at: Date;
 };
@@ -87,7 +88,7 @@ function view(row: CaseRow, actor: AssistanceActor, role: AssistanceRole, enroll
     id: row.id, category: row.category,
     // Do not disclose the original private subject or timestamp to an invited third party.
     subject: role === "instructor" ? "Litige de formation" : row.subject,
-    enrollmentId: row.enrollment_id, status: row.status, role,
+    enrollmentId: row.enrollment_id, purchaseCourseId: row.purchase_course_id??null, purchaseOrderId: row.purchase_order_id??null, status: row.status, role,
     lastSenderRole: role === "instructor" ? (lastShared?.actor_role || "staff") : row.last_sender_role,
     createdAt: toIso(role === "instructor" ? row.invited_at || row.created_at : row.created_at),
     updatedAt: toIso(role === "instructor" ? lastShared?.created_at || row.invited_at || row.created_at : row.updated_at),
@@ -143,8 +144,11 @@ async function describe(tx: Tx, row: CaseRow, actor: AssistanceActor, role: Assi
   return view(row,actor,role,enrollment,await latestShared(tx,row,role),await ownerName(tx,row,role));
 }
 
-export async function listAssistanceCases(actor: AssistanceActor, page=0, status="all", db:Db=prisma) {
+export async function listAssistanceCases(actor: AssistanceActor, page=0, status="all", db:Db=prisma, filters:{search?:string|null;enrollmentId?:string|null;courseId?:string|null}={}) {
   if (!Number.isInteger(page) || page<0 || page>1000 || !["all","open","closed"].includes(status)) throw new AppError(400,"INVALID_PAGINATION","Filtre de dossier invalide.");
+  const search=text(filters.search??"",120,"Recherche",false);
+  const enrollmentFilter=filters.enrollmentId?requireId(filters.enrollmentId,"Inscription"):"";
+  const courseFilter=filters.courseId?requireId(filters.courseId,"Formation"):"";
   const memberId = actor.type === "member" ? actor.id : actor.memberId;
   const staff = actor.type === "staff";
   type ListRow=CaseRow & {enrollment_learner_id:string|null;enrollment_teacher_id:string|null;enrollment_status:string|null;last_shared_at:Date|null;last_shared_role:AssistanceRole|null;owner_name:string|null};
@@ -165,6 +169,13 @@ export async function listAssistanceCases(actor: AssistanceActor, page=0, status
         (${staff} = true AND (${memberId} = '' OR (c.owner_id<>${memberId} AND COALESCE(c.instructor_id,'')<>${memberId} AND COALESCE(e.teacher_id,'')<>${memberId})))
         OR (${staff} = false AND (c.owner_id=${memberId} OR (c.category='dispute' AND c.instructor_id=${memberId} AND e.teacher_id=${memberId})))
       )
+      AND (${enrollmentFilter} = '' OR c.enrollment_id=${enrollmentFilter})
+      AND (${courseFilter} = '' OR c.purchase_course_id=${courseFilter})
+      -- An invited instructor cannot search text that was withheld from their view.
+      AND (${search} = '' OR strpos(lower(CASE WHEN NOT ${staff} AND c.owner_id<>${memberId} THEN 'Litige de formation' ELSE c.subject END),lower(${search}))>0
+        OR (${staff} AND strpos(lower(COALESCE(u.name,'')),lower(${search}))>0)
+        OR c.id=${search}
+        OR strpos(lower(CASE c.category WHEN 'account' THEN 'Mon compte' WHEN 'purchase' THEN 'Achat ou paiement' WHEN 'training' THEN 'Ma formation' WHEN 'dispute' THEN 'Litige de formation' ELSE 'Autre question' END),lower(${search}))>0)
     ORDER BY CASE WHEN NOT ${staff} AND c.owner_id<>${memberId} THEN COALESCE(shared.created_at,c.invited_at) ELSE c.updated_at END DESC,c.id DESC
     LIMIT 51 OFFSET ${page*50}
   `);
@@ -230,6 +241,32 @@ async function sendNotices(notices:Notice[]){
   await Promise.allSettled(notices.filter(n=>n.pushAllowed).map(n=>deliverUserPush(n.userId,n.data,n.id)));
 }
 
+/** Exact paid order + positive course line + validated payment + active entitlement.
+ * No client order ID, email, price or claim is trusted. Read only, no money movement. */
+async function verifiedCoursePurchase(tx:Tx,ownerId:string,courseId:string,lock=false):Promise<string|null>{
+  type Right=Parameters<typeof effectiveEntitlement>[0];
+  const rows=await tx.$queryRaw<Right[]>(Prisma.sql`
+    SELECT e.user_id AS "userId",e.resource_type AS "resourceType",e.resource_id AS "resourceId",
+      e.source,e.metadata,e.order_id AS "orderId",e.payment_id AS "paymentId",
+      e.status,e.starts_at AS "startsAt",e.expires_at AS "expiresAt"
+    FROM entitlements e
+    JOIN marketplace_orders o ON o.id::text=e.order_id::text AND o.buyer_user_id::text=e.user_id::text
+    JOIN marketplace_order_items i ON i.order_id::text=o.id::text AND i.item_type='course' AND i.resource_id::text=e.resource_id::text
+    JOIN payment_transactions p ON p.id::text=e.payment_id::text AND p.user_id::text=e.user_id::text AND p.order_id::text=o.id::text
+    WHERE e.user_id::text=${ownerId} AND e.resource_type='course' AND e.resource_id::text=${courseId}
+      AND o.status::text='Paye' AND o.paid_at IS NOT NULL AND o.total_minor>0 AND i.total_minor>0
+      AND p.status::text='Valide' AND p.amount_minor>0
+    LIMIT 1 ${lock?Prisma.sql`FOR SHARE OF e,o,i,p`:Prisma.empty}
+  `);
+  const row=rows[0];
+  return row?.orderId&&await effectiveEntitlement(row,tx,false)?row.orderId:null;
+}
+export async function coursePurchaseEligibility(actor:AssistanceActor,course:unknown,db:Db=prisma){
+  const courseId=requireId(course,"Formation");
+  if(actor.type!=="member")return false;
+  return !!(await verifiedCoursePurchase(db,actor.id,courseId));
+}
+
 export async function createAssistanceCase(actor: AssistanceActor,input:Record<string,unknown>,db:Db=prisma) {
   if(actor.type!=="member") throw forbiddenError("Créez votre demande depuis votre compte client.");
   const requestId=requireId(input.requestId,"Référence de demande");
@@ -238,6 +275,9 @@ export async function createAssistanceCase(actor: AssistanceActor,input:Record<s
   const subject=text(input.subject,120,"Objet");
   const body=text(input.body,4000,"Message");
   const enrollmentId=input.enrollmentId?requireId(input.enrollmentId,"Inscription"):null;
+  const purchaseCourseId=input.courseId!==undefined?requireId(input.courseId,"Formation"):null;
+  if(input.orderId!==undefined)throw new AppError(400,"INVALID_INPUT","La commande est déterminée par le serveur.");
+  if(purchaseCourseId&&(enrollmentId||category!=="training"))throw new AppError(400,"INVALID_CONTEXT","Choisissez le contexte de la formation.");
   if(category==="dispute"&&!enrollmentId)throw new AppError(400,"PROTECTION_REQUIRED","Déclarez d'abord le litige depuis le suivi de formation.");
   return db.$transaction(async tx=>{
     // An authenticated account can only link its own immutable protected enrollment.
@@ -252,17 +292,20 @@ export async function createAssistanceCase(actor: AssistanceActor,input:Record<s
       return {case:await describe(tx,prior[0],actor,"learner",original),created:false};
     }
     if(category==="dispute"&&!openDispute(enrollment))throw conflictError("Aucun litige ouvert pour cette inscription. Déclarez le problème dans Fortia Protection.");
+    const purchaseOrderId=purchaseCourseId?await verifiedCoursePurchase(tx,actor.id,purchaseCourseId,true):null;
+    if(purchaseCourseId&&!purchaseOrderId)throw notFoundError("Achat de formation introuvable ou accès non actif.");
     const id=randomUUID();
     const inserted=await tx.$queryRaw<CaseRow[]>`
-      INSERT INTO fortia_assistance_cases(id,owner_id,request_id,category,subject,enrollment_id)
-      VALUES(${id},${actor.id},${requestId},${category},${subject},${enrollmentId})
+      INSERT INTO fortia_assistance_cases(id,owner_id,request_id,category,subject,enrollment_id,purchase_course_id,purchase_order_id)
+      VALUES(${id},${actor.id},${requestId},${category},${subject},${enrollmentId},${purchaseCourseId},${purchaseOrderId})
       ON CONFLICT DO NOTHING RETURNING *
     `;
     let row=inserted[0];
     if(!row){
       const existing=await tx.$queryRaw<CaseRow[]>`
         SELECT * FROM fortia_assistance_cases WHERE owner_id=${actor.id} AND
-        (request_id=${requestId} OR (${category}='dispute' AND status='open' AND category='dispute' AND enrollment_id=${enrollmentId}))
+        (request_id=${requestId} OR (${category}='dispute' AND status='open' AND category='dispute' AND enrollment_id=${enrollmentId})
+          OR (status='open' AND purchase_course_id=${purchaseCourseId} AND purchase_order_id=${purchaseOrderId}))
         ORDER BY CASE WHEN request_id=${requestId} THEN 0 ELSE 1 END LIMIT 1
       `;
       row=existing[0];

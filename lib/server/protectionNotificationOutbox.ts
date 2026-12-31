@@ -5,14 +5,22 @@ import {prisma} from "@/lib/prisma";
 import {deliverUserPush} from "@/lib/services/notifyUser";
 import {escapeEmailHtml,isEmailConfigured,sendEmail} from "@/lib/server/email";
 import {notificationDeepLink} from "@/lib/data/notificationTarget";
+import {protectionSandboxRuntimeEnabled,protectionPilotUserAllowed} from "@/lib/modules/academy/protectionModel";
 import {dueProtectionEvents,mayReceiveProtectionEvent,isScheduledKind,noticeCopy,protectedEventIdentity,type NoticeEnrollment,type ProtectionEvent,type ProtectionNoticeKind} from "@/lib/server/protectionNotificationRules";
 
 type Tx=Prisma.TransactionClient;
 type RawExecutor=Pick<Tx,"$executeRaw">;
 const DAY=86_400_000,HOUR=3_600_000,SCAN_LIMIT=200;
+// Local fixture workers remain independently testable. On deployed builds both
+// actual participants (and a proposed replacement recipient) must be in the
+// private pilot allowlist before even a durable inbox notice is created.
+const privatePilotMode=()=>process.env.NODE_ENV==="production"||process.env.FORTIA_PROTECTION_PREPROD_ENABLED==="true";
+const permitted=(e:NoticeEnrollment,userId?:string)=>!privatePilotMode()
+ || protectionPilotUserAllowed(e.learner_id,e.teacher_id,...(userId?[userId]:[]));
 const eventId=(e:ProtectionEvent)=>createHash("sha256").update(JSON.stringify([e.enrollmentId,e.userId,e.key])).digest("hex");
 /** Server-only helper; call within the business transaction, using server-resolved recipients. */
 export async function enqueueProtectionEvent(tx:RawExecutor,e:ProtectionEvent):Promise<void>{
+ if(privatePilotMode()&&!protectionPilotUserAllowed(e.userId))throw new Error("Destinataire hors pilote Fortia Protection.");
  if(!protectedEventIdentity(e))throw new Error("Événement Fortia Protection invalide.");
  const at=e.scheduledAt??new Date(),expires=e.expiresAt??new Date(at.getTime()+(e.kind==="validation-open"?90:7)*DAY);
  if(!Number.isFinite(at.getTime())||!Number.isFinite(expires.getTime())||expires<at)throw new Error("Échéance Fortia Protection invalide.");
@@ -48,6 +56,7 @@ async function getEnrollment(tx:Tx,id:string){
 }
 async function scanDueBatch(now:Date){
  return prisma.$transaction(async tx=>{
+   if(privatePilotMode()&&!await protectionSandboxRuntimeEnabled(tx,true))return {inserted:0,scanned:0,more:false};
    // Cursor advances under lock; no permanent starvation of later IDs.
    const state=await tx.$queryRaw<{last_id:string}[]>`SELECT last_id FROM fortia_protection_notification_scan WHERE id=1 FOR UPDATE`;
    const rows=await tx.$queryRaw<NoticeEnrollment[]>`
@@ -55,6 +64,7 @@ async function scanDueBatch(now:Date){
    WHERE id>${state[0]?.last_id??""} AND status IN ('active','awaiting_payment') ORDER BY id LIMIT ${SCAN_LIMIT}`;
    const events:ProtectionEvent[]=[];
    for(const e of rows){
+     if(!permitted(e))continue;
      events.push(...dueProtectionEvents(e,now));
      if(Array.isArray(e.sessions)&&e.sessions.some(s=>s&&typeof s==="object"&&"evidenceVerifiedAt" in s&&s.evidenceVerifiedAt&&!s.learnerConfirmedAt&&!s.autoConfirmedAt))
        events.push(...await dueValidationEvents(tx,e,now));
@@ -74,7 +84,7 @@ async function scanDueBatch(now:Date){
 async function eventStillRelevant(tx:Tx,row:EventRow,now:Date){
  if(new Date(row.expires_at).getTime()<=now.getTime())return false;
  const e=await getEnrollment(tx,row.enrollment_id);
- if(!e||!mayReceiveProtectionEvent(e,row.user_id,row.kind))return false;
+ if(!e||!permitted(e,row.user_id)||!mayReceiveProtectionEvent(e,row.user_id,row.kind))return false;
  if(isScheduledKind(row.kind)){
    if(row.kind!=="session-unconfirmed"&&row.user_id!==e.learner_id)return false;
    const events=row.kind==="validation-reminder"?await dueValidationEvents(tx,e,now):dueProtectionEvents(e,now);
@@ -88,6 +98,7 @@ type Claimed={row:EventRow;notificationId:string;userId:string;email:string;send
 const getActiveAccount=(tx:Tx,userId:string)=>tx.user.findUnique({where:{id:userId},select:{email:true,isActive:true,accountStatus:true,isDemo:true}});
 async function claimBatch(now:Date,external:boolean){
  return prisma.$transaction(async tx=>{
+   if(privatePilotMode()&&!await protectionSandboxRuntimeEnabled(tx,true))return {results:[] as Claimed[],skipped:0,claimed:0};
    const rows=await tx.$queryRaw<EventRow[]>`SELECT id,event_key,user_id,enrollment_id,kind,notification_id,expires_at
    FROM fortia_protection_notification_outbox WHERE claimed_at IS NULL AND scheduled_at<=${now}
    ORDER BY scheduled_at,id LIMIT 20 FOR UPDATE SKIP LOCKED`;
@@ -122,6 +133,7 @@ async function deliverClaim(c:Claimed,delivery:Delivery,now:Date){
  const {row,userId,notificationId}=c;
  // Recheck access and account before external delivery. No evidence or URL in copy.
  const active=await prisma.$transaction(async tx=>{
+   if(privatePilotMode()&&!await protectionSandboxRuntimeEnabled(tx))return null;
    const account=await getActiveAccount(tx,userId);
    const e=await getEnrollment(tx,row.enrollment_id);
    return account?.isActive&&account.accountStatus==="active"&&!account.isDemo&&e&&mayReceiveProtectionEvent(e,userId,row.kind)&&await eventStillRelevant(tx,row,now)?account:null;
@@ -157,7 +169,7 @@ export async function dispatchProtectionNotifications(options:{now?:Date;externa
  return {enqueued,scanned,scanPending,claimed,skipped,inboxCreated};
 }
 export async function runProtectionNotifications(){
- if(process.env.FORTIA_PROTECTION_ENABLED!=="true")return {disabled:true as const};
+ if(process.env.FORTIA_PROTECTION_ENABLED!=="true"||(privatePilotMode()&&!await protectionSandboxRuntimeEnabled()))return {disabled:true as const};
  return dispatchProtectionNotifications({external:process.env.FORTIA_PROTECTION_NOTIFICATIONS_ENABLED==="true"});
 }
 

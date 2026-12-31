@@ -74,3 +74,12 @@
 .actionPanel{display:grid;gap:.6rem;scroll-margin-top:10rem}.actionPanel:empty{display:none}
 
 .headingIcon{display:flex;align-items:center;gap:.4rem}.danger{color:#a72539}:global(html.dark) .danger{color:#ffd2d2}.error strong{color:var(--ibx-fg)}
+
+/* All alternative slots display the exact price and recurring schedule before choice. */
+.picker .offer{gap:12px;padding:clamp(12px,2vw,18px)}
+.picker .radio>span{gap:7px;flex:1}
+.picker .radio strong{line-height:1.35}
+.picker .price{font-size:1.25rem;line-height:1.2}
+.scheduleSummary>span{display:flex;align-items:flex-start;flex-wrap:wrap;gap:6px;flex:1;min-width:0}
+.scheduleSummary strong{width:100%;font-size:.78rem;color:var(--ibx-fg)}
+.slotChip{background:var(--ibx-surface-muted);border:1px solid var(--ibx-border);border-radius:8px;padding:5px 7px;font-size:.78rem;line-height:1.4;color:var(--ibx-fg)}

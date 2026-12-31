@@ -115,3 +115,9 @@ export function toOfferPayload(offer: Offer) {
     })),
   };
 }
+
+export function recurringSessions(days:number[],time:string,minutes:number,count:number,link:string,timezone:SlotTimezone): PlanSession[] {
+  const ordered=[...new Set(days)].sort((a,b)=>a-b);
+  if(!ordered.length||!Number.isSafeInteger(count)||count<2||count<ordered.length||count>100)return [];
+  return Array.from({length:count},(_,i)=>({title:"Séance "+(i+1),objective:"Accompagnement sur le programme de formation.",weekday:ordered[i%ordered.length],localTime:time,durationMinutes:minutes,meetingUrl:link,timezone}));
+}

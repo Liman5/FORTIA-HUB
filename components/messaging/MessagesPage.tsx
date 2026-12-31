@@ -17,7 +17,7 @@ import { useSearchParams, useRouter } from "next/navigation";
 import {
   ArrowLeft, Send, Loader2, MessageSquare, RefreshCw, MoreVertical,
   Archive, ArchiveRestore, CheckCheck, Check, ExternalLink, Link2, Flag, BookOpen, Package,
-  Paperclip, X, ShieldAlert, Receipt, FileText, AlertTriangle, Search, LockKeyhole,
+  Paperclip, X, ShieldAlert, Receipt, FileText, AlertTriangle, Search, LockKeyhole, Headphones,
 } from "lucide-react";
 import {
   archiveConversationApi, createChatQuoteApi, fetchConversationDetail, fetchConversations,
@@ -35,6 +35,8 @@ import quoteStyles from "./FortiaQuote.module.css";
 import { FortiaQuoteCard } from "./FortiaQuoteCard";
 import { quoteDraftAmounts, quoteMoney } from "./quotePresentation";
 import { useAuth } from "@/lib/store/domains/contexts";
+import { FortiaAssistance } from "@/components/assistance/FortiaAssistance";
+import { assistanceMessagesHref } from "@/lib/shared/fortiaAssistance";
 
 interface LocalMessage extends ChatMessageItem {
   pending?: boolean;
@@ -84,6 +86,13 @@ function formatPresence(presence?: ChatPresence): string {
 }
 
 export function MessagesPage() {
+  const params=useSearchParams();
+  const {userProfile}=useAuth();
+  // Clear the entire support workspace when the authenticated principal changes.
+  return params.get("section")==="assistance"?<FortiaAssistance key={userProfile?.id||"no-member"}/>:<OrdinaryMessagesPage/>;
+}
+
+function OrdinaryMessagesPage() {
   const { userProfile } = useAuth();
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -763,9 +772,10 @@ export function MessagesPage() {
         </header>
 
         <div className={styles.listTools}>
-          <button type="button" onClick={()=>router.push("/assistance")} className={styles.supportLink}>
-            <ShieldAlert size={18} aria-hidden="true"/> <span>Fortia Assistance</span><span aria-hidden="true">›</span>
-          </button>
+          <div className={styles.channelTabs} role="group" aria-label="Espace de messagerie">
+            <button type="button" aria-pressed="true"><MessageSquare size={16} aria-hidden="true"/> Messages</button>
+            <button type="button" className={styles.assistanceTab} aria-pressed="false" aria-label="Assistance" title="Fortia Assistance · Service clientèle" onClick={()=>router.push(assistanceMessagesHref())}><span className={styles.assistanceTabIcon}><Headphones size={22} aria-hidden="true"/></span><span>Assistance</span></button>
+          </div>
           <label className={styles.searchField}>
             <Search size={16} aria-hidden="true" />
             <input type="search" aria-label="Rechercher dans les conversations" placeholder="Rechercher une conversation…" value={listSearch} onChange={(event) => setListSearch(event.target.value)} />

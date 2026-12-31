@@ -465,3 +465,15 @@
 }
 .supportLink span:last-child{margin-left:auto;font-size:19px}
 .supportLink:focus-visible{outline:2px solid var(--chat-focus);outline-offset:2px}
+
+/* The support inbox and regular conversations share a navigation model, not data. */
+.channelTabs{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px;padding:4px;border-radius:13px;background:var(--chat-stage);border:1px solid var(--chat-border)}
+.channelTabs button,.channelTabs a{display:flex;justify-content:center;align-items:center;gap:6px;min-height:40px;padding:5px;border-radius:9px;color:var(--chat-soft);font-size:.78rem;font-weight:760;white-space:nowrap}
+.channelTabs button[aria-pressed=true],.channelTabs a[aria-current=page]{background:var(--chat-surface);color:var(--chat-accent);box-shadow:0 1px 4px #10254812}
+.channelTabs :is(button,a) svg{flex:none}
+
+/* A compact, recognizable customer-support shortcut, rather than a full-width button. */
+.channelTabs .assistanceTab{justify-content:center;gap:5px;min-width:100px;min-height:44px;padding:4px 9px}
+.assistanceTabIcon{display:grid;place-items:center;width:34px;height:34px;flex:none;border-radius:50%;background:var(--chat-accent-surface);color:var(--chat-accent)}
+.channelTabs .assistanceTab:is(:hover,:focus-visible){background:var(--chat-selection)}
+@media(max-width:359px){.channelTabs .assistanceTab{min-width:0;padding-inline:5px;gap:4px}.assistanceTabIcon{width:30px;height:30px}}

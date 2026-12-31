@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/services/authSession";
+import { internalSandboxRuntimeAllowed } from "@/lib/modules/payments/internalSandbox";
+import { confirmPilotCheckout } from "@/lib/modules/payments/pilotCheckout";
 import { createOrder } from "@/lib/modules/payments/orders";
 import { resolveOrderItems } from "@/lib/modules/payments/pricing";
 import { startPayment } from "@/lib/modules/payments/payments";
@@ -23,7 +25,6 @@ export const dynamic = "force-dynamic";
  * • Commande payante → tentative de paiement + redirection fournisseur.
  */
 export const POST = withApiRoute(async (req: NextRequest) => {
- if(req.headers.get("user-agent")?.includes("FortiaAndroid/"))return Response.json({success:false,error:"Les achats ne sont pas disponibles dans cette version Android."},{status:403});
   const user = await getCurrentUser(req).catch(() => null);
   if (!user) {
     throw unauthorizedError("Connectez-vous pour finaliser votre commande.");
@@ -36,6 +37,9 @@ export const POST = withApiRoute(async (req: NextRequest) => {
   const requestedProvider = (body.provider || "").trim().toLowerCase();
   const providerCode = requestedProvider || getDefaultProviderCode() || "";
   const provider = providerCode ? getPaymentProvider(providerCode) : null;
+  const pilot = providerCode==="sandbox"&&await internalSandboxRuntimeAllowed(user.id);
+  if(req.headers.get("user-agent")?.includes("FortiaAndroid/")&&!pilot)return Response.json({success:false,error:"Seul le paiement de test autorisé est disponible dans cette version Android."},{status:403});
+  if(process.env.NODE_ENV==="production"&&providerCode==="sandbox"&&!pilot)throw new AppError(403,"PILOT_ACCESS","Paiement de test réservé aux comptes internes autorisés.");
 
   // Détermine si la commande est payante AVANT de créer quoi que ce soit.
   const pricing = await resolveOrderItems(body.items);
@@ -56,7 +60,7 @@ export const POST = withApiRoute(async (req: NextRequest) => {
     );
   }
 
-  if(needsPayment&&provider){const mode=configuredProviderMode(provider.code);if(mode==="unclassified"||(mode==="live"&&!livePaymentsEnabled()))throw new AppError(503,"PAYMENT_MODE_NOT_AUTHORIZED","Mode réel non autorisé ou mode fournisseur non vérifié.");}
+  if(needsPayment&&provider){const mode=configuredProviderMode(provider.code);if(mode==="unclassified"||(mode==="live"&&!livePaymentsEnabled())||(mode==="sandbox"&&(process.env.PAYMENTS_LIVE_ENABLED==="true"||(process.env.NODE_ENV==="production"&&!pilot))))throw new AppError(503,"PAYMENT_MODE_NOT_AUTHORIZED","Mode réel non autorisé ou mode fournisseur non vérifié.");}
 
   const order = await createOrder({
     buyer: {
@@ -66,6 +70,7 @@ export const POST = withApiRoute(async (req: NextRequest) => {
       phone: body.buyer?.phone || user.phone || "",
     },
     items: body.items,
+    internalSandbox:pilot&&needsPayment,
   });
 
   if (!order.requiresPayment) {
@@ -79,6 +84,11 @@ export const POST = withApiRoute(async (req: NextRequest) => {
       requiresRedirect: false,
       checkoutUrl: "",
     });
+  }
+
+  if(pilot){
+    const paymentId=await confirmPilotCheckout(order.orderId,user.id);
+    return NextResponse.json({success:true,orderId:order.orderId,orderNumber:order.orderNumber,status:"paid",totalMinor:order.totalMinor,currency:order.currency,provider:"sandbox",paymentId,requiresRedirect:false,checkoutUrl:"",sandbox:true,message:"Paiement de test confirmé. Aucun débit réel."});
   }
 
   const appUrl = (process.env.NEXT_PUBLIC_APP_URL || req.nextUrl.origin)

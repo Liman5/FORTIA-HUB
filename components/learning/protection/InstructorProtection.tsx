@@ -2,15 +2,17 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, CalendarClock, CheckCircle2, ChevronDown, ClipboardCheck, ExternalLink, Loader2, LockKeyhole, Plus, ShieldCheck, Trash2, Video } from "lucide-react";
+import { ArrowLeft, CalendarClock, CheckCircle2, ChevronDown, ClipboardCheck, ExternalLink, Loader2, ShieldCheck, Video } from "lucide-react";
 import { useAuth } from "@/lib/store/domains/contexts";
 import {
-  blankOffer, blankSession, enrollmentLabel, fcfa, installmentLabel, isoToLocalInput, localDateLabel,
-  localInputToIso, localZone, modeLabel, platformLabel, sessionInstallment, splitInstallments, weekdayLabel, releaseLabel,
-  toOfferPayload, validMeetingLink, validateOffer, type AccompanimentMode, type EnrollmentView, type MeetingPlatform,
-  type Offer, type PlanSession, type SessionView, type SlotTimezone, type ReleasePolicy,
+  enrollmentLabel, fcfa, installmentLabel, isoToLocalInput, localDateLabel,
+  localInputToIso, localZone, modeLabel, releaseLabel,
+  validMeetingLink, type EnrollmentView,
+  type Offer, type SessionView,
 } from "./instructorModel";
 import s from "./InstructorProtection.module.css";
+import { OfferPlanEditor } from "./OfferPlanEditor";
+import { checkOffers, loadOffers, saveOffers } from "./offerClient";
 const API = "/api/academy/protection";
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -31,85 +33,32 @@ function DateField({ label, value, onChange }: { label: string; value: string; o
     const next = e.target.value, iso = localInputToIso(next); setInput(next); lastEmitted.current = iso; onChange(iso);
   }}/>{input && !localInputToIso(input) && <small role="alert">Cette heure locale est invalide.</small>}</label>;
 }
-function SessionForm({ session, index, count, platform, remove, onChange }: { session: PlanSession; index: number; count: number; platform: MeetingPlatform; remove?: () => void; onChange: (patch: Partial<PlanSession>) => void }) {
-  return <article className={s.session}>
-    <div className={s.spread}><h3>Séance {index + 1}</h3>
-      <div className={s.row}><span className={s.pill}>Tranche {sessionInstallment(index, count)}</span>
-        {remove && <button type="button" className={s.danger} aria-label={"Retirer la séance " + (index + 1)} onClick={remove}><Trash2/></button>}</div>
-    </div>
-    <label>Titre de la séance<input maxLength={150} value={session.title} onChange={e => onChange({ title: e.target.value })}/></label>
-    <label>Objectif / chapitre<textarea rows={2} maxLength={2000} value={session.objective} onChange={e => onChange({ objective: e.target.value })}/></label>
-    <div className={s.grid}>
-      <label>Jour récurrent<select value={session.weekday} onChange={e => onChange({ weekday: Number(e.target.value) })}>{Object.entries(weekdayLabel).map(([day,name])=><option key={day} value={day}>{name}</option>)}</select></label>
-      <label>Heure locale<input type="time" required value={session.localTime} onChange={e=>onChange({localTime:e.target.value})}/></label>
-      <label>Durée en minutes<input type="number" inputMode="numeric" min={5} max={720} step={1} value={session.durationMinutes || ""} onChange={e=>onChange({durationMinutes:Number(e.target.value)})}/></label>
-      <label>Fuseau horaire<select value={session.timezone} onChange={e=>onChange({timezone:e.target.value as SlotTimezone})}><option value="Africa/Lome">Togo (Africa/Lome · UTC+0)</option><option value="UTC">UTC (heure universelle)</option></select></label>
-    </div>
-    <label>Lien privé {platformLabel[platform]}<input type="url" autoComplete="off" spellCheck={false} maxLength={2048} placeholder="https://..." value={session.meetingUrl} onChange={e=>onChange({meetingUrl:e.target.value})}/></label>
-    <p className={s.privacy}><LockKeyhole/>Ce lien n'est jamais affiché sur la fiche publique. Il est réservé aux participants autorisés.</p>
-    <small>{weekdayLabel[session.weekday]} à {session.localTime} ({session.timezone}) · {session.durationMinutes} min.</small>
-  </article>;
-}
-function OfferForm({ offer, onChange, remove }: { offer: Offer; onChange: (patch: Partial<Offer>) => void; remove?: () => void }) {
-  const halves = splitInstallments(offer.priceFcfa || 0);
-  return <article className={s.offer}>
-    <div className={s.spread}><div><h2>{modeLabel[offer.mode]}</h2><p>{offer.mode==="live"?"Séances guidées à des créneaux définis.":"Supports et séances guidées."}</p></div>
-      <span className={s.pill} data-status={offer.active ? "active" : "draft"}>{offer.active ? "Activée" : "Inactive"}</span></div>
-    <label>Nom de la formule<input maxLength={150} value={offer.title} onChange={e=>onChange({title:e.target.value})}/></label>
-    <label>Ce qui est inclus<textarea maxLength={2000} rows={3} placeholder="Expliquez l'accompagnement, les supports et les objectifs." value={offer.description} onChange={e=>onChange({description:e.target.value})}/></label>
-    <div className={s.grid}>
-      <label>Tarif total (FCFA)<input inputMode="numeric" type="number" min={2} max={100000000} step={1} value={offer.priceFcfa||""} onChange={e=>onChange({priceFcfa:Number(e.target.value)})}/></label>
-      <label>Plateforme de visioconférence<select value={offer.platform} onChange={e=>onChange({platform:e.target.value as MeetingPlatform})}>{Object.entries(platformLabel).map(([key,name])=><option key={key} value={key}>{name}</option>)}</select></label>
-    </div>
-    <div className={s.grid}><div className={s.installment}><small>Tranche 1</small><strong className={s.amount}>{fcfa(halves[0])}</strong><small>Première partie des séances.</small></div>
-      <div className={s.installment}><small>Tranche 2</small><strong className={s.amount}>{fcfa(halves[1])}</strong><small>Seconde partie des séances.</small></div></div>
-    <label>Règle de versement<select value={offer.releasePolicy} onChange={e=>onChange({releasePolicy:e.target.value as ReleasePolicy})}>{Object.entries(releaseLabel).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select><small>Les deux tranches de paiement restent protégées. Le montant n'est libéré qu'après les validations et contrôles prévus.</small></label>
-    <p className={s.info}><strong>Créneaux hebdomadaires récurrents</strong><br/>Planifiez le programme dans l'ordre des séances. Les dates exactes seront calculées au premier paiement de chaque apprenant ; la formule n'expire pas. Les mêmes jours et horaires peuvent se répéter d'une semaine à l'autre.</p>
-    <div className={s.stack}>{offer.sessions.map((session,index)=><SessionForm key={index} session={session} index={index} count={offer.sessions.length} platform={offer.platform}
-      remove={offer.sessions.length>2?()=>onChange({sessions:offer.sessions.filter((_,i)=>i!==index)}):undefined}
-      onChange={patch=>onChange({sessions:offer.sessions.map((item,i)=>i===index?{...item,...patch}:item)})}/>)}</div>
-    <div className={s.row}><button className={s.secondary} type="button" disabled={offer.sessions.length>=100} onClick={()=>onChange({sessions:[...offer.sessions,blankSession(offer.sessions.at(-1))]})}><Plus/>Ajouter une séance</button>
-      {remove&&<button className={s.danger} type="button" onClick={remove}><Trash2/>Retirer ce brouillon de formule</button>}</div>
-    <label className={s.checkbox}><input type="checkbox" checked={offer.active} onChange={e=>onChange({active:e.target.checked})}/>Activer pour les nouvelles inscriptions</label>
-    <small>Une nouvelle version ne modifie pas les inscriptions existantes. Les reports exigent l'accord de l'apprenant depuis le suivi.</small>
-  </article>;
-}
 function OfferEditor({courseId}:{courseId:string}) {
-  const [offers,setOffers]=useState<Offer[]|null>(null),[editable,setEditable]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState(""),[dirty,setDirty]=useState(false),[busy,setBusy]=useState(false);
+  const [offers,setOffers]=useState<Offer[]|null>(null),[editable,setEditable]=useState(false),[baseAvailable,setBaseAvailable]=useState(true),[error,setError]=useState(""),[notice,setNotice]=useState(""),[dirty,setDirty]=useState(false),[busy,setBusy]=useState(false);
   const lock=useRef(false);
   const load=useCallback(async(signal?:AbortSignal)=>{
     setError("");
-    try{
-      const data=await request<{offers:Offer[];owner:boolean;editable?:boolean;enabled?:boolean}>(API+"/offers?courseId="+encodeURIComponent(courseId)+"&manage=1",{signal});
-      if(data.enabled===false)throw Error("Fortia Protection n’est pas encore activé sur cet environnement.");
-      if(!data.owner)throw Error("Vous ne pouvez pas gérer les formules de cette formation.");
-      if(signal?.aborted)return;
-      setOffers(Array.isArray(data.offers)?data.offers:[]);setEditable(data.editable!==false);setDirty(false);
-    }catch(cause){if(!signal?.aborted)setError((cause as Error).message);}
+    try{const data=await loadOffers(courseId,signal);if(signal?.aborted)return;setOffers(data.offers);setEditable(data.editable!==false);setBaseAvailable(data.baseAvailable!==false);setDirty(false);}
+    catch(cause){if(!signal?.aborted)setError((cause as Error).message);}
   },[courseId]);
   useEffect(()=>{const ctrl=new AbortController(); void load(ctrl.signal);return()=>ctrl.abort();},[load]);
   useEffect(()=>{if(!dirty)return;const warn=(ev:BeforeUnloadEvent)=>{ev.preventDefault();ev.returnValue="";};window.addEventListener("beforeunload",warn);return()=>window.removeEventListener("beforeunload",warn);},[dirty]);
-  function change(next:Offer[]){setOffers(next);setDirty(true);setNotice("");}
   async function save(){
     if(!offers||lock.current||!editable||!dirty)return;
-    for(const offer of offers){const invalid=validateOffer(offer);if(invalid){setError(modeLabel[offer.mode]+" — "+invalid);return;}}
+    const invalid=checkOffers(offers);if(invalid){setError(invalid);return;}
     setError("");setNotice("");lock.current=true;setBusy(true);
-    try{await request(API+"/offers",{method:"PUT",body:JSON.stringify({courseId,offers:offers.map(toOfferPayload)})});setDirty(false);setNotice("Les formules ont été enregistrées. Les inscriptions existantes sont inchangées.");await load();}
+    try{const data=await saveOffers(courseId,offers);setOffers(data.offers);setEditable(data.editable!==false);setBaseAvailable(data.baseAvailable!==false);setDirty(false);setNotice("Les formules ont été enregistrées. Les inscriptions existantes sont inchangées.");}
     catch(cause){setError((cause as Error).message);}finally{lock.current=false;setBusy(false);}
   }
   if(!offers)return <section className={s.panel}>{error?<><p className={s.alert} role="alert">{error}</p><button type="button" className={s.secondary} onClick={()=>void load()}>Réessayer</button></>:<p role="status"><Loader2 className="motion-safe:animate-spin"/> Chargement des formules…</p>}</section>;
   return <section className={s.panel} aria-label="Formules tarifaires">
-    <div><h2>Formules tarifaires</h2><p>Une seule formation, des modalités et tarifs distincts.</p></div>
-    <article className={s.session}><div className={s.spread}><h3>À votre rythme</h3><span className={s.pill}>Formule de base</span></div>
-      <p>Vidéos, PDF, exercices et quiz. Le prix, les leçons et l'attestation continuent d'être gérés depuis le Studio, comme auparavant.</p>
-      <a href={"/instructor/studio?course="+encodeURIComponent(courseId)} className={s.secondary}>Modifier le programme de base</a></article>
-    {!editable&&<p role="status" className={s.info}>Publication des formules indisponible. Un centre actif, un compte vérifié et une formation non suspendue sont requis.</p>}
-    <fieldset disabled={busy||!editable} className={s.stack}>
-      {offers.map((offer,index)=><OfferForm key={offer.mode} offer={offer} remove={!offer.id?()=>change(offers.filter((_,i)=>i!==index)):undefined} onChange={patch=>change(offers.map((item,i)=>i===index?{...item,...patch}:item))}/>)}
-      <div className={s.row}>{(["live","hybrid"] as AccompanimentMode[]).filter(mode=>!offers.some(o=>o.mode===mode)).map(mode=><button key={mode} type="button" className={s.secondary} onClick={()=>change([...offers,blankOffer(mode)])}><Plus/>Ajouter : {modeLabel[mode]}</button>)}</div>
-      <button type="button" className={s.primary} disabled={!dirty||busy||!editable} onClick={()=>void save()}>{busy?<Loader2 className="motion-safe:animate-spin"/>:<CheckCircle2/>} Enregistrer les formules</button>
-    </fieldset>
-    {dirty&&<small>Modifications non enregistrées. Les liens sont envoyés au serveur uniquement à l'enregistrement.</small>}
+    <div><h2>Formules tarifaires</h2><p>Une formation, des créneaux et des tarifs à choisir.</p></div>
+    {baseAvailable&&<article className={s.session}><div className={s.spread}><h3>À votre rythme</h3><span className={s.pill}>Formule de base</span></div>
+      <p>Vidéos, supports et quiz selon le programme.</p><a href={"/instructor/studio?course="+encodeURIComponent(courseId)} className={s.secondary}>Modifier le programme et le prix</a></article>}
+    {!editable&&<p role="status" className={s.info}>Un centre actif, une identité vérifiée et une formation non suspendue sont requis pour modifier les créneaux.</p>}
+    <OfferPlanEditor offers={offers} disabled={!editable||busy} allowHybrid={baseAvailable} onChange={next=>{setOffers(next);setDirty(true);setNotice("");}}/>
+    <button type="button" className={s.primary} disabled={!dirty||busy||!editable} onClick={()=>void save()}>{busy?<Loader2 className="motion-safe:animate-spin"/>:<CheckCircle2/>} Enregistrer les formules</button>
+    {dirty&&<small>Modifications non enregistrées. Les liens restent privés.</small>}
     {error&&<p role="alert" className={s.alert}>{error}</p>}
     {notice&&<p role="status" className={s.result}>{notice}</p>}
   </section>;
@@ -166,8 +115,8 @@ function SessionManager({session,enrollment,update}:{session:SessionView;enrollm
   </article>;
 }
 function EnrollmentManager({summary,onRemove}:{summary:EnrollmentView;onRemove:(id:string)=>void}){
-  const [detail,setDetail]=useState<EnrollmentView|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState(""),[problem,setProblem]=useState(""),[reportOpen,setReportOpen]=useState(false);
-  const reportLock=useRef(false),reassignLock=useRef(false);
+  const [detail,setDetail]=useState<EnrollmentView|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
+  const reassignLock=useRef(false);
   const load=async()=>{
     setBusy(true);setError("");
     try{const result=await request<{enrollment:EnrollmentView}>(API+"/enrollments/"+encodeURIComponent(summary.id));if(!["teacher","pendingTeacher"].includes(result.enrollment.role))throw Error("Accès réservé au formateur.");setDetail(result.enrollment);}
@@ -185,10 +134,13 @@ function EnrollmentManager({summary,onRemove}:{summary:EnrollmentView;onRemove:(
       setDetail(result.enrollment);setNotice("Votre décision a été enregistrée.");
     }catch(cause){setError((cause as Error).message);}finally{reassignLock.current=false;setBusy(false);}
   }
+  const hasIssue=["disputed","reassignment_pending"].includes(row.status);
+  const supportHref="/assistance?"+new URLSearchParams({enrollmentId:row.id,...(hasIssue?{dispute:"1"}:{})}).toString();
   return <article className={s.panel}>
     <div className={s.spread}><div><h3>{row.courseTitle} · {row.title||modeLabel[row.mode]}</h3><p>Apprenant : {row.learnerName||"Dossier "+row.id.slice(0,8)}</p></div><span className={s.pill} data-status={row.status}>{enrollmentLabel[row.status]??row.status}</span></div>
     <Progress enrollment={row}/>{row.releasePolicy&&<small>Versement : {releaseLabel[row.releasePolicy]}</small>}
-    {!detail&&<button className={s.secondary} type="button" disabled={busy} onClick={()=>void load()}>{busy?<Loader2 className="motion-safe:animate-spin"/>:<CalendarClock/>}Ouvrir le calendrier et le suivi</button>}
+    <div className={s.row}>{!detail&&<button className={s.secondary} type="button" disabled={busy} onClick={()=>void load()}>{busy?<Loader2 className="motion-safe:animate-spin"/>:<CalendarClock/>}Ouvrir le calendrier et le suivi</button>}
+    {hasIssue&&row.role==="teacher"&&<Link className={s.secondary} href={supportHref}>Suivre mon litige</Link>}</div>
     {error&&<p className={s.alert} role="alert">{error}</p>}
     {detail&&<>
       <div className={s.row}><button type="button" className={s.secondary} disabled={busy} onClick={()=>void load()}>Actualiser le dossier</button><button type="button" className={s.secondary} onClick={()=>setDetail(null)}>Replier le calendrier</button></div>
@@ -196,10 +148,8 @@ function EnrollmentManager({summary,onRemove}:{summary:EnrollmentView;onRemove:(
       <div className={s.grid}>{row.installments.map(part=><article key={part.number} className={s.installment}><small>Tranche {part.number}</small><strong className={s.amount}>{fcfa(part.amountFcfa)}</strong><span className={s.pill} data-status={part.status}>{installmentLabel[part.status]||part.status}</span></article>)}</div>
       {row.role==="pendingTeacher"&&!row.dispute?.proposal?.teacherAcceptedAt&&row.dispute?.proposal?.proposedAt&&<div className={s.row}><button type="button" className={s.primary} disabled={busy} onClick={()=>void decideReassignment(true)}>Accepter de reprendre la formation</button><button type="button" className={s.secondary} disabled={busy} onClick={()=>void decideReassignment(false)}>Refuser cette proposition</button></div>}
       {row.role==="pendingTeacher"&&<div className={s.info}><strong>Séances restant à assurer</strong><small>Les liens, messages et informations personnelles ne sont pas transmis avant acceptation.</small>{row.sessions.map(item=><p key={item.id}>{item.title} · {localDateLabel(item.startAt)} ({localZone()})</p>)}{row.dispute?.proposal?.teacherAcceptedAt&&<p>Votre accord est enregistré ; attente de la décision de l'apprenant.</p>}</div>}
-      {row.role==="teacher"&&<div className={s.row}>{row.pedagogicalConversationId&&<Link className={s.secondary} href={"/messages?c="+encodeURIComponent(row.pedagogicalConversationId)}>Chat pédagogique</Link>}<Link className={s.secondary} href="/assistance">Assistance Fortia</Link></div>}
-      {row.role==="teacher"&&["awaiting_payment","active","completed"].includes(row.status)&&!reportOpen&&<button type="button" className={s.secondary} onClick={()=>setReportOpen(true)}>Signaler un problème</button>}
-      {row.role==="teacher"&&["awaiting_payment","active","completed"].includes(row.status)&&reportOpen&&<form className={s.stack} onSubmit={async event=>{event.preventDefault();if(reportLock.current||problem.trim().length<10)return;reportLock.current=true;setBusy(true);setError("");try{await update({action:"report_issue",reason:problem.trim()});setReportOpen(false);setProblem("");}catch(cause){setError((cause as Error).message);}finally{setBusy(false);reportLock.current=false;}}}><label>Décrivez le problème<textarea required minLength={10} maxLength={2000} value={problem} onChange={event=>setProblem(event.target.value)}/></label><p className={s.info}>Cette action ouvre un litige et bloque les décisions de versement en attente jusqu’à résolution.</p><div className={s.row}><button className={s.secondary} type="button" onClick={()=>setReportOpen(false)} disabled={busy}>Annuler</button><button className={s.danger} type="submit" disabled={busy||problem.trim().length<10}>Ouvrir le litige</button></div></form>}
-      {row.status==="disputed"&&<p className={s.info}><ShieldCheck/>Un litige est ouvert. Les actions de confirmation et de report sont bloquées.</p>}
+      {row.role==="teacher"&&<div className={s.row}>{row.pedagogicalConversationId&&<Link className={s.secondary} href={"/messages?c="+encodeURIComponent(row.pedagogicalConversationId)}>Chat pédagogique</Link>}<Link className={s.secondary} href={supportHref}>Assistance Fortia</Link></div>}
+      {hasIssue&&<p className={s.info}><ShieldCheck/>Un litige est ouvert. Les actions de confirmation et de report sont bloquées.</p>}
       {notice&&<p role="status" className={s.result}>{notice}</p>}
       <div className={s.stack}>{row.role==="teacher"&&row.sessions.map(item=><SessionManager key={item.id} session={item} enrollment={row} update={update}/>)}</div>
       {!!row.scheduleHistory?.length&&<details><summary>Historique des reports acceptés</summary><div className={s.stack}>{row.scheduleHistory.map((entry,index)=><div className={s.info} key={entry.sessionId+":"+index}><strong>{row.sessions.find(item=>item.id===entry.sessionId)?.title||"Séance"}</strong><p>{localDateLabel(entry.oldStartAt)} → {localDateLabel(entry.startAt)} ({localZone()})</p><p>{entry.reason}</p><small>Accepté le {localDateLabel(entry.changedAt)}</small></div>)}</div></details>}

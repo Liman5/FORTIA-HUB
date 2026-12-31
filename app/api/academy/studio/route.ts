@@ -18,7 +18,7 @@ const id=z.string().uuid();
 const label=z.string().trim().min(1).max(250);
 const schema=z.object({action:z.enum(["info","reserve","upload","seal","finish"]),center:id,draft:id,files:z.array(asset).max(500).default([]),file:id.optional(),course:id.optional()});
 const form=z.object({title:label,category:label,categoryLabel:label,description:z.string().trim().min(1).max(10000),fullDescription:z.string().max(50000),level:label,objectives:z.array(label).max(100),price:z.number().int().min(0).max(999999999),policy:pedagogy,version:z.string().optional(),removeDemo:z.boolean().optional(),removeCover:z.boolean().optional(),publish:z.boolean(),code:z.string().trim().min(4).max(100).optional(),protection:z.enum(["set","remove","keep"]).default("keep"),
- chapters:z.array(z.object({id,title:label,lessons:z.array(z.object({id,title:label,kind:z.enum(kinds),seconds:z.number().min(0).max(86400),text:z.string().max(100000),file:id.optional()})).min(1)})).min(1),
+ chapters:z.array(z.object({id,title:label,lessons:z.array(z.object({id,title:label,kind:z.enum(kinds),seconds:z.number().min(0).max(86400),text:z.string().max(100000),file:id.optional()})).min(1)})),
  quiz:z.array(z.object({id:id.optional(),question:z.string().trim().min(1).max(4000),options:z.array(z.string().trim().min(1).max(2000)).min(1).max(30),correctAnswer:z.number().int().min(0),correctAnswers:z.array(z.number().int().min(0)).min(1).optional(),explanation:z.string().max(8000)})).max(200)});
 type FileEntry=Asset&{key:string;stage:string;sealed:boolean}
 type Job={until:number;files:FileEntry[];course?:string;result?:string}
@@ -89,12 +89,18 @@ export const POST=withApiRoute(async req=>{
  }
  const valid=form.safeParse(body.form);if(!valid.success)return fail("Vérifiez les informations et les leçons. Champ à corriger · "+valid.error.issues[0].path.join("."));
  const data=valid.data;
+ const liveOnly=data.policy.baseAvailable===false;
+ const previousPolicy=current?await readPolicy(current.id):null;
+ if(current&&((previousPolicy?.baseAvailable===false)!==liveOnly))return fail("Le type de programme ne peut pas être changé après la création.");
+ if(liveOnly&&data.publish)return fail("Enregistrez les créneaux accompagnés avant de publier.");
+ if(liveOnly&&(data.chapters.length||data.quiz.length))return fail("La formation en direct ne nécessite pas de leçons enregistrées ni de quiz.");
+ if(!liveOnly&&!data.chapters.length)return fail("Ajoutez au moins une leçon à votre programme à votre rythme.");
+ if(liveOnly&&data.price<2)return fail("Indiquez un tarif de présentation positif pour le programme en direct.");
  if(data.publish&&(user.kycStatus!=="approuve"||account.status!=="active"))throw forbiddenError("Centre actif et validation KYC requis pour publier.");
  if(job.files.some(f=>!f.sealed))return fail("Transferts incomplets.");
  if(data.protection==="set"&&!data.code)return fail("Choisissez un code.");
  if(data.protection==="set"&&await rateLimitPersistent("studio-code:"+user.id,20,60000))return fail("Réessayez dans une minute.");
  const previous=current?.chapters.flatMap(c=>c.lessons)||[];
- const previousPolicy=current?await readPolicy(current.id):null;
  const lessons=data.chapters.flatMap(c=>c.lessons);
  if(new Set(lessons.map(l=>l.id)).size!==lessons.length||new Set(data.chapters.map(c=>c.id)).size!==data.chapters.length)return fail("Identifiant répété.");
  if(current&&previous.some(p=>!lessons.some(l=>l.id===p.id))&&await prisma.entitlement.count({where:{resourceType:"course",resourceId:current.id,status:"active"}}))return fail("Une leçon achetée doit être conservée.");
@@ -110,7 +116,7 @@ export const POST=withApiRoute(async req=>{
  return {id:l.id,title:l.title,duration:Math.floor(time/3600)+" h "+Math.floor(time%3600/60)+" min "+time%60+" s",type:l.kind==="video"?"video":l.kind==="quiz"?"quiz":"article",videoUrl:media?a?.key||old?.videoUrl:"",content:media?l.kind==="video"?"":l.kind:l.kind==="exercise"?"Exercice · "+l.text:l.text,videoProtected:!!secret,videoCodeHash:secret}
  })}));
  const unchanged=current&&data.price===(previousPolicy?.priceXof??Math.round(Number(current.price)*rate));
- const price=unchanged?Number(current!.price):Math.round(data.price*100/rate)/100;
+ const price=unchanged?Number(current!.price):liveOnly?Math.max(.01,Math.round(data.price*100/rate)/100):Math.round(data.price*100/rate)/100;
  if(data.price>0&&!price)return fail("Prix trop faible après conversion.");
  const cover=job.files.find(f=>f.kind==="cover"),demo=job.files.find(f=>f.kind==="demo");
  const courseId=course||randomUUID();

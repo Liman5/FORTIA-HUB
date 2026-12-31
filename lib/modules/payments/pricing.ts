@@ -31,6 +31,12 @@ function normalizeQuantity(value: unknown, max = MAX_QUANTITY): number {
   return quantity;
 }
 
+async function assertRecordedPurchase(courseId:string) {
+  const policy=await prisma.platformConfig.findUnique({where:{key:"academy:policy:"+courseId},select:{value:true}});
+  if((policy?.value as {baseAvailable?:boolean}|null)?.baseAvailable===false)
+    throw new PaymentError(409,"LIVE_ONLY_COURSE","Choisissez un créneau de formation accompagnée plutôt qu’un achat classique.");
+}
+
 export interface ResolvedPricing {
   items: ResolvedOrderItem[];
   currency: string;
@@ -72,6 +78,7 @@ export async function resolveOrderItems(input: unknown): Promise<ResolvedPricing
         throw new PaymentError(409, "QUOTE_FREE", "Ce devis ne nécessite aucun paiement.");
       }
       const isProduct = quote.targetType === "product";
+      if(!isProduct)await assertRecordedPurchase(quote.targetId);
       items.push({
         type: isProduct ? "product" : "course",
         resourceId: quote.targetId,
@@ -100,6 +107,7 @@ export async function resolveOrderItems(input: unknown): Promise<ResolvedPricing
       if (!course) {
         throw new PaymentError(404, "COURSE_NOT_FOUND", "Formation introuvable ou non publiée.");
       }
+      await assertRecordedPurchase(course.id);
       const unitPriceMinor = toMinorUnits(course.price, "USD");
       items.push({
         type,

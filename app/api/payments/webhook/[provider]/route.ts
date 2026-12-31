@@ -17,6 +17,7 @@ export async function POST(
 ) {
   try {
     const { provider } = await params;
+    if(provider.toLowerCase()==="sandbox"&&(process.env.NODE_ENV==="production"||!process.env.SANDBOX_WEBHOOK_SECRET?.trim()))return NextResponse.json({success:false,error:"Webhook sandbox interne uniquement."},{status:403});
     if(provider.toLowerCase()==="saspay")return verifySaspayWebhook(req);
     const rawBody = await req.text();
     const result = await handlePaymentWebhook(provider, rawBody, req.headers);

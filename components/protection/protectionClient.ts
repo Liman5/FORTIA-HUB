@@ -15,7 +15,7 @@ export type Offer = {
   id: string; version: number; courseId: string; mode: Mode; title: string; description: string;
   priceFcfa: number; platform: Platform; active: boolean; releasePolicy: "milestones" | "completion"; sessions: WeeklySession[];
 };
-export type OfferResponse = {offers: Offer[]; enabled: boolean; sandboxEnabled: boolean; owner?: boolean};
+export type OfferResponse = {offers: Offer[]; enabled: boolean; sandboxEnabled: boolean; owner?: boolean; baseAvailable?: boolean};
 export type Installment = {
   number: 1 | 2; amountFcfa: number; status: "unpaid" | "reserved" | "released" | "refunded" | "settled";
   releasedFcfa: number; refundedFcfa: number; feeFcfa: number;

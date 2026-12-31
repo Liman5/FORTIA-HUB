@@ -85,12 +85,19 @@ try{
     CREATE TABLE notifications(id TEXT PRIMARY KEY,user_id TEXT,title TEXT NOT NULL,message TEXT NOT NULL DEFAULT '',type notification_type NOT NULL DEFAULT 'info',
       link_tab TEXT NOT NULL DEFAULT '',is_read BOOLEAN NOT NULL DEFAULT false,is_global BOOLEAN NOT NULL DEFAULT false,created_at TIMESTAMP NOT NULL DEFAULT now());
     CREATE TABLE rate_limit_counters(key TEXT PRIMARY KEY,count INTEGER NOT NULL,reset_at TIMESTAMP NOT NULL,created_at TIMESTAMP NOT NULL);
+    CREATE TABLE marketplace_orders(id TEXT PRIMARY KEY,buyer_user_id TEXT,status TEXT,paid_at TIMESTAMP,total_minor INTEGER);
+    CREATE TABLE marketplace_order_items(id TEXT PRIMARY KEY,order_id TEXT,item_type TEXT,resource_id TEXT,total_minor INTEGER);
+    CREATE TABLE payment_transactions(id TEXT PRIMARY KEY,order_id TEXT,user_id TEXT,provider TEXT,status TEXT,amount_minor INTEGER,gateway_response JSONB NOT NULL DEFAULT '{}');
+    CREATE TABLE entitlements(id TEXT PRIMARY KEY,user_id TEXT,resource_type TEXT,resource_id TEXT,source TEXT,metadata JSONB,order_id TEXT,payment_id TEXT,status TEXT,starts_at TIMESTAMP,expires_at TIMESTAMP);
     CREATE TABLE storage_objects(id TEXT PRIMARY KEY,key TEXT UNIQUE NOT NULL,folder TEXT NOT NULL,entity_id TEXT NOT NULL,size INTEGER NOT NULL,content_type TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'pending',created_at TIMESTAMP NOT NULL DEFAULT now(),deleted_at TIMESTAMP);
   `);
   await db.exec(await fs.readFile("prisma/migrations/20261231144500_fortia_protection/migration.sql","utf8"));
   const supportMigration=await fs.readFile("prisma/migrations/20261231150000_fortia_assistance/migration.sql","utf8");
   await db.exec(supportMigration);
   await db.exec(supportMigration); // no destructive replay
+  await db.exec(await fs.readFile("prisma/migrations/20261231181000_fortia_sandbox_wallet/migration.sql","utf8"));
+  const purchaseMigration=await fs.readFile("prisma/migrations/20261231182000_fortia_assistance_course_purchase/migration.sql","utf8");
+  await db.exec(purchaseMigration);await db.exec(purchaseMigration);
   eq((await db.query("SELECT count(*)::int AS n FROM fortia_assistance_cases")).rows[0].n,0,"empty fresh migration");
   for(const role of ["anon","authenticated"]){
     await db.exec("SET ROLE "+role);
@@ -190,6 +197,12 @@ try{
   await call(invite.POST,item(disputed)+"/invite-instructor?staff=1",staff,{},dep(disputed));
   const visible=(await call(detail.GET,item(disputed),teacher,undefined,dep(disputed))).data;
   eq(visible.case.subject,"Litige de formation","instructor cannot read private subject");
+  eq((await call(list.GET,root+"?q=PRIVATE%20SUBJECT",teacher,undefined)).data.cases.length,0,"private subject isn't discoverable by search");
+  eq((await call(list.GET,root+"?q=Litige%20de%20formation",teacher,undefined)).data.cases[0].id,disputed,"teacher searches visible subject");
+  eq((await call(list.GET,root+"?q=PRIVATE%20SUBJECT",learner,undefined)).data.cases[0].id,disputed,"owner searches their own subject");
+  eq((await call(list.GET,root+"?staff=1&enrollmentId="+enrollmentId,staff,undefined)).data.cases.length,1,"staff filters by related enrollment");
+  eq((await call(list.GET,root+"?enrollmentId="+enrollmentId,outsider,undefined)).data.cases.length,0,"enrollment filter cannot bypass access");
+  await call(list.GET,root+"?enrollmentId=bad",learner,undefined,{},400);
   eq(visible.entries.length,1,"teacher sees only invitation");
   pass(!JSON.stringify(visible).includes("PRIVATE"),"no pre-invitation leakage");
   await call(send.POST,item(disputed)+"/messages",learner,note("PRIVATE POST INVITATION"),dep(disputed),201);
@@ -240,6 +253,44 @@ try{
   await call(send.POST,item(disputed)+"/messages",learner,note("after close"),dep(disputed),403);
   await call(close.POST,item(ordinary)+"/close",learner,{reason:"Merci"},dep(ordinary));
   eq(JSON.stringify((await db.query("SELECT * FROM fortia_protection_ledger ORDER BY id")).rows),ledgerFingerprint,"Assistance never mutates sandbox ledger");
+  // A paid self-paced course complaint must be bound to the exact buyer/order item/active right.
+  const purchaseCourse=randomUUID(),purchaseOrder=randomUUID(),purchasePayment=randomUUID(),rightId=randomUUID();
+  const purchaseQuery=root+"?courseId="+purchaseCourse+"&purchaseIssue=1";
+  const issue={requestId:randomUUID(),category:"training",subject:"Signalement de formation achetée",body:"Une leçon manque",courseId:purchaseCourse};
+  await db.query("INSERT INTO marketplace_orders VALUES($1,$2,'Paye',now(),5000)",[purchaseOrder,learner.id]);
+  await db.query("INSERT INTO marketplace_order_items VALUES($1,$2,'course',$3,5000)",[randomUUID(),purchaseOrder,purchaseCourse]);
+  await db.query("INSERT INTO payment_transactions(id,order_id,user_id,provider,status,amount_minor) VALUES($1,$2,$3,'fixture','Valide',5000)",[purchasePayment,purchaseOrder,learner.id]);
+  await db.query("INSERT INTO entitlements VALUES($1,$2,'course',$3,'order','{}',$4,$5,'active',now()-interval '1 day',NULL)",[rightId,learner.id,purchaseCourse,purchaseOrder,purchasePayment]);
+  eq((await call(list.GET,purchaseQuery,learner,undefined)).data.purchaseEligible,true,"verified paid buyer");
+  eq((await call(list.GET,purchaseQuery,outsider,undefined)).data.purchaseEligible,false,"outsider cannot verify purchase");
+  await call(list.POST,root,outsider,issue,{},404);
+  await call(list.POST,root,outsider,{...issue,orderId:purchaseOrder}, {},400);
+  await db.query("UPDATE marketplace_order_items SET total_minor=0 WHERE order_id=$1",[purchaseOrder]);
+  eq((await call(list.GET,purchaseQuery,learner,undefined)).data.purchaseEligible,false,"free item not eligible");
+  await db.query("UPDATE marketplace_order_items SET total_minor=5000 WHERE order_id=$1",[purchaseOrder]);
+  await db.query("UPDATE payment_transactions SET user_id=$1 WHERE id=$2",[outsider.id,purchasePayment]);
+  eq((await call(list.GET,purchaseQuery,learner,undefined)).data.purchaseEligible,false,"wrong payer not eligible");
+  await db.query("UPDATE payment_transactions SET user_id=$1 WHERE id=$2",[learner.id,purchasePayment]);
+  await db.query("UPDATE entitlements SET status='revoked' WHERE id=$1",[rightId]);
+  eq((await call(list.GET,purchaseQuery,learner,undefined)).data.purchaseEligible,false,"revoked right not eligible");
+  await db.query("UPDATE entitlements SET status='active' WHERE id=$1",[rightId]);
+  // Reset fixture rate counter, not a production bypass.
+  await db.query("DELETE FROM rate_limit_counters");
+  const purchaseCase=(await call(list.POST,root,learner,issue,{},201)).data.case;
+  eq(purchaseCase.purchaseCourseId,purchaseCourse,"course verified");
+  eq(purchaseCase.purchaseOrderId,purchaseOrder,"server-selected order");
+  eq((await call(list.POST,root,learner,{...issue,requestId:randomUUID()})).data.case.id,purchaseCase.id,"one open complaint per purchase");
+  eq((await call(list.GET,purchaseQuery,learner,undefined)).data.cases.length,1,"exact purchase filter");
+  await call(detail.GET,item(purchaseCase.id),outsider,undefined,dep(purchaseCase.id),404);
+  await call(detail.GET,item(purchaseCase.id),teacher,undefined,dep(purchaseCase.id),404);
+  const staffPurchase=(await call(detail.GET,item(purchaseCase.id)+"?staff=1",staff,undefined,dep(purchaseCase.id))).data.case;
+  eq(staffPurchase.purchaseOrderId,purchaseOrder,"staff context");
+  eq(staffPurchase.canInvite,false,"no participant sharing for ordinary purchase");
+  await call(send.POST,item(purchaseCase.id)+"/messages?staff=1",staff,note("Nous examinons votre cours"),dep(purchaseCase.id),201);
+  await call(close.POST,item(purchaseCase.id)+"/close?staff=1",staff,{reason:"Contenu corrigé"},dep(purchaseCase.id));
+  eq((await db.query("SELECT status FROM marketplace_orders WHERE id=$1",[purchaseOrder])).rows[0].status,"Paye","order never changed");
+  eq((await db.query("SELECT status FROM payment_transactions WHERE id=$1",[purchasePayment])).rows[0].status,"Valide","payment never changed");
+  eq(JSON.stringify((await db.query("SELECT * FROM fortia_protection_ledger ORDER BY id")).rows),ledgerFingerprint,"ordinary complaint does not touch funds");
   const notifications=(await db.query("SELECT message,link_tab FROM notifications")).rows;
   pass(notifications.every(n=>n.message==="Ouvrez votre dossier privé dans Fortia Hub."),"notifications contain no private message content");
   // Revocation is checked server-side, not cached.

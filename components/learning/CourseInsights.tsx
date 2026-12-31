@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useAppStore } from "@/lib/store/AppStore";
 import { useDisplayMoneyConfig } from "@/lib/store/useDisplayCurrency";
 import { formatDisplayUsd } from "@/lib/data/currency";
+import styles from "./CourseInsights.module.css";
 type Summary = {
   reviews: number;
   rating: number;
@@ -53,11 +54,10 @@ export function CourseInsights({
     go(p);
   }
   return (
-    <section className="ibx-surface rounded-2xl p-4 mb-4 space-y-3 text-sm mt-3">
-      <label className="font-bold">
+    <section className={styles.panel}>
+      <label className={styles.selectLabel}>
         Suivi des apprenants
         <select
-          className="block w-full mt-2 ibx-surface-muted p-3 rounded-xl"
           value={id}
           onChange={(e) => {
             pick(e.target.value);
@@ -73,37 +73,31 @@ export function CourseInsights({
         </select>
       </label>
       {failed ? (
-        "Données indisponibles. Vérifiez votre accès formateur."
+        <p role="alert" className={styles.empty}>Données indisponibles. Vérifiez votre accès formateur.</p>
       ) : data ? (
         <>
-          <p className="text-amber-300">
-            {data.count} inscriptions · {formatDisplayUsd(data.revenue, money)} de
-            commissions · {data.reviews} avis{" "}
-            {data.reviews > 0 && "(" + data.rating + "/5)"}
-          </p>
-          <table className="w-full text-left">
-            <thead>
-              <tr>
-                <th>Prénom</th>
-                <th>Progression</th>
-                <th>Dernier quiz</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.students.map((s, i) => (
-                <tr key={i} className="border-t border-white/15">
-                  <td className="py-2">{s.name}</td>
-                  <td>{s.progress} %</td>
-                  <td>{s.last ? s.last.score + "/" + s.last.total : "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+
+          <dl className={styles.summary}>
+            <div><dt>Inscriptions</dt><dd>{data.count}</dd></div>
+            <div><dt>Commissions enregistrées</dt><dd>{formatDisplayUsd(data.revenue,money)}</dd></div>
+            <div><dt>Avis</dt><dd>{data.reviews}{data.reviews>0&&" · "+data.rating+"/5"}</dd></div>
+          </dl>
+          {data.students.length===0?<p className={styles.empty}>Aucun apprenant sur cette page.</p>:
+          <div className={styles.tableWrap}>
+          <table className={styles.table}>
+            <thead><tr><th scope="col">Prénom</th><th scope="col">Progression</th><th scope="col">Dernier quiz</th></tr></thead>
+            <tbody>{data.students.map((s,i)=><tr key={i}>
+              <td>{s.name}</td>
+              <td><div className={styles.progress}><span>{s.progress} %</span><progress aria-label={"Progression de "+s.name} max={100} value={Math.min(100,Math.max(0,s.progress))}/></div></td>
+              <td>{s.last?s.last.score+"/"+s.last.total:"—"}</td>
+            </tr>)}</tbody>
+          </table></div>}
           {data.count > 20 && (
-            <div className="flex justify-between">
+            <div className={styles.pagination}>
               <button disabled={!page} onClick={() => change(page - 1)}>
                 Précédent
               </button>
+              <span>Page {page+1}</span>
               <button
                 disabled={(page + 1) * 20 >= data.count}
                 onClick={() => change(page + 1)}
@@ -114,7 +108,7 @@ export function CourseInsights({
           )}
         </>
       ) : id ? (
-        "Chargement…"
+        <p role="status" className={styles.empty}>Chargement…</p>
       ) : null}
     </section>
   );

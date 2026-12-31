@@ -6,7 +6,7 @@ import {
   withApiRoute,
 } from "@/lib/server/errors";
 import { enforceRateLimit } from "@/lib/server/rateLimits";
-import { activeRight } from "@/lib/data/ownedItems";
+import {effectiveEntitlement,isSandboxEntitlement} from "@/lib/modules/payments/entitlements";
 export const GET = withApiRoute(async (req) => {
   const user = await getCurrentUser(req);
   if (!user) throw unauthorizedError();
@@ -67,7 +67,7 @@ export const GET = withApiRoute(async (req) => {
     },
   });
   const invalid = new Set(
-    rights.filter((r) => !activeRight(r)).map((r) => r.userId),
+    (await Promise.all(rights.map(async r=>!await effectiveEntitlement(r)||await isSandboxEntitlement(r)?r.userId:null))).filter(Boolean),
   );
   return Response.json(
     {

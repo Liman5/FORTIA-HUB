@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import {ownership} from "@/lib/data/ownedItems";
+import {effectiveEntitlement} from "@/lib/modules/payments/entitlements";
 import { prisma } from "@/lib/prisma";
 import { ownedOrdersWhere } from "@/lib/server/ownership";
 import { getCurrentUser } from "@/lib/services/authSession";
@@ -45,14 +47,15 @@ export async function GET(request: NextRequest) {
       }),
     ]);
 
+    const rights=await prisma.entitlement.findMany({where:{userId:user.id,resourceType:{in:["course","product"]}}});
+    const access=ownership(user.enrolledCourseIds,user.purchasedProductIds,await Promise.all(rights.map(async r=>({...r,status:await effectiveEntitlement(r)?"active":"revoked"}))));
     const body = JSON.stringify(
       {
         success: true,
         user: {
           id: user.id,
           email: normalizedEmail,
-          enrolledCourseIds: user.enrolledCourseIds,
-          purchasedProductIds: user.purchasedProductIds,
+          ...access,
           courseProgress: user.courseProgress,
           earnedCertificates: user.earnedCertificates,
           paymentHistory: user.paymentHistory,

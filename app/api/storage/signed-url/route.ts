@@ -68,7 +68,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const maxTtl = isPrivate ? MAX_PRIVATE_TTL : MAX_PUBLIC_TTL;
+    const maxTtl = isPrivate ? parsed.folder==="product-files"?300:MAX_PRIVATE_TTL : MAX_PUBLIC_TTL;
     const expiresIn = Math.min(
       Math.max(Number(body?.expiresInSeconds) || (isPrivate ? MAX_PRIVATE_TTL : 7200), 60),
       maxTtl

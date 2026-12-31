@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import {useEffect,useRef,useState,type ReactNode} from "react";
-import {ArrowLeft,BookOpen,CalendarDays,CheckCircle2,ChevronRight,Clock3,ExternalLink,Headphones,MessageSquare,ShieldCheck,Video,Wallet} from "lucide-react";
+import {ArrowLeft,BookOpen,CalendarDays,CheckCircle2,ChevronRight,Clock3,ExternalLink,Headphones,MessageSquare,ShieldAlert,ShieldCheck,Video,Wallet} from "lucide-react";
 import {useAuth} from "@/lib/store/domains/contexts";
 import {courseDetailHref,courseLearnHref} from "@/lib/data/courseLearnLink";
 import {amountLabel,assistanceHref,canConfirm,detailRoute,enrollmentApi,enrollmentLabel,formatEventDate,formatSessionDate,hasConfirmedSession,hasOpenDispute,installmentLabel,meetingFor,modeLabel,nextPayable,platformLabel,progressValue,ProtectionRequestError,protectionRequest,protectionRoute,weeklySchedule,type Enrollment,type LearnerAction,type Session} from "./protectionClient";
@@ -26,6 +26,9 @@ function Progress({enrollment}:{enrollment:Enrollment}) {
       <p className={s.fine}>Le parcours vidéo est comptabilisé séparément des séances validées.</p>
     </>}
   </div>;
+}
+function eligibleDispute(enrollment:Enrollment){
+  return enrollment.role==="learner"&&enrollment.sandboxEnabled===true&&!hasOpenDispute(enrollment)&&["active","completed"].includes(enrollment.status)&&Boolean(enrollment.installments.find(i=>i.number===1&&["reserved","released"].includes(i.status)&&i.amountFcfa>0));
 }
 function EnrollmentBadge({enrollment}:{enrollment:Enrollment}) {
   return <span className={s.badge} data-tone={hasOpenDispute(enrollment)?"danger":enrollment.status==="completed"?"good":enrollment.status==="active"?"good":"warn"}>{enrollmentLabel(enrollment.status)}</span>;
@@ -65,7 +68,9 @@ function EnrollmentList({owner}:{owner:string}) {
       <div className={s.headingRow}><span className={s.badge}>{modeLabel(enrollment.mode)}</span><EnrollmentBadge enrollment={enrollment}/></div>
       <h2>{enrollment.courseTitle}</h2><p className={s.muted}>{enrollment.title}</p>
       <Progress enrollment={enrollment}/>
-      <Link href={detailRoute(enrollment.id)} className={s.button} prefetch={false}>Ouvrir mon parcours <ChevronRight className={s.icon} aria-hidden="true"/></Link>
+      <div className={s.buttonRow}><Link href={detailRoute(enrollment.id)} className={s.button} prefetch={false}>Ouvrir mon parcours <ChevronRight className={s.icon} aria-hidden="true"/></Link>
+      {eligibleDispute(enrollment)&&<Link href={detailRoute(enrollment.id)+"?report=1"} className={s.danger} prefetch={false}><ShieldAlert className={s.icon} aria-hidden="true"/>Ouvrir un litige</Link>}
+      {hasOpenDispute(enrollment)&&<Link href={assistanceHref(enrollment)} className={s.secondary}>Suivre mon litige</Link>}</div>
     </article>)}</section>}
   </main>;
 }
@@ -86,6 +91,7 @@ function EnrollmentDetail({id,owner}:{id:string;owner:string}) {
   const [success,setSuccess]=useState("");
   const [busy,setBusy]=useState(false);
   const flight=useRef(false);
+  const reportLinkHandled=useRef(false);
   const live=useRef(true);
   const confirmationRef=useRef<HTMLDivElement>(null);
   useEffect(()=>{if(pending||report){confirmationRef.current?.focus({preventScroll:true});confirmationRef.current?.scrollIntoView({block:"start",behavior:"auto"});}},[pending,report]);
@@ -104,6 +110,13 @@ function EnrollmentDetail({id,owner}:{id:string;owner:string}) {
       .catch(error=>{if(!c.signal.aborted)setFailure(error instanceof Error?error.message:"Impossible de charger la formation.");});
     return ()=>c.abort();
   },[id,owner,retry]);
+  useEffect(()=>{
+    if(!enrollment||reportLinkHandled.current)return;
+    reportLinkHandled.current=true;
+    if(new URLSearchParams(window.location.search).get("report")==="1"&&eligibleDispute(enrollment)){
+      setReport({title:"Ouvrir un litige concernant la formation"});
+    }
+  },[enrollment]);
   async function perform(action:LearnerAction) {
     if(flight.current) return;
     flight.current=true;setBusy(true);setActionError("");setSuccess("");
@@ -131,7 +144,7 @@ function EnrollmentDetail({id,owner}:{id:string;owner:string}) {
   const dispute=enrollment.dispute;
   const reassignProposalId=dispute?.proposal?.proposedAt;
   const openIssue=disputed&&dispute;
-  const canReport=enrollment.sandboxEnabled===true&&!disputed&&["active","completed"].includes(enrollment.status);
+  const canReport=eligibleDispute(enrollment);
   const firstSession=enrollment.sessions.find(session=>!hasConfirmedSession(session));
   const course={id:enrollment.courseId,slug:enrollment.courseSlug};
   const actionPanel=<>
@@ -161,7 +174,8 @@ function EnrollmentDetail({id,owner}:{id:string;owner:string}) {
         <Link className={s.secondary} href={courseDetailHref(course)}>Fiche formation</Link>
         {enrollment.hybridAccess===true&&enrollment.mode==="hybrid"&&<Link className={s.button} href={courseLearnHref(course)}><BookOpen className={s.icon} aria-hidden="true"/>Vidéos et supports</Link>}
         {enrollment.pedagogicalConversationId && <Link className={s.secondary} href={"/messages?"+new URLSearchParams({c:enrollment.pedagogicalConversationId})}><MessageSquare className={s.icon} aria-hidden="true"/>Chat pédagogique</Link>}
-        <Link className={s.secondary} href={assistanceHref(enrollment)}><Headphones className={s.icon} aria-hidden="true"/>Assistance Fortia</Link>
+        <Link className={s.secondary} href={assistanceHref(enrollment)}><Headphones className={s.icon} aria-hidden="true"/>{disputed?"Suivre mon litige":"Assistance Fortia"}</Link>
+        {canReport&&<button type="button" className={s.danger} disabled={busy||!!report} onClick={()=>openReport({title:"Ouvrir un litige concernant la formation"})}><ShieldAlert className={s.icon} aria-hidden="true"/>Ouvrir un litige</button>}
       </div>
     </section>
     {enrollment.sandbox===true&&<div className={s.warning}><strong>Mode test</strong><p>Ces montants et confirmations simulent le parcours. Aucun encaissement, versement ni retrait d'argent réel.</p></div>}
@@ -192,7 +206,7 @@ function EnrollmentDetail({id,owner}:{id:string;owner:string}) {
             {enrollment.sessions.map((session,index)=><SessionCard key={session.id} session={session} index={index} enrollment={enrollment} busy={busy} confirm={confirm} openReport={openReport} canReport={canReport}/>)}
           </ol>
         </section>
-        {canReport && <section className={s.surface}><h2>Une difficulté avec la formation ?</h2><p className={s.muted}>L'assistance peut étudier votre situation, consulter les preuves et proposer une solution. Ne confirmez pas une séance que vous n'avez pas reçue.</p><div className={s.buttonRow}><Link className={s.secondary} href={assistanceHref(enrollment)}>Parler à l’assistance</Link><button className={s.danger} type="button" disabled={busy} onClick={()=>openReport({title:"Signaler un problème de formation"})}>Signaler un litige</button></div></section>}
+
       </div>
       <aside className={s.summary+" "+s.stack}>
         <section className={s.surface}>
@@ -251,7 +265,7 @@ function SessionCard({session,index,enrollment,busy,confirm,openReport,canReport
     <div className={s.buttonRow}>
       {meeting&&<a className={s.button} href={meeting} target="_blank" rel="noopener noreferrer"><Video className={s.icon} aria-hidden="true"/>Rejoindre la séance <ExternalLink className={s.icon} aria-hidden="true"/></a>}
       {canConfirm(enrollment,session)&&<button type="button" className={s.button} disabled={busy} onClick={()=>confirm({title:"Confirmer la séance",description:"Confirmez seulement si vous avez réellement reçu la prestation annoncée. Votre confirmation valide cette étape du parcours.",action:{action:"learner_confirm",sessionId:session.id}})}>Confirmer la séance reçue</button>}
-      {canReport&&!confirmed&&enrollment.scheduleConfirmed&&<button type="button" className={s.secondary} disabled={busy} onClick={()=>openReport({sessionId:session.id,title:"Signaler un problème sur cette séance"})}>Signaler un problème</button>}
+      {canReport&&!confirmed&&enrollment.scheduleConfirmed&&<button type="button" className={s.secondary} disabled={busy} onClick={()=>openReport({sessionId:session.id,title:"Ouvrir un litige concernant cette séance"})}>Ouvrir un litige pour cette séance</button>}
     </div>
   </li>;
 }

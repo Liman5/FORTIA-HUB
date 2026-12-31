@@ -5,6 +5,7 @@ import { formatGatewayAmount, formatDisplayUsd } from '@/lib/data/currency';
 import { useDisplayCurrency } from '@/lib/store/useDisplayCurrency';
 import type { FinanceReviewResponse } from '@/lib/data/financeReview';
 import s from './Professional.module.css';
+import SandboxWalletAdmin from './SandboxWalletAdmin';
 const reviewStatus:Record<string,string>={
   pending:"En attente de confirmation", blocked:"Bloqué", available:"Libéré", refunded:"Remboursé", succeeded:"Confirmé",
   failed:"Échoué", reconciliation:"À rapprocher", En_attente:"En attente de validation", Paye:"Payé", Rejete:"Refusé"
@@ -24,7 +25,8 @@ export function FinanceReviewAdmin(){
   useEffect(()=>{void load()},[]);
   const cash=(usd:number)=>formatDisplayUsd(usd,{rate:data?.rate||600,showSecondaryUsd:false,displayCurrency});
   return <div className={s.scope} style={{paddingBottom:12}}>
-    <section className={s.panel} style={{marginBottom:12}}>
+    <SandboxWalletAdmin/>
+    <section className={s.panel} style={{marginTop:12,marginBottom:12}}>
       <h2><ShieldCheck size={20} style={{display:"inline"}}/> Contrôle financier</h2>
       <p>Direction uniquement. Consultation des transactions et remboursements enregistrés par les parcours habituels, sans modification des portefeuilles.</p>
       <button type="button" className={s.pill} disabled={busy} onClick={()=>void load()}>Actualiser le contrôle</button>

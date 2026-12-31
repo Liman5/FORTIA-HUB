@@ -8,12 +8,14 @@ import type { ProtectionNoticeKind } from "@/lib/server/protectionNotificationRu
 import { canWriteDomain } from "@/lib/shared/adminRoles";
 import {computeCourseProgress} from "./progress";
 import {getProtectedHybridEnrollmentId} from "./protectionAccess";
-import {activeRight} from "@/lib/data/ownedItems";
+import {effectiveEntitlement,isSandboxEntitlement,sandboxEntitlementPaymentId,legacySandboxCourse} from "@/lib/modules/payments/entitlements";
+import {readPolicy,writePolicy} from "./pedagogy";
+import {resolveMoneyConfig} from "@/lib/data/currency";
 import { z } from "zod";
 import {
   type EnrollmentRow, type Offer, type OfferDetails, type Snapshot, type Session, type WeeklySession,
   type Dispute, type Resolution, type Installment, type ProtectionMode,
-  PROTECTION_TERMS_VERSION, MAX_PRICE, protectionEnabled, protectionSandboxEnabled, newInstallments,
+  PROTECTION_TERMS_VERSION, MAX_PRICE, MAX_PROTECTION_OFFERS, protectionEnabled, protectionSandboxEnabled, protectionPilotUserAllowed, protectionSandboxRuntimeEnabled, protectionSandboxParticipantFilter, newInstallments,
   createSchedule, checkSchedule, validatedMeetingUrl, confirmedProgress, completedSession,
   canAutoConfirm, sessionAmounts, feeForAmount, payableInstallment, trancheComplete
 } from "./protectionModel";
@@ -21,12 +23,12 @@ import {
 type Tx=Prisma.TransactionClient;
 type Db=typeof prisma;
 type OfferRow={id:string;course_id:string;teacher_id:string;mode:ProtectionMode;version:number;active:boolean;details:OfferDetails};
-type CourseRow={id:string;title:string;slug:string;category_id:string|null;instructor_id:string|null;center_owner:string|null;center_status:string|null;is_published:boolean;moderation_status:string;funds_frozen:boolean;teacher_active:boolean;teacher_kyc:string|null};
+type CourseRow={id:string;title:string;slug:string;category_id:string|null;instructor_id:string|null;center_owner:string|null;center_status:string|null;is_published:boolean;price:string;moderation_status:string;funds_frozen:boolean;teacher_active:boolean;teacher_kyc:string|null};
 type UserRow={id:string;name:string;email:string;is_active:boolean;account_status:string;kyc_status:string};
 const uuid=z.string().uuid();
 const reasonCode=z.enum(["indisponibilite","connexion","urgence","demande_eleve","electricite","maladie","conflit_horaire","autre"]);
 const weekly=z.object({id:uuid.optional(),title:z.string().trim().min(1).max(150),objective:z.string().trim().min(1).max(2000),weekday:z.number().int().min(1).max(7),localTime:z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),durationMinutes:z.number().int().min(5).max(720),timezone:z.enum(["Africa/Lome","UTC"]).default("Africa/Lome"),meetingUrl:z.string().trim().min(1).max(2048)});
-export const offersInput=z.object({courseId:uuid,offers:z.array(z.object({id:uuid.optional(),version:z.number().int().positive().optional(),mode:z.enum(["live","hybrid"]),title:z.string().trim().min(1).max(150),description:z.string().trim().min(1).max(2000),priceFcfa:z.number().int().min(2).max(MAX_PRICE),platform:z.enum(["zoom","google_meet","whatsapp","other"]),releasePolicy:z.enum(["milestones","completion"]).default("milestones"),sessions:z.array(weekly).min(2).max(100),active:z.boolean()})).max(2)});
+export const offersInput=z.object({courseId:uuid,offers:z.array(z.object({id:uuid.optional(),version:z.number().int().positive().optional(),mode:z.enum(["live","hybrid"]),title:z.string().trim().min(1).max(150),description:z.string().trim().min(1).max(2000),priceFcfa:z.number().int().min(2).max(MAX_PRICE),platform:z.enum(["zoom","google_meet","whatsapp","other"]),releasePolicy:z.enum(["milestones","completion"]).default("milestones"),sessions:z.array(weekly).min(2).max(100),active:z.boolean()})).max(MAX_PROTECTION_OFFERS),publishCourse:z.boolean().optional()});
 export const enrollmentInput=z.object({offerId:uuid,version:z.number().int().positive(),acceptTerms:z.literal(true)});
 const iso=z.iso.datetime({offset:true});
 export const enrollmentAction=z.discriminatedUnion("action",[
@@ -59,6 +61,15 @@ function requireSandbox(){
   requireProtection();
   if(!protectionSandboxEnabled()) throw new AppError(503,"PROTECTION_SANDBOX_DISABLED","Paiement protégé indisponible. Aucun débit réel n’a été effectué.");
 }
+async function requireSandboxRuntime(db:Tx){
+  if(!await protectionSandboxRuntimeEnabled(db,true))throw new AppError(503,"PROTECTION_SANDBOX_DISABLED","Le mode paiement simulé est arrêté. Aucun débit réel n’a été effectué.");
+}
+function assertPilot(...ids:(string|null|undefined)[]){
+  if(!protectionPilotUserAllowed(...ids))throw forbiddenError("Le paiement simulé est réservé aux comptes de test autorisés. Aucun débit réel n’a été effectué.");
+}
+function enrollmentPilotAllowed(row:EnrollmentRow):boolean {
+  return protectionPilotUserAllowed(row.learner_id,row.teacher_id);
+}
 export function safeParse<T>(schema:z.ZodType<T>,body:unknown):T {
   const parsed=schema.safeParse(body);
   if(!parsed.success) return invalid("Vérifiez les informations : "+parsed.error.issues[0]?.path.join("."));
@@ -83,7 +94,7 @@ async function course(db:Tx,id:string,lock=false):Promise<CourseRow|null>{
   if(lock)await db.$queryRaw`SELECT id FROM courses WHERE id::text=${id} FOR UPDATE`;
   const rows=await db.$queryRaw<CourseRow[]>`
     SELECT c.id::text,c.title,c.slug,c.category_id::text,c.instructor_id::text,t.owner_id::text AS center_owner,t.status AS center_status,
-           c.is_published,c.moderation_status,c.funds_frozen,
+           c.is_published,c.price::text AS price,c.moderation_status,c.funds_frozen,
            COALESCE(u.is_active AND u.account_status='active',false) AS teacher_active,CASE WHEN u.kyc_status::text='approuve' AND EXISTS(SELECT 1 FROM kyc_submissions k WHERE k.applicant_id=u.id AND k.status::text='Approuve' AND (u.account_type::text<>'enterprise' OR k.applicant_type::text='enterprise')) THEN 'approuve' ELSE 'non_soumis' END AS teacher_kyc
     FROM courses c LEFT JOIN training_centers t ON c.center_id=t.id
     LEFT JOIN users u ON c.instructor_id=u.id
@@ -97,42 +108,103 @@ function offerView(row:OfferRow,owner:boolean):Offer{
     sessions:row.details.sessions.map(s=>owner?s:{...s,meetingUrl:""})};
 }
 export async function getOffers(courseId:string,userId?:string,db:Db=prisma){
-  if(!protectionEnabled())return {offers:[],owner:false,editable:false,enabled:false,sandboxEnabled:false};
+  if(!protectionEnabled()){
+    // A direct-only course never becomes a regular video purchase by virtue of
+    // the pilot flag being off. Expose only this public/owner presentation bit.
+    const c=await course(db,courseId);
+    const maySee=!!c&&(courseAvailable(c)||!!userId&&c.instructor_id===userId&&c.center_owner===userId);
+    const baseAvailable=maySee?(await readPolicy(courseId,db)).baseAvailable!==false:undefined;
+    return {offers:[],owner:false,editable:false,enabled:false,sandboxEnabled:false,baseAvailable};
+  }
   const c=await course(db,courseId);
   if(!c) throw notFoundError("Formation introuvable.");
   const owner=!!userId&&c.instructor_id===userId&&c.center_owner===userId;
   const editable=owner&&teacherCanPublish(c);
+  const baseAvailable=(await readPolicy(courseId,db)).baseAvailable!==false;
   if(!owner&&!courseAvailable(c))return {offers:[],owner:false,editable:false,enabled:true,sandboxEnabled:false};
-  const rows=await db.$queryRaw<OfferRow[]>`SELECT * FROM fortia_protection_offers WHERE course_id=${courseId} AND teacher_id=${c.instructor_id||""} AND (${owner} OR active) ORDER BY mode`;
-  return {offers:rows.map(r=>offerView(r,owner)),courseTitle:c.title,owner,editable,enabled:true,sandboxEnabled:protectionSandboxEnabled()};
+  const rows=await db.$queryRaw<OfferRow[]>`SELECT * FROM fortia_protection_offers WHERE course_id=${courseId} AND teacher_id=${c.instructor_id||""} AND (${owner} OR active) AND (${baseAvailable} OR mode='live') ORDER BY mode,lower(details->>'title'),id`;
+  return {offers:rows.map(r=>offerView(r,owner)),courseTitle:c.title,owner,editable,enabled:true,baseAvailable,sandboxEnabled:protectionPilotUserAllowed(userId,c.instructor_id)&&await protectionSandboxRuntimeEnabled(db)};
 }
 
+// Compare semantic terms instead of generated session UUIDs or arbitrary JSONB key order.
+function offerTermsKey(mode:ProtectionMode, details:OfferDetails, active:boolean):string{
+  return JSON.stringify([mode,active,details.title,details.description,details.priceFcfa,details.platform,details.releasePolicy,
+    details.sessions.map(s=>[s.title,s.objective,s.weekday,s.localTime,s.durationMinutes,s.timezone,s.meetingUrl,s.installment])]);
+}
 export async function putOffers(userId:string,input:z.infer<typeof offersInput>,db:Db=prisma){
   requireProtection();
-  if(new Set(input.offers.map(o=>o.mode)).size!==input.offers.length)invalid("Une formule de chaque type seulement.");
+  // Defense in depth for internal callers as well as the route's Zod parser.
+  if(input.offers.length>MAX_PROTECTION_OFFERS)invalid("Au maximum "+MAX_PROTECTION_OFFERS+" formules par formation.");
+  const identifiers=input.offers.flatMap(o=>o.id?[o.id.toLowerCase()]:[]);
+  if(new Set(identifiers).size!==identifiers.length)invalid("Une même formule ne peut être modifiée deux fois.");
   await db.$transaction(async tx=>{
     await assertActive(tx,userId);
     const c=await course(tx,input.courseId,true);
     if(!c||c.instructor_id!==userId||c.center_owner!==userId||!teacherCanPublish(c))throw forbiddenError("Centre actif, identité vérifiée et propriété de la formation requis.");
+    const policy=await readPolicy(input.courseId,tx),baseAvailable=policy.baseAvailable!==false;
+    if(baseAvailable&&input.publishCourse!==undefined)invalid("La publication du programme enregistré se règle depuis le Studio.");
+    if(!baseAvailable&&input.offers.some(o=>o.mode!=="live"))invalid("Une formation uniquement en direct ne peut pas proposer de formule hybride sans programme enregistré.");
+    // Serialize all versions and new slots of the same course with its locked row.
     const existing=await tx.$queryRaw<OfferRow[]>`SELECT * FROM fortia_protection_offers WHERE course_id=${input.courseId} FOR UPDATE`;
-    // Explicit version prevents one editor from silently replacing another's terms.
     for(const draft of input.offers){
-      const old=existing.find(r=>r.mode===draft.mode);
-      if(old&&(draft.id!==old.id||draft.version!==old.version))err("La formule a été modifiée. Rechargez avant de l’enregistrer.");
-      if(!old&&(draft.id||draft.version))err("Formule périmée. Rechargez.");
-      if(old&&old.teacher_id!==userId)throw forbiddenError();
+      const draftId=draft.id?.toLowerCase(),old=draftId?existing.find(r=>r.id===draftId):undefined;
+      if(old&&(old.teacher_id!==userId||old.mode!==draft.mode))throw forbiddenError("Cette formule ne vous appartient pas ou son type est différent.");
+      if(!old&&draft.version!==undefined)err("Formule périmée. Rechargez.");
+      if(!old&&draftId){
+        // Reject external/colliding identifiers before insertion without exposing the other course.
+        if((await tx.$queryRaw<{id:string}[]>`SELECT id FROM fortia_protection_offers WHERE id=${draftId} LIMIT 1`).length)err("Identifiant de formule indisponible. Rechargez.");
+      }
       const sessions:WeeklySession[]=draft.sessions.map((s,i)=>{
         let url:string;
-        try{url=validatedMeetingUrl(s.meetingUrl,draft.platform)}catch{ return invalid("Lien de réunion invalide pour "+s.title);}
+        try{url=validatedMeetingUrl(s.meetingUrl,draft.platform)}catch{return invalid("Lien de réunion invalide pour "+s.title);}
         return {...s,id:randomUUID(),meetingUrl:url,installment:i<Math.ceil(draft.sessions.length/2)?1:2};
       });
       createSchedule(sessions,new Date()); // validate server templates, no fixed dates stored.
       const details:OfferDetails={title:draft.title,description:draft.description,priceFcfa:draft.priceFcfa,platform:draft.platform,releasePolicy:draft.releasePolicy,sessions};
-      const id=old?.id||randomUUID(),version=(old?.version||0)+1;
-      if(old) await tx.$executeRaw`UPDATE fortia_protection_offers SET details=${JSON.stringify(details)}::jsonb, version=${version}, active=${draft.active}, updated_at=now() WHERE id=${id}`;
-      else await tx.$executeRaw`INSERT INTO fortia_protection_offers(id,course_id,teacher_id,mode,version,active,details) VALUES(${id},${input.courseId},${userId},${draft.mode},${version},${draft.active},${JSON.stringify(details)}::jsonb)`;
+      const key=offerTermsKey(draft.mode,details,draft.active);
+      if(old){
+        // A response-lost replay (same or older version, same exact terms) is harmless:
+        // never invalidate a buyer's selected version or replace session IDs unnecessarily.
+        if(draft.version!==undefined&&draft.version>old.version)err("La formule a été modifiée. Rechargez avant de l’enregistrer.");
+        if(offerTermsKey(old.mode,old.details,old.active)===key)continue;
+        if(draft.version!==old.version)err("La formule a été modifiée. Rechargez avant de l’enregistrer.");
+        if(existing.some(r=>r.id!==old.id&&r.teacher_id===userId&&offerTermsKey(r.mode,r.details,r.active)===key))err("Une formule identique existe déjà.");
+        const version=old.version+1;
+        await tx.$executeRaw`UPDATE fortia_protection_offers SET details=${JSON.stringify(details)}::jsonb, version=${version}, active=${draft.active}, updated_at=now() WHERE id=${old.id}`;
+        Object.assign(old,{details,version,active:draft.active});
+      }else{
+        const duplicate=existing.find(r=>r.teacher_id===userId&&offerTermsKey(r.mode,r.details,r.active)===key);
+        if(duplicate){
+          if(draftId)err("Une formule identique existe déjà. Rechargez vos formules.");
+          continue; // Supports old clients without an explicit stable new-offer UUID.
+        }
+        if(existing.length>=MAX_PROTECTION_OFFERS)err("Au maximum "+MAX_PROTECTION_OFFERS+" formules (historique compris) par formation.");
+        const id=draftId||randomUUID();
+        const inserted=await tx.$executeRaw`INSERT INTO fortia_protection_offers(id,course_id,teacher_id,mode,version,active,details) VALUES(${id},${input.courseId},${userId},${draft.mode},1,${draft.active},${JSON.stringify(details)}::jsonb) ON CONFLICT(id) DO NOTHING`;
+        if(inserted!==1)err("Identifiant de formule indisponible. Rechargez.");
+        existing.push({id,course_id:input.courseId,teacher_id:userId,mode:draft.mode,version:1,active:draft.active,details});
+      }
     }
     // Never deactivate via omission. An explicit active=false versioned edit is required.
+    if(!baseAvailable){
+      // The Studio creates direct-only courses as unpublished bases with no
+      // fabricated recorded lesson. The explicit choice to publish is committed
+      // with at least one active live plan; removing the last plan unpublishes.
+      if(existing.some(r=>r.active&&r.mode!=="live"))err("Une formule hybride active est incompatible avec ce type de formation.");
+      const active=existing.filter(r=>r.teacher_id===userId&&r.mode==="live"&&r.active);
+      if(input.publishCourse===true&&!active.length)err("Ajoutez au moins une formule en direct active avant de publier.");
+      const isPublished=input.publishCourse??(c.is_published&&active.length>0);
+      if(active.length){
+        const priceXof=Math.min(...active.map(r=>r.details.priceFcfa));
+        const rate=resolveMoneyConfig(await tx.siteContent.findFirst({select:{fcfaRate:true}})).rate;
+        const price=Math.round(priceXof*100/rate)/100;
+        if(!Number.isFinite(price)||price<=0||price>99999999.99)invalid("Le prix de présentation est incompatible avec le taux de change.");
+        if(policy.priceXof!==priceXof||policy.rate!==rate)await writePolicy(tx,input.courseId,{...policy,priceXof,rate});
+        if(Number(c.price)!==price||c.is_published!==isPublished)await tx.course.update({where:{id:input.courseId},data:{isPublished,price}});
+      }else if(c.is_published!==isPublished){
+        await tx.course.update({where:{id:input.courseId},data:{isPublished}});
+      }
+    }
   },{timeout:15000});
   return getOffers(input.courseId,userId,db);
 }
@@ -184,8 +256,8 @@ async function ensureChat(tx:Tx,row:EnrollmentRow){
       ON CONFLICT(course_id,learner_id,instructor_id) DO NOTHING`;
   }
 }
-function hybridAccess(row:EnrollmentRow):boolean{
-  return protectionSandboxEnabled()&&row.snapshot.mode==="hybrid"&&["active","completed"].includes(row.status)&&["reserved","released"].includes(row.installments[0].status);
+function hybridAccess(row:EnrollmentRow,runtime:boolean):boolean{
+  return runtime&&enrollmentPilotAllowed(row)&&row.snapshot.mode==="hybrid"&&["active","completed"].includes(row.status)&&["reserved","released"].includes(row.installments[0].status);
 }
 function sanitizedDispute(dispute:Dispute|null){
   if(!dispute)return null;
@@ -193,8 +265,9 @@ function sanitizedDispute(dispute:Dispute|null){
   const {adminIdentity:_,...proposal}=dispute.proposal;void _;
   return {...dispute,proposal};
 }
-function enrollmentView(row:EnrollmentRow,role:Role,chat:string|null=null,scheduleHistory:unknown[]=[]){
-  const allowed=(s:Session)=>role==="teacher"||role==="admin"||role==="learner"&&row.status==="active"&&["reserved","released"].includes(row.installments[s.installment-1].status)&&!s.proposal;
+function enrollmentView(row:EnrollmentRow,role:Role,runtime:boolean,chat:string|null=null,scheduleHistory:unknown[]=[]){
+  const pilotAllowed=runtime&&enrollmentPilotAllowed(row)&&(role!=="pendingTeacher"||protectionPilotUserAllowed(row.dispute?.proposal?.newTeacherId));
+  const allowed=(s:Session)=>role==="teacher"||role==="admin"||role==="learner"&&pilotAllowed&&row.status==="active"&&["reserved","released"].includes(row.installments[s.installment-1].status)&&!s.proposal;
   const sessions=role==="pendingTeacher"?row.sessions.filter(s=>!completedSession(s)).map(s=>({id:s.id,title:s.title,objective:s.objective,weekday:s.weekday,localTime:s.localTime,durationMinutes:s.durationMinutes,timezone:s.timezone,installment:s.installment,startAt:s.startAt,endAt:s.endAt,meetingUrl:""})):
     row.sessions.map(s=>({...s,meetingUrl:allowed(s)?s.meetingUrl:"",...(s.proposal?{proposal:{...s.proposal,meetingUrl:role==="teacher"||role==="admin"?s.proposal.meetingUrl:undefined}}:{})}));
   const invite=role==="pendingTeacher";
@@ -204,8 +277,8 @@ function enrollmentView(row:EnrollmentRow,role:Role,chat:string|null=null,schedu
     progress:confirmedProgress(row.sessions),mutualProgress:Math.floor(100*row.sessions.filter(s=>s.teacherConfirmedAt&&s.learnerConfirmedAt).length/row.sessions.length),autoConfirmedCount:row.sessions.filter(s=>s.autoConfirmedAt&&!s.learnerConfirmedAt).length,
     status:row.status,scheduleConfirmed:row.installments[0].status!=="unpaid",installments:invite?[]:row.installments,sessions,
     dispute:invite?{reason:"Proposition de reprise d’une formation",openedAt:row.dispute?.openedAt,proposal:{decision:"reassign",proposedAt:row.dispute?.proposal?.proposedAt,approvedAt:row.dispute?.proposal?.approvedAt,teacherAcceptedAt:row.dispute?.proposal?.teacherAcceptedAt,learnerAcceptedAt:row.dispute?.proposal?.learnerAcceptedAt}}:sanitizedDispute(row.dispute),
-    sandbox:true,sandboxEnabled:protectionSandboxEnabled(),payableInstallment:role==="learner"&&protectionSandboxEnabled()?payableInstallment(row):null,
-    hybridAccess:role==="learner"&&hybridAccess(row),
+    sandbox:true,sandboxEnabled:pilotAllowed,payableInstallment:role==="learner"&&pilotAllowed?payableInstallment(row):null,
+    hybridAccess:role==="learner"&&hybridAccess(row,runtime),
     pedagogicalConversationId:invite?null:chat, scheduleHistory:invite?[]:scheduleHistory,
     createdAt:row.created_at,updatedAt:row.updated_at};
 }
@@ -225,11 +298,12 @@ async function adminExtras(tx:Tx,row:EnrollmentRow){
       JOIN training_centers t ON c.center_id=t.id AND t.owner_id=u.id WHERE u.id::text<>${row.learner_id} AND u.id::text<>${row.teacher_id} AND u.is_active AND u.account_status='active' AND u.kyc_status::text='approuve' AND EXISTS(SELECT 1 FROM kyc_submissions k WHERE k.applicant_id=u.id AND k.status::text='Approuve' AND (u.account_type::text<>'enterprise' OR k.applicant_type::text='enterprise')) AND
       t.status='active' AND c.category_id::text=${row.snapshot.categoryId} AND c.is_published AND c.moderation_status='ok' AND NOT c.funds_frozen ORDER BY u.id,t.center_name LIMIT 100`:Promise.resolve([])
   ]);
-  return {refundableMinFcfa:reservedFunds(row)-earnedFunds(row),refundableMaxFcfa:reservedFunds(row),audit:audit.map(a=>({action:a.action,actor:a.actor,detail:redactAudit(a.detail),createdAt:a.created_at})),eligibleTeachers:candidates.map(c=>({id:c.id,name:c.name,centerName:c.center_name}))};
+  return {refundableMinFcfa:reservedFunds(row)-earnedFunds(row),refundableMaxFcfa:reservedFunds(row),audit:audit.map(a=>({action:a.action,actor:a.actor,detail:redactAudit(a.detail),createdAt:a.created_at})),eligibleTeachers:candidates.filter(c=>protectionPilotUserAllowed(c.id)).map(c=>({id:c.id,name:c.name,centerName:c.center_name}))};
 }
 async function view(tx:Tx,row:EnrollmentRow,role:Role){
   const withNames=await loadNames(tx,row,role);
-  const base=enrollmentView(withNames,role,role==="pendingTeacher"?null:await getChat(tx,row),role==="pendingTeacher"?[]:await history(tx,row));
+  const runtime=await protectionSandboxRuntimeEnabled(tx);
+  const base=enrollmentView(withNames,role,runtime,role==="pendingTeacher"?null:await getChat(tx,row),role==="pendingTeacher"?[]:await history(tx,row));
   const notices=role==="pendingTeacher"?[]:await tx.$queryRaw<{event_key:string;inbox_created_at:Date}[]>`SELECT event_key,inbox_created_at FROM fortia_protection_notification_outbox WHERE enrollment_id=${row.id} AND user_id=${row.learner_id} AND kind='validation-open' AND inbox_created_at IS NOT NULL`;
   const sessions=base.sessions.map(s=>{
     const source=row.sessions.find(x=>x.id===s.id);
@@ -248,8 +322,9 @@ async function view(tx:Tx,row:EnrollmentRow,role:Role){
       tx.entitlement.findUnique({where:{userId_resourceType_resourceId:{userId:row.learner_id,resourceType:"course",resourceId:row.course_id}}}),
       tx.courseEnrollment.findUnique({where:{userId_courseId:{userId:row.learner_id,courseId:row.course_id}},select:{id:true}})
     ]);
-    const separatelyOwned=!!c&&Number(c.price)===0&&c.isPublished||(grant?activeRight(grant):!!legacy);
-    videoProgress=(await computeCourseProgress(row.learner_id,row.course_id,tx,separatelyOwned?undefined:row.id)).progressPercent;
+    const separatelyOwned=!!c&&Number(c.price)===0&&c.isPublished||(grant?await effectiveEntitlement(grant,tx):!!legacy&&!await legacySandboxCourse(row.learner_id,row.course_id,tx));
+    const pilot=separatelyOwned&&grant&&await isSandboxEntitlement(grant,tx)?await sandboxEntitlementPaymentId(grant,tx):null;
+    videoProgress=(await computeCourseProgress(row.learner_id,row.course_id,tx,separatelyOwned?undefined:row.id,pilot||undefined)).progressPercent;
   }
   const hybridAccessNow=base.hybridAccess&&!!await getProtectedHybridEnrollmentId(row.learner_id,row.course_id,tx);
   return {...base,sessions,videoProgress,hybridAccess:hybridAccessNow,...(role==="admin"?await adminExtras(tx,row):{})};
@@ -281,7 +356,9 @@ async function commission(tx:Tx,total:number):Promise<number>{
 }
 export async function createEnrollment(actor:string,input:z.infer<typeof enrollmentInput>,db:Db=prisma,now=new Date()){
   requireSandbox();
+  assertPilot(actor);
   return db.$transaction(async tx=>{
+    await requireSandboxRuntime(tx);
     await assertActive(tx,actor);
     // Course lock serializes purchase vs seller offer change and duplicate purchases for that course.
     const selected=(await tx.$queryRaw<OfferRow[]>`SELECT * FROM fortia_protection_offers WHERE id=${input.offerId}`)[0];
@@ -289,6 +366,8 @@ export async function createEnrollment(actor:string,input:z.infer<typeof enrollm
     const c=await course(tx,selected.course_id,true);
     const o=(await tx.$queryRaw<OfferRow[]>`SELECT * FROM fortia_protection_offers WHERE id=${input.offerId} FOR SHARE`)[0];
     if(!c||!o||!courseAvailable(c)||!o.active||o.teacher_id!==c.instructor_id)throw notFoundError("Cette formule n'est plus proposée.");
+    if((await readPolicy(c.id,tx)).baseAvailable===false&&o.mode!=="live")throw notFoundError("Cette formule n'est plus proposée.");
+    assertPilot(actor,o.teacher_id);
     if(c.instructor_id===actor)throw forbiddenError("Vous ne pouvez pas acheter votre propre formation.");
     if(o.version!==input.version)err("La formule a changé. Consultez les nouveaux détails avant de confirmer.");
     const previous=(await tx.$queryRaw<EnrollmentRow[]>`SELECT * FROM fortia_protection_enrollments WHERE learner_id=${actor} AND course_id=${c.id} AND status<>'cancelled' FOR UPDATE`)[0];
@@ -385,6 +464,7 @@ async function releaseDueTranches(tx:Tx,row:EnrollmentRow){
 }
 async function qualifiedReplacement(tx:Tx,row:EnrollmentRow,id:string):Promise<UserRow>{
   if(id===row.learner_id||id===row.teacher_id||!row.snapshot.categoryId)throw forbiddenError("Formateur de remplacement invalide.");
+  assertPilot(id);
   const u=await assertActive(tx,id);
   if(u.kyc_status!=="approuve")throw forbiddenError("Formateur de remplacement non vérifié.");
   const candidates=await tx.$queryRaw<{id:string}[]>`SELECT c.id::text FROM courses c JOIN training_centers t ON c.center_id=t.id
@@ -426,9 +506,12 @@ async function resolveReassign(tx:Tx,row:EnrollmentRow,role:Role,actor:string,ac
 }
 export async function actOnEnrollment(actor:string,id:string,action:Action,db:Db=prisma,now=new Date()){
   requireSandbox();
+  assertPilot(actor);
   return db.$transaction(async tx=>{
+    await requireSandboxRuntime(tx);
     const row=await lockEnrollment(tx,id);
     const role=roleOf(row,actor);
+    assertPilot(actor,row.learner_id,row.teacher_id);
     await assertActive(tx,actor);
     if(action.action==="accept_reassignment"||action.action==="decline_reassignment"){
       await resolveReassign(tx,row,role,actor,action.action==="accept_reassignment",action.proposalId,now);
@@ -460,6 +543,8 @@ export async function actOnEnrollment(actor:string,id:string,action:Action,db:Db
       }
       for(const u of [row.learner_id,row.teacher_id])await notice(tx,row,u,"tranche-paid","tranche-paid:"+i.number);
     }else if(action.action==="report_issue"){
+      requireRole(role,"learner");
+      if(!["active","completed","disputed"].includes(row.status)||!row.installments.some(i=>i.number===1&&["reserved","released"].includes(i.status)))err("Une première tranche financée est nécessaire.");
       if(row.status==="cancelled"||row.status==="reassignment_pending"||row.dispute&&!row.dispute.resolvedAt)err("Un dossier est déjà ouvert ou l’inscription est close.");
       if(action.sessionId)onlySession(row,action.sessionId);
       row.dispute={openedAt:now.toISOString(),openedBy:actor,reason:action.reason,...(action.sessionId?{sessionId:action.sessionId}:{})};
@@ -559,7 +644,9 @@ export async function adminAct(admin:Admin,input:AdminAction,db:Db=prisma,now=ne
   requireSandbox();
   if(!admin.email.trim()||!canWriteDomain(admin.role,"finance"))throw forbiddenError();
   return db.$transaction(async tx=>{
+    await requireSandboxRuntime(tx);
     const row=await lockEnrollment(tx,input.id);
+    assertPilot(row.learner_id,row.teacher_id);
     const activeIdentity=identity(admin);
     const participants=await Promise.all([user(tx,row.learner_id),user(tx,row.teacher_id),row.dispute?.proposal?.newTeacherId?user(tx,row.dispute.proposal.newTeacherId):null]);
     if(participants.some(p=>p&&(p.id===admin.id||p.email.trim().toLowerCase()===admin.email.trim().toLowerCase())))throw forbiddenError("Un participant au dossier ne peut pas prendre sa décision financière.");
@@ -621,17 +708,19 @@ export async function adminAct(admin:Admin,input:AdminAction,db:Db=prisma,now=ne
   },{timeout:15000});
 }
 export async function runProtectionMaintenance(now=new Date(),db:Db=prisma){
-  if(!protectionSandboxEnabled())return {enabled:false,confirmed:0};
+  if(!await protectionSandboxRuntimeEnabled(db))return {enabled:false,confirmed:0};
+  const pilot=protectionSandboxParticipantFilter(),allowedIds=JSON.stringify(pilot.ids);
   const pending=await db.$queryRaw<{id:string}[]>`SELECT DISTINCT e.id FROM fortia_protection_enrollments e
     JOIN fortia_protection_notification_outbox n ON n.enrollment_id=e.id AND n.user_id=e.learner_id AND n.kind='validation-open'
-    WHERE e.status='active' AND n.inbox_created_at IS NOT NULL AND n.inbox_created_at <= ${new Date(now.getTime()-72*3600000)}
+    WHERE e.status='active' AND (${pilot.all} OR (lower(e.learner_id) IN (SELECT jsonb_array_elements_text(${allowedIds}::jsonb)) AND lower(e.teacher_id) IN (SELECT jsonb_array_elements_text(${allowedIds}::jsonb)))) AND n.inbox_created_at IS NOT NULL AND n.inbox_created_at <= ${new Date(now.getTime()-72*3600000)}
     AND EXISTS (SELECT 1 FROM jsonb_array_elements(e.sessions) AS s WHERE s->>'evidenceVerifiedAt' IS NOT NULL AND s->>'learnerConfirmedAt' IS NULL AND s->>'autoConfirmedAt' IS NULL AND n.event_key='validation-open:'||(s->>'id')||':'||(s->>'evidenceVerifiedAt')) ORDER BY e.id LIMIT 100`;
   let confirmed=0, skipped=0;
   for(const {id} of pending){
     try{
       const count=await db.$transaction(async tx=>{
+        await requireSandboxRuntime(tx);
         const row=await lockEnrollment(tx,id);
-        if(row.status!=="active"||row.dispute&&!row.dispute.resolvedAt)return 0;
+        if(!enrollmentPilotAllowed(row)||row.status!=="active"||row.dispute&&!row.dispute.resolvedAt)return 0;
         await assertActive(tx,row.learner_id);await assertReleasePermitted(tx,row);
         let done=0;
         for(const s of row.sessions){

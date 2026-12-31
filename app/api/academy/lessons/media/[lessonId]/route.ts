@@ -39,7 +39,7 @@ async function resolveLessonMedia(req: NextRequest, offline: boolean) {
 
   const youtube = kind === "video" ? toSafeYoutubeEmbed(reference) : null;
   if (offline) {
-    if(access.hybridEnrollmentId)throw forbiddenError("Les supports protégés de test sont uniquement accessibles en ligne.");
+    if(access.hybridEnrollmentId||access.pilotPaymentId)throw forbiddenError("Les supports protégés de test sont uniquement accessibles en ligne.");
     await enforceRateLimit("academyProgress", req, user.id);
     if ((await readPolicy(courseId)).offline===false || youtube) throw forbiddenError("Ce support ne peut pas être copié hors connexion.");
     if (lesson.videoProtected) {
@@ -82,12 +82,12 @@ async function resolveLessonMedia(req: NextRequest, offline: boolean) {
       if (await probePrivateCourseMedia(key) === "missing") {
         throw new AppError(404, "LESSON_MEDIA_MISSING", "Le fichier de cette leçon est introuvable.");
       }
-      url = await getSignedDownloadUrl(key, access.hybridEnrollmentId?300:3600, kind === "pdf" ? { contentType: "application/pdf", disposition: "inline" } : undefined);
+      url = await getSignedDownloadUrl(key, (access.hybridEnrollmentId||access.pilotPaymentId)?300:3600, kind === "pdf" ? { contentType: "application/pdf", disposition: "inline" } : undefined);
     } catch (error) {
       if (error instanceof AppError) throw error;
       throw new AppError(503, "LESSON_MEDIA_UNREACHABLE", "Le stockage de la leçon ne répond pas pour le moment.");
     }
-    return NextResponse.json({ success: true, url, kind, courseId, title:lesson.title, courseTitle:course.title, protected:lesson.videoProtected, offline: !access.hybridEnrollmentId&&(await readPolicy(courseId)).offline!==false, expiresIn: access.hybridEnrollmentId?300:3600 }, { headers: noStore });
+    return NextResponse.json({ success: true, url, kind, courseId, title:lesson.title, courseTitle:course.title, protected:lesson.videoProtected, offline: !access.hybridEnrollmentId&&!access.pilotPaymentId&&(await readPolicy(courseId)).offline!==false, expiresIn: (access.hybridEnrollmentId||access.pilotPaymentId)?300:3600 }, { headers: noStore });
   }
   // Older public media links remain readable; no untrusted URL is fetched on the server.
   if (external && Number(course.price)===0 && isDirectExternalSupport(external, kind, parsed?.folder)) {

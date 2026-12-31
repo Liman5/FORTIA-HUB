@@ -9,10 +9,12 @@
 //   • désactivé par défaut ;
 //   • exige PAYMENTS_SANDBOX_ENABLED=true ;
 //   • refusé en production sauf PAYMENTS_SANDBOX_ALLOW_PROD=true ;
-//   • webhook refusé sans signature HMAC valide (SANDBOX_WEBHOOK_SECRET).
+//   • webhook refusé sans signature HMAC valide (secret dédié ou clé pilote dérivée).
 // ============================================================
 
-import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { internalSandboxEnabled } from "../internalSandbox";
+import { randomUUID } from "node:crypto";
+import { sandboxSigningConfigured, verifySandboxSignature } from "../sandboxSigning";
 import {
   PaymentError,
   type CreateCheckoutInput,
@@ -24,28 +26,12 @@ import {
 } from "../types";
 
 function sandboxEnabled(): boolean {
+  if(process.env.PAYMENTS_LIVE_ENABLED==="true")return false;
   if (String(process.env.PAYMENTS_SANDBOX_ENABLED || "").toLowerCase() !== "true") {
     return false;
   }
   const isProduction = process.env.NODE_ENV === "production";
-  return !isProduction || process.env.PAYMENTS_SANDBOX_ALLOW_PROD === "true";
-}
-
-function sandboxSecret(): string {
-  return String(process.env.SANDBOX_WEBHOOK_SECRET || "");
-}
-
-function validSignature(rawBody: string, received: string): boolean {
-  const secret = sandboxSecret();
-  if (!secret || !received) return false;
-  const expected = createHmac("sha256", secret).update(rawBody).digest("hex");
-  try {
-    const a = Buffer.from(expected);
-    const b = Buffer.from(received);
-    return a.length === b.length && timingSafeEqual(a, b);
-  } catch {
-    return false;
-  }
+  return !isProduction || (process.env.PAYMENTS_SANDBOX_ALLOW_PROD === "true" && internalSandboxEnabled());
 }
 
 const EVENT_TYPES: Record<string, ParsedProviderEvent["type"]> = {
@@ -60,7 +46,7 @@ export const sandboxProvider: PaymentProvider = {
   label: "Sandbox (tests — aucun débit réel)",
 
   isConfigured(): boolean {
-    return sandboxEnabled() && !!sandboxSecret();
+    return sandboxEnabled() && sandboxSigningConfigured();
   },
 
   async createCheckout(input: CreateCheckoutInput): Promise<CreateCheckoutResult> {
@@ -95,7 +81,7 @@ export const sandboxProvider: PaymentProvider = {
     }
 
     const signature = headers.get("x-sandbox-signature") || "";
-    if (!validSignature(rawBody, signature)) {
+    if (!verifySandboxSignature(rawBody, signature)) {
       throw new PaymentError(400, "INVALID_SIGNATURE", "Signature sandbox invalide.");
     }
 

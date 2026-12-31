@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, CalendarClock, CheckCircle2, Headphones, RefreshCw, ShieldCheck } from "lucide-react";
 import styles from "./AdminProtectionPanel.module.css";
+import {InternalSandboxControl} from "./InternalSandboxControl";
 
 type Installment = { number: number; amountFcfa: number; status: string; releasedFcfa?: number; refundedFcfa?: number; feeFcfa?: number };
 type Session = {
@@ -134,6 +135,7 @@ export function AdminProtectionPanel({canWrite}: {canWrite:boolean}) {
       <div><h3>Fortia Protection</h3><p>Suivi des prestations et dossier financier sécurisé.</p></div>
       <span className={styles.badge}>Mode test uniquement</span>
     </header>
+    <InternalSandboxControl onChanged={load}/>
     <p className={styles.notice}><AlertTriangle size={18}/>Les écritures de ce module sont simulées. Aucun fonds réel n’est encaissé ou versé et aucun solde Wallet réel n’est modifiable ici.</p>
     <div className={styles.actions}><Link className={styles.secondary} href="/admin/assistance"><Headphones size={18}/>Assistance clientèle</Link><button className={styles.secondary} disabled={busy} onClick={()=>void load()}><RefreshCw size={17}/>Actualiser</button></div>
     {error&&<p className={styles.error} role="alert">{error}</p>}

@@ -65,6 +65,7 @@ export const CheckoutStep: React.FC<CheckoutStepProps> = ({
   } | null>(null);
   /** Moyens de paiement réellement configurés côté serveur. */
   const [availableProviders, setAvailableProviders] = useState<string[]>([]);
+  const [internalSandbox,setInternalSandbox]=useState(false);
   const [providerLoading, setProviderLoading] = useState(true);
   const [settledAmount, setSettledAmount] = useState<{ currency?: string; totalMinor: number } | null>(null);
 
@@ -75,9 +76,10 @@ export const CheckoutStep: React.FC<CheckoutStepProps> = ({
   useEffect(() => {
     let cancelled = false;
     fetchPaymentProviders()
-      .then(({ available }) => {
+      .then(({ available,internalSandbox }) => {
         if (cancelled) return;
         setAvailableProviders(available);
+        setInternalSandbox(internalSandbox===true);
         setProviderLoading(false);
       })
       .catch(() => {
@@ -162,7 +164,8 @@ export const CheckoutStep: React.FC<CheckoutStepProps> = ({
       }
 
       // ---- Formations / produits numériques : paiement 100 % serveur ----
-      if (!availableProviders.includes("saspay")) {
+      const provider=internalSandbox&&availableProviders.includes("sandbox")?"sandbox":availableProviders.includes("saspay")?"saspay":null;
+      if (!provider) {
         throw new Error("Aucun moyen de paiement disponible. Contactez l'administration.");
       }
 
@@ -176,7 +179,7 @@ export const CheckoutStep: React.FC<CheckoutStepProps> = ({
 
       const result = await createCheckout({
         items,
-        provider: "saspay",
+        provider,
         buyer: { name: fullBuyerName, email: buyerEmail, phone: buyerPhone },
       });
       if (!result.success) {
@@ -232,15 +235,16 @@ export const CheckoutStep: React.FC<CheckoutStepProps> = ({
 
   if (paymentComplete && currentOrder) {
     const isQuote = currentOrder.status === "En attente API";
+    const testPaid=String(currentOrder.paymentGateway)==="sandbox";
 
     return (
       <section className={styles.centerCard} aria-labelledby="checkout-done">
         <PurchaseSuccess/>
-        <h2 id="checkout-done">{isQuote ? "Demande de devis enregistrée" : "Achat réussi !"}</h2>
-        <p>{isQuote ? "Votre demande a été transmise à Fortia Hub. Aucun paiement n’a été effectué." : "Votre paiement a été confirmé. Vos accès sont disponibles dans votre bibliothèque."}</p>
+        <h2 id="checkout-done">{isQuote ? "Demande de devis enregistrée" : testPaid?"Achat de test confirmé !":"Achat réussi !"}</h2>
+        <p>{isQuote ? "Votre demande a été transmise à Fortia Hub. Aucun paiement n’a été effectué." : testPaid?"La commande de test est confirmée. Aucun argent réel n’a été débité. Retrouvez vos accès dans votre bibliothèque.":"Votre paiement a été confirmé. Vos accès sont disponibles dans votre bibliothèque."}</p>
         <dl className={styles.resultDetails}>
           <div><dt>Référence</dt><dd>{currentOrder.orderNumber}</dd></div>
-          {!isQuote && settledAmount && <div><dt>Montant réglé</dt><dd>{formatGatewayAmount(settledAmount.totalMinor, settledAmount.currency)}</dd></div>}
+          {!isQuote && settledAmount && <div><dt>{testPaid?"Montant simulé":"Montant réglé"}</dt><dd>{formatGatewayAmount(settledAmount.totalMinor, settledAmount.currency)}</dd></div>}
         </dl>
         {!isQuote&&<>{cartItems.map(i=><div key={i.id} className="flex items-center gap-3 text-left">{i.image&&<img src={i.image} alt="" className="w-20 h-16 rounded-xl object-cover"/>}<strong>{i.title}</strong></div>)}<p>Les articles achetés sont retirés du panier à la synchronisation.</p></>}
         {!isQuote && (
@@ -280,7 +284,7 @@ export const CheckoutStep: React.FC<CheckoutStepProps> = ({
   }
 
   const unsupportedCart = cartItems.some((item) => item.type === "service") && (!isServiceOrder || cartItems.length > 1);
-  const paymentAvailable = availableProviders.includes("saspay");
+  const paymentAvailable = internalSandbox&&availableProviders.includes("sandbox")||availableProviders.includes("saspay");
 
   return (
     <>
@@ -331,7 +335,7 @@ export const CheckoutStep: React.FC<CheckoutStepProps> = ({
                 {providerLoading ? <p className={styles.caption} role="status">Vérification des moyens de paiement…</p> : paymentAvailable ? (
                   <div className={styles.method}>
                     <span className={styles.methodIcon}><Smartphone aria-hidden="true" /></span>
-                    <div><strong>Mobile Money ou carte</strong><span>Choix du moyen de paiement sur SasPay</span></div>
+                    <div><strong>{internalSandbox?"Paiement de test":"Mobile Money ou carte"}</strong><span>{internalSandbox?"Compte interne autorisé · aucun débit réel":"Choix du moyen de paiement sur SasPay"}</span></div>
                   </div>
                 ) : (
                   <p className={styles.warning} role="status">Paiement en ligne momentanément indisponible. Réessayez plus tard.</p>
@@ -341,7 +345,7 @@ export const CheckoutStep: React.FC<CheckoutStepProps> = ({
             {unsupportedCart && <p className={styles.warning}>Faites une demande par prestation, séparément de vos achats numériques.</p>}
             {errorNotice && <p className={styles.warning} role="alert">{errorNotice}</p>}
             <button className={styles.primary} type="submit" disabled={isProcessing || !cartItems.length || unsupportedCart || (!isServiceOrder && !paymentAvailable)}>
-              {isProcessing ? <><Loader2 className={styles.spinner} aria-hidden="true" /> En cours…</> : isServiceOrder ? <>Envoyer la demande <ArrowRight aria-hidden="true" /></> : <>Continuer vers SasPay <Lock aria-hidden="true" /></>}
+              {isProcessing ? <><Loader2 className={styles.spinner} aria-hidden="true" /> En cours…</> : isServiceOrder ? <>Envoyer la demande <ArrowRight aria-hidden="true" /></> : <>{internalSandbox?"Confirmer le paiement de test":"Continuer vers SasPay"} <Lock aria-hidden="true" /></>}
             </button>
             {!isServiceOrder && paymentAvailable && <p className={styles.security}><ShieldCheck aria-hidden="true" /> Accès après confirmation du paiement</p>}
           </div>

@@ -13,14 +13,16 @@ import {sendOrderConfirmationNotices,type NoticeMode} from "@/lib/server/transac
 
 import {allocation,holdPrefix,money} from "@/lib/modules/professional/ledger";
 import { randomUUID } from "node:crypto";
+import type { Prisma } from "@prisma/client";
+import { internalSandboxRuntimeAllowed } from "./internalSandbox";
+import { assertPilotItems } from "./pilotAccess";
 import { prisma } from "@/lib/prisma";
 import {
   computeCommissionUsd,
   resolveCommissionRule,
   type SaleScope,
 } from "@/lib/server/commissions";
-import { activeRight } from "@/lib/data/ownedItems";
-import { grantEntitlement, type EntitlementDb } from "./entitlements";
+import { effectiveEntitlement, grantEntitlement, type EntitlementDb } from "./entitlements";
 import { fromMinorUnits, strictCurrency } from "./money";
 import { recordedPaymentMode } from "./providerMode";
 import { resolveOrderItems } from "./pricing";
@@ -46,6 +48,7 @@ function saleScopeFor(items: ResolvedOrderItem[]): SaleScope {
 export interface CreateOrderInput {
   buyer: BuyerInfo;
   items: CreateOrderItemInput[];
+  internalSandbox?: boolean;
 }
 
 export interface CreateOrderResult {
@@ -68,11 +71,12 @@ export async function createOrder(input: CreateOrderInput): Promise<CreateOrderR
   }
 
   const pricing = await resolveOrderItems(input.items);
+  if(input.internalSandbox)await assertPilotItems(prisma,buyer.userId,pricing.items);
   const resources=pricing.items.flatMap(i=>(i.type==="course"||i.type==="product")&&i.resourceId?[{resourceType:i.type,resourceId:i.resourceId}]:[]);
   if(resources.length){
    const grants=await prisma.entitlement.findMany({where:{userId:buyer.userId,OR:resources}});
    const existing=await prisma.courseEnrollment.findFirst({where:{userId:buyer.userId,courseId:{in:resources.filter(i=>i.resourceType==="course"&&!grants.some(g=>g.resourceType==="course"&&g.resourceId===i.resourceId)).map(i=>i.resourceId)}}});
-   if(existing||grants.some(g=>activeRight(g))||new Set(resources.map(i=>i.resourceType+i.resourceId)).size!==resources.length)throw new PaymentError(409,"ALREADY_OWNED","Article en double ou déjà dans votre bibliothèque.");
+   if(existing||(await Promise.all(grants.map(g=>effectiveEntitlement(g,prisma)))).some(Boolean)||new Set(resources.map(i=>i.resourceType+i.resourceId)).size!==resources.length)throw new PaymentError(409,"ALREADY_OWNED","Article en double ou déjà dans votre bibliothèque.");
   }
 
   // Achat de stockage ou frais de centre : le centre doit appartenir à l'acheteur.
@@ -163,7 +167,7 @@ export async function createOrder(input: CreateOrderInput): Promise<CreateOrderR
     .slice(0, 4)
     .toUpperCase()}`;
 
-  const order = await prisma.marketplaceOrder.create({
+  const writeOrder = (db:Prisma.TransactionClient) => db.marketplaceOrder.create({
     data: {
       orderNumber,
       buyerName: buyer.name || "Client FORTIA",
@@ -178,7 +182,7 @@ export async function createOrder(input: CreateOrderInput): Promise<CreateOrderR
       amountUsd,
       platformCommissionUsd: commission.commissionUsd,
       vendorEarningsUsd: commission.vendorUsd,
-      paymentGateway: "",
+      paymentGateway: input.internalSandbox ? "sandbox" : "",
       transactionRef: "",
       status: "En_attente_API",
       currency: pricing.currency,
@@ -196,8 +200,24 @@ export async function createOrder(input: CreateOrderInput): Promise<CreateOrderR
         })),
       },
     },
-    select: { id: true, orderNumber: true, status: true },
+    select: { id: true, orderNumber: true, status: true, totalMinor:true,currency:true },
   });
+  const order = input.internalSandbox ? await prisma.$transaction(async tx=>{
+    // All pilot checkouts for this buyer are serialized until a durable order
+    // is recorded. Retrying an unchanged pending basket resumes that order.
+    await assertPilotItems(tx,buyer.userId,pricing.items,true);
+    await tx.$queryRaw`SELECT id FROM users WHERE id::text=${buyer.userId} FOR UPDATE`;
+    const grants=await tx.entitlement.findMany({where:{userId:buyer.userId,OR:resources}});
+    const owned=await tx.courseEnrollment.findFirst({where:{userId:buyer.userId,courseId:{in:resources.filter(i=>i.resourceType==="course"&&!grants.some(g=>g.resourceType==="course"&&g.resourceId===i.resourceId)).map(i=>i.resourceId)}}});
+    if(owned||(await Promise.all(grants.map(g=>effectiveEntitlement(g,tx)))).some(Boolean))throw new PaymentError(409,"ALREADY_OWNED","Article déjà dans votre bibliothèque.");
+    const existing=await tx.marketplaceOrder.findMany({where:{buyerUserId:buyer.userId,paymentGateway:"sandbox",status:{in:["En_attente_API","Echoue","Paye"]},items:{some:{OR:resources.map(x=>({itemType:x.resourceType,resourceId:x.resourceId}))}}},include:{items:true},take:2});
+    if(existing.length){
+      const prev=existing[0], same=existing.length===1&&prev.items.length===resources.length&&prev.items.every(i=>resources.some(r=>r.resourceType===i.itemType&&r.resourceId===i.resourceId));
+      if(same&&prev.totalMinor===pricing.subtotalMinor&&prev.currency===pricing.currency&&prev.status!=="Paye")return prev;
+      throw new PaymentError(409,"PILOT_EXISTING_ORDER","Une commande de test existe déjà pour un article. Consultez vos paiements.");
+    }
+    return writeOrder(tx);
+  }):await writeOrder(prisma);
 
   if (quoteIds.length > 0) {
     await prisma.chatQuote.updateMany({
@@ -274,10 +294,13 @@ export async function markOrderPaid(
 
   let justPaid = false;
   let emailMode:NoticeMode="unclassified";
+  let pilotConfirmation=false;
   await prisma.$transaction(async (tx) => {
     // Re-read after locking the order, including already-paid replays. A replay cannot
     // race a refund completion, add a second legacy storage grant, or restore revoked access.
     // Same deterministic store -> order ordering as refunds and payout checks.
+    if(options.provider==="sandbox"&&process.env.NODE_ENV==="production"&&!await internalSandboxRuntimeAllowed(order.buyerUserId,tx,true))
+      throw new PaymentError(403,"PILOT_ACCESS","Pilote de paiement arrêté.");
     const creditStores=[...new Set([order.storeId,...order.items.map(i=>(i.metadata as {storeId?:string}|null)?.storeId)].filter((id):id is string=>!!id))].sort();
     for(const storeId of creditStores)await tx.$queryRaw`SELECT id FROM stores WHERE CAST(id AS text) = ${storeId} FOR UPDATE`;
     await tx.$queryRaw`SELECT id FROM marketplace_orders WHERE CAST(id AS text) = ${orderId} FOR UPDATE`;
@@ -292,6 +315,7 @@ export async function markOrderPaid(
         const payment=options.paymentId?await tx.paymentTransaction.findUnique({where:{id:options.paymentId},select:{orderId:true,userId:true,status:true,amountMinor:true,currency:true,provider:true,gatewayResponse:true}}):null;
         if(!payment||payment.orderId!==order.id||payment.userId!==order.buyerUserId||payment.status!=="Valide"||payment.amountMinor!==order.totalMinor||!strictCurrency(payment.currency)||strictCurrency(payment.currency)!==strictCurrency(order.currency)||payment.provider!==options.provider)throw new PaymentError(409,"UNVERIFIED_PAYMENT","Preuve du paiement de cette commande absente ou incohérente.");
         emailMode=recordedPaymentMode(payment);
+        pilotConfirmation=payment.provider==="sandbox"&&(payment.gatewayResponse as {internalPilot?:unknown}|null)?.internalPilot===true;
         realCredit=emailMode==="live";
       }else if(order.totalMinor!==0 || options.provider!=="free")throw new PaymentError(409,"UNVERIFIED_PAYMENT","Commande gratuite non vérifiée.");
       else emailMode="free";
@@ -325,7 +349,7 @@ export async function markOrderPaid(
             await tx.instructorCommission.create({data:{instructorId:meta.instructorId,centerId:meta.centerId||null,orderId,courseId:item.resourceId,courseTitle:item.title,amountPaidUsd:item.totalMinor/100,platformFeeUsd:fee/100,instructorEarningsUsd:(item.totalMinor-fee)/100,status:"pending:"+new Date(until).toISOString()}});
           }
           if(item.itemType!=="product")continue;
-          await tx.product.update({where:{id:item.resourceId},data:{salesCount:{increment:item.quantity}}});
+          if(!pilotConfirmation)await tx.product.update({where:{id:item.resourceId},data:{salesCount:{increment:item.quantity}}});
           if(realCredit&&meta.storeId&&order.currency==="USD"){
             await tx.store.update({where:{id:meta.storeId},data:{salesCount:{increment:1},totalRevenueUsd:{increment:(item.totalMinor-fee)/100}}});
             if(item.totalMinor>0)await tx.platformConfig.create({data:{key:holdPrefix(meta.storeId)+item.id,value:{storeId:meta.storeId,orderId,itemId:item.id,gross:item.totalMinor,fee,until,status:"pending"}}});
@@ -346,7 +370,14 @@ export async function markOrderPaid(
     // Droits accordés dans la MÊME transaction que la confirmation :
     // un paiement « Paye » ne peut plus exister sans ses entitlements.
     if (transitioned) {
-      await grantOrderEntitlements(order.id, order.buyerUserId!, options.paymentId, order.items, tx,!justPaid);
+      const proof=options.paymentId?await tx.paymentTransaction.findUnique({where:{id:options.paymentId},select:{provider:true,gatewayResponse:true,userId:true,orderId:true,status:true}}):null;
+      const internalPilot=!!proof&&proof.provider==="sandbox"&&proof.orderId===order.id&&proof.userId===order.buyerUserId&&proof.status==="Valide"&&(proof.gatewayResponse as {internalPilot?:unknown}|null)?.internalPilot===true;
+      if(internalPilot&&!await internalSandboxRuntimeAllowed(order.buyerUserId,tx,true))throw new PaymentError(403,"PILOT_ACCESS","Pilote de paiement arrêté.");
+      await grantOrderEntitlements(order.id, order.buyerUserId!, options.paymentId, order.items, tx,!justPaid,internalPilot);
+      if(justPaid&&internalPilot){
+        const recipients=[...new Set([order.buyerUserId!,...order.items.map(i=>{const m=(i.metadata||{}) as {instructorId?:string;vendorId?:string};return m.instructorId||m.vendorId||""}).filter(Boolean)])];
+        await tx.notification.createMany({data:recipients.map(userId=>({userId,title:"Paiement de test confirmé",message:"Commande "+order.orderNumber+" — aucun débit ni versement réel.",type:"info",linkTab:"member",isGlobal:false,isRead:false}))});
+      }
 
       // Devis du chat réglé : il devient « payé » (le bandeau d'accès au
       // contenu s'affiche alors dans la conversation).
@@ -364,7 +395,7 @@ export async function markOrderPaid(
   });
 
   // Notifications (best-effort) : acheteur + vendeurs/formateurs des devis réglés.
-  if (justPaid) {
+  if (justPaid&&!pilotConfirmation) {
     try {
       await notifyUser(order.buyerUserId!, {
         title: orderConfirmationTitle(emailMode),
@@ -390,7 +421,7 @@ export async function markOrderPaid(
     }
   }
 
-  if(justPaid)await sendOrderConfirmationNotices(orderId,emailMode);
+  if(justPaid&&!pilotConfirmation){try{await sendOrderConfirmationNotices(orderId,emailMode);}catch{/* Notification failure never invalidates a confirmed order. */}}
   return prisma.marketplaceOrder.findUnique({ where: { id: orderId } });
 }
 
@@ -407,7 +438,7 @@ async function grantOrderEntitlements(
     quantity: number;
     metadata: unknown;
   }>,
-  db: EntitlementDb, replay=false
+  db: EntitlementDb, replay=false,internalPilot=false
 ) {
   for (const item of items) {
     const metadata = (item.metadata || {}) as Record<string, unknown>;
@@ -451,7 +482,7 @@ async function grantOrderEntitlements(
       if(replay && (item.itemType==="course"||item.itemType==="product") && await db.entitlement.findUnique({
        where:{userId_resourceType_resourceId:{userId,resourceType:item.itemType,resourceId:item.resourceId}},select:{id:true}
       }))continue;
-      if(item.itemType==="course"){
+      if(item.itemType==="course"&&!internalPilot){
        await db.courseEnrollment.upsert({where:{userId_courseId:{userId,courseId:item.resourceId}},create:{userId,courseId:item.resourceId},update:{}})
       }
       await grantEntitlement(
@@ -459,10 +490,10 @@ async function grantOrderEntitlements(
           userId,
           resourceType: item.itemType,
           resourceId: item.resourceId,
-          source: "order",
+          source: internalPilot ? "internal_sandbox" : "order",
           orderId,
           paymentId: paymentId || null,
-          metadata,
+          metadata:internalPilot?{...metadata,internalPilot:true}:metadata,
         },
         db
       );

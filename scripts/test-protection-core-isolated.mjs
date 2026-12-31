@@ -11,7 +11,7 @@ let checks=0;
 const eq=(actual,expected,label="")=>{assert.deepEqual(actual,expected,label);checks++};
 const yes=(v,label="")=>{assert.ok(v,label);checks++};
 const rejects=async(fn,rx)=>{await assert.rejects(fn,rx);checks++};
-const ids=Object.fromEntries(["teacher","learner","other","learner2","learner3","learner4","learner5","replacement","center","center2","category","course","course2","admin1","admin2"].map(k=>[k,randomUUID()]));
+const ids=Object.fromEntries(["teacher","learner","other","learner2","learner3","learner4","learner5","learner6","replacement","center","center2","category","course","course2","courseDirect","admin1","admin2"].map(k=>[k,randomUUID()]));
 const q=(sql,args=[])=>db.query(sql,args);
 const program=(mode="live",releasePolicy="milestones",count=2)=>({
  mode,title:mode==="live"?"Accompagnement direct":"Hybride",description:"Programme et objectifs de test documentés.",priceFcfa:60001,platform:"google_meet",releasePolicy,active:true,
@@ -21,7 +21,7 @@ try{
  const migrations=readdirSync("prisma/migrations",{withFileTypes:true}).filter(x=>x.isDirectory()).map(x=>x.name).sort();
  await db.exec("CREATE ROLE anon; CREATE ROLE authenticated;");
  for(const m of migrations)await db.exec(readFileSync("prisma/migrations/"+m+"/migration.sql","utf8"));
- for(const who of ["teacher","learner","other","learner2","learner3","learner4","learner5","replacement"]){
+ for(const who of ["teacher","learner","other","learner2","learner3","learner4","learner5","learner6","replacement"]){
   await q("INSERT INTO users(id,email,password_hash,name,kyc_status) VALUES($1,$2,'fixture-no-real-password',$3,$4::kyc_status)",[ids[who],who+"@example.invalid",who,["teacher","replacement"].includes(who)?"approuve":"non_soumis"]);
  }
  for(const who of ["teacher","replacement"])await q("INSERT INTO kyc_submissions(id,applicant_type,applicant_id,applicant_name,email,document_type,document_number,status) VALUES($1,\'freelance\',$2,$3,$4,\'fixture\',\'12345\',\'Approuve\')",[randomUUID(),ids[who],who,who+"@example.invalid"]);
@@ -40,11 +40,15 @@ try{
  process.env.JWT_SECRET="fortia-fixture-only-secret-no-production-0123456789";
  process.env.NODE_ENV="test";process.env.PAYMENTS_SANDBOX_ENABLED="true";process.env.FORTIA_PROTECTION_ENABLED="true";process.env.FORTIA_PROTECTION_SANDBOX_ENABLED="true";
  process.env.FORTIA_PROTECTION_NOTIFICATIONS_ENABLED="false";
+ delete process.env.FORTIA_PROTECTION_PREPROD_ENABLED;
+ delete process.env.FORTIA_PROTECTION_TEST_USER_IDS;
+ delete process.env.FORTIA_PROTECTION_TEST_ALL_USERS;
+ process.env.PAYMENTS_LIVE_ENABLED="false";
  for(const key of Object.keys(process.env))if(/^(RESEND_API_KEY|FIREBASE_|VAPID_|STRIPE_|SASPAY_|PAYSTACK_|FLUTTERWAVE_)/.test(key))delete process.env[key];
  ({prisma}=await import("../lib/prisma.ts"));
  const core=await import("../lib/modules/academy/protection.ts");
  const {getProtectedHybridEnrollmentId}=await import("../lib/modules/academy/protectionAccess.ts");
- const {splitPrice,createSchedule,protectionSandboxEnabled}=await import("../lib/modules/academy/protectionModel.ts");
+ const {splitPrice,createSchedule,protectionSandboxEnabled,protectionPilotUserAllowed}=await import("../lib/modules/academy/protectionModel.ts");
  const now=new Date("2027-01-02T12:00:00.000Z");
  const alpha={id:ids.admin1,email:"reviewer@example.invalid",role:"general"},beta={id:ids.admin2,email:"finance@example.invalid",role:"financier"};
  eq(splitPrice(60001),[30001,30000]);
@@ -61,6 +65,44 @@ try{
  let enroll=await core.createEnrollment(ids.learner,{offerId:live.id,version:live.version,acceptTerms:true},prisma,now);
  eq(enroll.status,"awaiting_payment");eq(enroll.payableInstallment,1);eq(enroll.pedagogicalConversationId,null);eq(enroll.sessions[0].meetingUrl,"");
  eq((await core.createEnrollment(ids.learner,{offerId:live.id,version:live.version,acceptTerms:true},prisma,now)).id,enroll.id);
+ // Alternative weekly program for the same mode/course. Preserve original IDs,
+ // old acceptance and snapshot even while a teacher changes the alternative.
+ const altId=randomUUID();
+ const altDraft={...program(),id:altId,title:"Créneau vendredi soir",priceFcfa:72501,sessions:program().sessions.map(s=>({...s,weekday:5,localTime:"18:30"}))};
+ const createdAlt=await core.putOffers(ids.teacher,{courseId:ids.course,offers:[altDraft]});
+ eq(createdAlt.offers.length,3);
+ let alt=createdAlt.offers.find(o=>o.id===altId);
+ eq(alt.version,1);eq(alt.priceFcfa,72501);eq(alt.sessions[0].localTime,"18:30");
+ const duplicateRetry=await core.putOffers(ids.teacher,{courseId:ids.course,offers:[altDraft]});
+ eq(duplicateRetry.offers.find(o=>o.id===altId),alt);
+ eq(duplicateRetry.offers.length,3);
+ await rejects(()=>core.putOffers(ids.teacher,{courseId:ids.course,offers:[{...altDraft,priceFcfa:80000}]}),/modifiée/);
+ const editedDraft={...altDraft,version:alt.version,title:"Créneau vendredi soir (nouveau tarif)",priceFcfa:79001};
+ const edited=await core.putOffers(ids.teacher,{courseId:ids.course,offers:[editedDraft]});
+ alt=edited.offers.find(o=>o.id===altId);
+ eq(alt.version,2);eq(alt.priceFcfa,79001);
+ eq((await core.putOffers(ids.teacher,{courseId:ids.course,offers:[editedDraft]})).offers.find(o=>o.id===altId),alt);
+ await rejects(()=>core.putOffers(ids.teacher,{courseId:ids.course,offers:[{...editedDraft,priceFcfa:99999}]}),/modifiée/);
+ await rejects(()=>core.putOffers(ids.teacher,{courseId:ids.course,offers:[{...editedDraft,version:alt.version},{...editedDraft,version:alt.version}]}),/deux fois/);
+ await rejects(()=>core.putOffers(ids.replacement,{courseId:ids.course2,offers:[altDraft]}),/indisponible/);
+ eq((await core.getEnrollment(ids.learner,enroll.id)).totalFcfa,60001);
+ eq((await core.getEnrollment(ids.learner,enroll.id)).sessions[0].localTime,"10:00");
+ await rejects(()=>core.createEnrollment(ids.learner,{offerId:alt.id,version:alt.version,acceptTerms:true},prisma,now),/autre inscription/);
+ // Explicit deactivation only, no delete; re-enable using current version.
+ const inactive=await core.putOffers(ids.teacher,{courseId:ids.course,offers:[{...editedDraft,version:alt.version,active:false}]});
+ eq(inactive.offers.length,3);eq(inactive.offers.find(o=>o.id===altId).active,false);
+ eq((await core.getOffers(ids.course)).offers.some(o=>o.id===altId),false);
+ await rejects(()=>core.createEnrollment(ids.learner6,{offerId:altId,version:3,acceptTerms:true},prisma,now),/plus proposée/);
+ const enabledAlt=await core.putOffers(ids.teacher,{courseId:ids.course,offers:[{...editedDraft,version:3,active:true}]});
+ alt=enabledAlt.offers.find(o=>o.id===altId);eq(alt.version,4);
+ // Verify cap in service and batch validation, without changing the original course.
+ const many=Array.from({length:12},(_,i)=>({...program(),id:randomUUID(),title:"Variante "+i}));
+ const twelve=await core.putOffers(ids.replacement,{courseId:ids.course2,offers:many});
+ eq(twelve.offers.length,12);
+ await rejects(()=>core.putOffers(ids.replacement,{courseId:ids.course2,offers:[{...program(),title:"Une de trop"}]}),/Au maximum/);
+ eq(core.offersInput.safeParse({courseId:ids.course2,offers:[...many,{...program(),title:"Une de trop"}]}).success,false);
+ eq((await core.getOffers(ids.course,ids.teacher)).offers.length,3);
+
  await rejects(()=>core.getEnrollment(ids.other,enroll.id),/introuvable/);
  await rejects(()=>core.createEnrollment(ids.teacher,{offerId:live.id,version:live.version,acceptTerms:true},prisma,now),/propre formation/);
  await rejects(()=>core.actOnEnrollment(ids.learner,enroll.id,{action:"sandbox_pay",installment:2},prisma,now),/encore/);
@@ -158,7 +200,9 @@ try{
  eq(await getProtectedHybridEnrollmentId(ids.learner4,ids.course),null);
  // Reassignment requires both consents, only current pair receives the protected details.
  let re=await core.createEnrollment(ids.learner4,{offerId:live.id,version:live.version,acceptTerms:true},prisma,now);
+ await rejects(()=>core.actOnEnrollment(ids.learner4,re.id,{action:"report_issue",reason:"Litige sans règlement de la tranche."},prisma,now),/tranche/);
  re=await core.actOnEnrollment(ids.learner4,re.id,{action:"sandbox_pay",installment:1},prisma,now);
+ await rejects(()=>core.actOnEnrollment(ids.teacher,re.id,{action:"report_issue",reason:"Le formateur ne peut pas ouvrir un litige."},prisma,now));
  re=await core.actOnEnrollment(ids.learner4,re.id,{action:"report_issue",reason:"Le formateur demande un remplacement proposé."},prisma,now);
  re=await core.adminAct(alpha,{id:re.id,action:"propose_resolution",decision:"reassign",reason:"Remplaçant qualifié dans la catégorie",newTeacherId:ids.replacement},prisma,now);
  re=await core.adminAct(beta,{id:re.id,action:"approve_resolution",proposalId:re.dispute.proposal.proposedAt},prisma,now);eq(re.status,"reassignment_pending");
@@ -179,8 +223,12 @@ try{
  const adminRoute=await import("../app/api/admin/protection/route.ts");
  eq((await offersRoute.GET(req("/api/academy/protection/offers?courseId="+ids.course,"GET",undefined,false))).status,200);
  eq((await enrollRoute.GET(req("/api/academy/protection/enrollments","GET",undefined,false))).status,401);
- let response=await enrollRoute.POST(req("/api/academy/protection/enrollments","POST",{offerId:live.id,version:live.version,acceptTerms:true}));
+ let response=await enrollRoute.POST(req("/api/academy/protection/enrollments","POST",{offerId:alt.id,version:alt.version,acceptTerms:true}));
  eq(response.status,200);const routeEnrollment=(await response.json()).enrollment;yes(routeEnrollment.id);
+ eq(routeEnrollment.totalFcfa,79001);eq(routeEnrollment.sessions[0].weekday,5);eq(routeEnrollment.sessions[0].localTime,"18:30");
+ response=await enrollRoute.POST(req("/api/academy/protection/enrollments","POST",{offerId:alt.id,version:alt.version,acceptTerms:true}));
+ eq(response.status,200);eq((await response.json()).enrollment.id,routeEnrollment.id);
+ eq((await enrollRoute.POST(req("/api/academy/protection/enrollments","POST",{offerId:live.id,version:live.version,acceptTerms:true}))).status,409);
  response=await enrollRoute.GET(req("/api/academy/protection/enrollments?summary=1"));eq(response.status,200);eq((await response.json()).learnerCount,1);
  const ctx={params:Promise.resolve({id:routeEnrollment.id})};
  response=await detailRoute.GET(req("/api/academy/protection/enrollments/"+routeEnrollment.id),ctx);eq(response.status,200);eq((await response.json()).enrollment.id,routeEnrollment.id);
@@ -190,13 +238,117 @@ try{
  const adminToken=randomUUID();await q("INSERT INTO sessions(admin_user_id,token,expires_at) VALUES($1,$2,now()+interval '2 hours')",[ids.admin2,adminToken]);
  response=await adminRoute.GET(new NextRequest("https://localhost/api/admin/protection",{headers:{Authorization:"Bearer "+adminToken}}));
  eq(response.status,200);yes((await response.json()).enrollments.length>=1);
+ // Direct-only creation has an unpublished base with zero lessons, and no
+ // fake video/PDF/quiz entitlement. Publication and formula persistence are atomic.
+ await q("INSERT INTO courses(id,title,slug,category_id,category_label,instructor_id,center_id,price,is_published) VALUES($1,'Direct sans vidéo','direct-seul',$2,'Test Protection',$3,$4,0,false)",[ids.courseDirect,ids.category,ids.teacher,ids.center]);
+ await prisma.platformConfig.create({data:{key:"academy:policy:"+ids.courseDirect,value:{baseAvailable:false,certificate:false}}});
+ await rejects(()=>core.putOffers(ids.teacher,{courseId:ids.courseDirect,offers:[],publishCourse:true}),/au moins/);
+ await rejects(()=>core.putOffers(ids.teacher,{courseId:ids.courseDirect,offers:[program("hybrid")],publishCourse:true}),/hybride/);
+ eq((await prisma.course.findUnique({where:{id:ids.courseDirect}})).isPublished,false);
+ eq((await core.getOffers(ids.courseDirect,ids.teacher)).offers.length,0);
+ const directId=randomUUID();
+ const directDraft={...program(),id:directId,title:"Direct samedi",priceFcfa:48001};
+ const direct=await core.putOffers(ids.teacher,{courseId:ids.courseDirect,offers:[directDraft],publishCourse:false});
+ eq(direct.baseAvailable,false);eq(direct.offers[0].version,1);
+ eq((await prisma.course.findUnique({where:{id:ids.courseDirect}})).isPublished,false);
+ eq((await core.getOffers(ids.courseDirect)).offers.length,0);
+ await rejects(()=>core.putOffers(ids.replacement,{courseId:ids.courseDirect,offers:[directDraft],publishCourse:true}),/Centre actif/);
+ await rejects(()=>core.putOffers(ids.teacher,{courseId:ids.course,offers:[],publishCourse:true}),/Studio/);
+ const directPublished=await core.putOffers(ids.teacher,{courseId:ids.courseDirect,offers:[{...directDraft,version:1}],publishCourse:true});
+ eq(directPublished.offers[0].version,1);
+ const pub=await prisma.course.findUnique({where:{id:ids.courseDirect},include:{chapters:true}});
+ eq(pub.isPublished,true);eq(pub.chapters.length,0);yes(Number(pub.price)>0);
+ eq((await prisma.platformConfig.findUnique({where:{key:"academy:policy:"+ids.courseDirect}})).value.priceXof,48001);
+ eq((await core.getOffers(ids.courseDirect)).offers.length,1);
+ const directBuyer=await core.createEnrollment(ids.learner6,{offerId:directId,version:1,acceptTerms:true},prisma,now);
+ eq(directBuyer.totalFcfa,48001);eq(directBuyer.hybridAccess,false);
+ eq(await getProtectedHybridEnrollmentId(ids.learner6,ids.courseDirect),null);
+ // Later disabling the final slot doesn't erase paid enrollments nor history.
+ await core.putOffers(ids.teacher,{courseId:ids.courseDirect,offers:[{...directDraft,version:1,active:false}]});
+ eq((await prisma.course.findUnique({where:{id:ids.courseDirect}})).isPublished,false);
+ eq((await core.getEnrollment(ids.learner6,directBuyer.id)).totalFcfa,48001);
  // Feature and payment adapter gates, independent of UI.
  process.env.FORTIA_PROTECTION_SANDBOX_ENABLED="false";
  eq(protectionSandboxEnabled(),false);
  await rejects(()=>core.actOnEnrollment(ids.learner4,re.id,{action:"sandbox_pay",installment:2},prisma,now),/indisponible/);
  process.env.FORTIA_PROTECTION_SANDBOX_ENABLED="true";
- process.env.NODE_ENV="production";eq(protectionSandboxEnabled(),false);process.env.NODE_ENV="test";
+ // Production-mode preview pilot cannot be opened accidentally by the payment flag alone.
+ process.env.NODE_ENV="production";eq(protectionSandboxEnabled(),false);
+ process.env.FORTIA_PROTECTION_PREPROD_ENABLED="true";eq(protectionSandboxEnabled(),false);
+ process.env.FORTIA_PROTECTION_TEST_USER_IDS=ids.teacher+",bad-entry";eq(protectionSandboxEnabled(),false);
+ process.env.FORTIA_PROTECTION_TEST_USER_IDS=ids.teacher+","+ids.learner5;eq(protectionSandboxEnabled(),true);
+ eq((await core.getOffers(ids.course,ids.learner5)).sandboxEnabled,false);
+ await rejects(()=>core.actOnEnrollment(ids.learner5,routeEnrollment.id,{action:"sandbox_pay",installment:1},prisma,now),/arrêté/);
+ await prisma.platformConfig.upsert({where:{key:"payments:internalSandbox"},create:{key:"payments:internalSandbox",value:{enabled:true}},update:{value:{enabled:true}}});
+ eq(protectionPilotUserAllowed(ids.teacher,ids.learner5),true);eq(protectionPilotUserAllowed(ids.learner6),false);eq(protectionPilotUserAllowed(),false);
+ eq((await core.getOffers(ids.course)).sandboxEnabled,false);
+ eq((await core.getOffers(ids.course,ids.learner6)).sandboxEnabled,false);
+ eq((await core.getOffers(ids.course,ids.learner5)).sandboxEnabled,true);
+ await rejects(()=>core.createEnrollment(ids.learner6,{offerId:alt.id,version:alt.version,acceptTerms:true},prisma,now),/comptes de test/);
+ // The teacher also must be allowed, even if the learner ID is in the list.
+ const otherOffer=twelve.offers[0];
+ await rejects(()=>core.createEnrollment(ids.learner5,{offerId:otherOffer.id,version:otherOffer.version,acceptTerms:true},prisma,now),/comptes de test/);
+ await rejects(()=>core.adminAct(alpha,{id:a.id,action:"propose_resolution",decision:"refund",reason:"Test de cloisonnement."},prisma,now),/comptes de test/);
+ const routePay=req("/api/academy/protection/enrollments/"+routeEnrollment.id,"POST",{action:"sandbox_pay",installment:1});
+ response=await detailRoute.POST(routePay,ctx);
+ eq(response.status,200);eq((await response.json()).enrollment.installments[0].amountFcfa,39501);
+ response=await detailRoute.POST(req("/api/academy/protection/enrollments/"+routeEnrollment.id,"POST",{action:"sandbox_pay",installment:1}),ctx);
+ eq(response.status,200);
+ eq((await q("SELECT count(*)::int n FROM fortia_protection_ledger WHERE enrollment_id=$1",[routeEnrollment.id])).rows[0].n,1);
+ // Revocation disables purchases and private hybrid access even for previous enrollments;
+ // all historical ledger entries remain intact.
+ eq(await getProtectedHybridEnrollmentId(ids.learner2,ids.course),null);
+ process.env.FORTIA_PROTECTION_TEST_USER_IDS=ids.learner5;eq((await core.getEnrollment(ids.learner5,routeEnrollment.id)).sandboxEnabled,false);
+ await rejects(()=>core.actOnEnrollment(ids.learner5,routeEnrollment.id,{action:"sandbox_pay",installment:1},prisma,now),/comptes de test/);
+ // Explicit all-users pilot opt-in works only with authenticated real UUID participants.
+ delete process.env.FORTIA_PROTECTION_TEST_USER_IDS;
+ process.env.FORTIA_PROTECTION_TEST_ALL_USERS="true";
+ eq(protectionSandboxEnabled(),true);eq(protectionPilotUserAllowed(ids.learner6,ids.teacher),true);eq(protectionPilotUserAllowed("not-a-uuid"),false);
+ const everyone=await core.createEnrollment(ids.learner6,{offerId:alt.id,version:alt.version,acceptTerms:true},prisma,now);
+ eq(everyone.totalFcfa,79001);
+ await core.actOnEnrollment(ids.learner6,everyone.id,{action:"sandbox_pay",installment:1},prisma,now);
+ eq((await q("SELECT count(*)::int n FROM fortia_protection_ledger WHERE enrollment_id=$1",[everyone.id])).rows[0].n,1);
+ // Admin stop leaves offers editable but immediately rejects simulated money changes.
+ await prisma.platformConfig.update({where:{key:"payments:internalSandbox"},data:{value:{enabled:false}}});
+ eq((await core.getOffers(ids.course,ids.teacher)).editable,true);
+ eq((await core.getOffers(ids.course,ids.teacher)).sandboxEnabled,false);
+ await rejects(()=>core.actOnEnrollment(ids.learner6,everyone.id,{action:"sandbox_pay",installment:1},prisma,now),/arrêté/);
+ eq((await core.runProtectionMaintenance(now,prisma)).enabled,false);
+ eq(await getProtectedHybridEnrollmentId(ids.learner2,ids.course),null);
+ await prisma.platformConfig.update({where:{key:"payments:internalSandbox"},data:{value:{enabled:true}}});
+ process.env.PAYMENTS_LIVE_ENABLED="true";eq(protectionSandboxEnabled(),false);process.env.PAYMENTS_LIVE_ENABLED="false";
+ eq((await q("SELECT count(*)::int n FROM payment_transactions")).rows[0].n,0);
+ eq((await q("SELECT count(*)::int n FROM entitlements")).rows[0].n,0);
+ // Normal course checkout's test rights have separate learning rows and no official certificate.
+ const rightsModule=await import("../lib/modules/payments/entitlements.ts");
+ const progressModule=await import("../lib/modules/academy/progress.ts");
+ const learner=ids.other;
+ const order=await prisma.marketplaceOrder.create({data:{orderNumber:"NORMAL-SANDBOX-FIXTURE",storeName:"Test",buyerName:"other",buyerEmail:"other@example.invalid",buyerUserId:learner,productTitle:"Cours fixture",amountUsd:50,status:"Paye",currency:"USD",subtotalMinor:5000,totalMinor:5000,paidAt:now}});
+ const payment=await prisma.paymentTransaction.create({data:{orderId:order.id,userId:learner,provider:"sandbox",transactionRef:"normal-sandbox-fixture",status:"Valide",amountMinor:5000,amountUsd:50,confirmedAt:now}});
+ const right=await prisma.$transaction(tx=>rightsModule.grantEntitlement({userId:learner,resourceType:"course",resourceId:ids.course,source:"internal_sandbox",orderId:order.id,paymentId:payment.id,metadata:{internalPilot:true}},tx));
+ eq(await rightsModule.effectiveEntitlement(right),true);
+ eq((await prisma.user.findUnique({where:{id:learner}})).enrolledCourseIds,[]);
+ eq((await progressModule.assertCourseAccess(learner,ids.course)).pilotPaymentId,payment.id);
+ await progressModule.recordLessonProgress(learner,ids.course,lesson,true,{elapsed:100,position:100,total:100});
+ const pilotSummary=await progressModule.computeCourseProgress(learner,ids.course,prisma,undefined,payment.id);
+ eq(pilotSummary.completedLessons,1);
+ eq(await prisma.courseLessonProgress.count({where:{userId:learner}}),0);
+ eq(await prisma.courseEnrollment.count({where:{userId:learner}}),0);
+ await progressModule.recordQuizAttempt(learner,ids.course,[{quizId:quiz,optionId:good}],"Final",true);
+ await progressModule.recordQuizAttempt(learner,ids.course,[{quizId:quiz,optionId:good}],"Final");
+ eq(await prisma.courseQuizAttempt.count({where:{userId:learner}}),0);
+ eq((await q("SELECT count(*)::int n FROM fortia_sandbox_quiz_attempts")).rows[0].n,1);
+ await prisma.platformConfig.update({where:{key:"payments:internalSandbox"},data:{value:{enabled:false}}});
+ eq(await rightsModule.hasEntitlement(learner,"course",ids.course),false);
+ await rejects(()=>progressModule.assertCourseAccess(learner,ids.course),/accès/);
+ await rejects(()=>progressModule.recordLessonProgress(learner,ids.course,lesson,true,{elapsed:100,position:100,total:100}),/accès/);
+ await prisma.platformConfig.update({where:{key:"payments:internalSandbox"},data:{value:{enabled:true}}});
+ process.env.PAYMENTS_LIVE_ENABLED="true";
+ eq(await rightsModule.hasEntitlement(learner,"course",ids.course),false);
+ process.env.PAYMENTS_LIVE_ENABLED="false";
+ process.env.NODE_ENV="test";delete process.env.FORTIA_PROTECTION_PREPROD_ENABLED;delete process.env.FORTIA_PROTECTION_TEST_ALL_USERS;
  process.env.FORTIA_PROTECTION_ENABLED="false";eq((await core.getOffers(ids.course)).offers,[]);
+ eq((await core.getOffers(ids.courseDirect,ids.teacher)).baseAvailable,false);
  console.log("Fortia Protection isolated services: PASS "+checks+" assertions. Full migrations replay; no provider, wallet or real user data.");
 }finally{if(prisma)await prisma.$disconnect();await server.stop();await db.close();}
 

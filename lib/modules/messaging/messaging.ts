@@ -12,7 +12,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { AppError } from "@/lib/server/errors";
-import { hasEntitlement } from "@/lib/modules/payments/entitlements";
+import { hasEntitlement,effectiveEntitlement } from "@/lib/modules/payments/entitlements";
 import { toMinorUnits } from "@/lib/modules/payments/money";
 import { notifyUser } from "@/lib/services/notifyUser";
 
@@ -71,15 +71,13 @@ async function assertMessagingAllowed(userId: string): Promise<void> {
 }
 
 export async function hasCourseAccess(userId: string, courseId: string): Promise<boolean> {
-  try {
-    if (await hasEntitlement(userId, "course", courseId)) return true;
-  } catch {
-    // Repli ci-dessous
-  }
+  const grant=await prisma.entitlement.findUnique({where:{userId_resourceType_resourceId:{userId,resourceType:"course",resourceId:courseId}}});
+  if(grant)return effectiveEntitlement(grant);
   const paidOrder = await prisma.marketplaceOrder.findFirst({
     where: {
       buyerUserId: userId,
       status: "Paye",
+      payments:{none:{provider:"sandbox"}},
       items: { some: { itemType: "course", resourceId: courseId } },
     },
     select: { id: true },
@@ -1013,6 +1011,8 @@ export async function createChatQuote(
     if (instructorOfCourse(course) !== userId) {
       throw new AppError(403, "NOT_OWNER", "Cette formation ne vous appartient pas.");
     }
+    const policy=await prisma.platformConfig.findUnique({where:{key:"academy:policy:"+course.id},select:{value:true}});
+    if((policy?.value as {baseAvailable?:boolean}|null)?.baseAvailable===false)throw new AppError(409,"LIVE_ONLY_COURSE","Proposez les créneaux accompagnés sur la fiche formation.");
     title = course.title;
     originalMinor = toMinorUnits(course.price, "USD");
   } else {

@@ -44,11 +44,13 @@ export interface CheckoutResponse {
   returnToken?: string;
   message?: string;
   error?: string;
+  sandbox?: boolean;
 }
 
 export interface PaymentProvidersResponse {
   success: boolean;
   available: string[];
+  internalSandbox?:boolean;
   providers: Array<{ code: string; label: string; configured: boolean }>;
 }
 
@@ -77,7 +79,7 @@ export async function fetchPaymentProviders(): Promise<PaymentProvidersResponse>
       ? (json.data.available as string[])
       : [];
     const providers = Array.isArray(json?.data?.providers) ? json.data.providers : [];
-    return { success: response.ok, available, providers };
+    return { success: response.ok, available, providers,internalSandbox:json?.data?.internalSandbox===true };
   } catch {
     return { success: false, available: [], providers: [] };
   }
@@ -85,7 +87,7 @@ export async function fetchPaymentProviders(): Promise<PaymentProvidersResponse>
 
 export async function createCheckout(input: CheckoutRequest): Promise<CheckoutResponse> {
   try {
-    if(typeof navigator!=="undefined"&&navigator.userAgent.includes("FortiaAndroid/"))throw Error("Achats indisponibles sur Android.");
+    if(typeof navigator!=="undefined"&&navigator.userAgent.includes("FortiaAndroid/")&&input.provider!=="sandbox")throw Error("Achats indisponibles sur Android.");
     const response = await fetch("/api/payments/checkout", {
       method: "POST",
       headers: { "Content-Type": "application/json" },

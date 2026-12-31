@@ -40,6 +40,7 @@ test("Paid deliverable is linked, entitlement bound, expired/revoked refused; on
   p.isApproved=true;p.moderationStatus="suspended";assert.ok(!await canReadPrivateKey(actor(a),parseStorageKey(key)!));
 });
 test("A shared center media namespace isn't a grant to another course; revoked enrollment doesn't override entitlement",async t=>{
+  stub(t,prisma.platformConfig,"findUnique",async()=>null);
   const key="course-media/"+centerId+"/private.pdf";
   const c={id:courseId,title:"Test",categoryLabel:"Test",centerId,instructorId:b,center:{ownerId:b},price:10,isPublished:true,moderationStatus:"ok"};
   stub(t,prisma.courseLesson,"findMany",async()=>[{videoUrl:key,chapter:{course:c}}]);

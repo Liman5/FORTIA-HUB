@@ -25,6 +25,7 @@ import { ContactInstructorButton } from "@/components/messaging/ContactInstructo
 import { CourseFormulaPicker } from "@/components/protection/CourseFormulaPicker";
 export interface CourseDetailData {
   contact: boolean;
+  baseAvailable?: boolean;
   quizCount: number;
   certificate: boolean;
   id: string;
@@ -73,6 +74,7 @@ export function CourseDetail({
   const { isUserLoggedIn, userProfile } = useAuth();
   const { siteContent } = useAppStore();
 
+  const baseAvailable = course.baseAvailable !== false;
   const price = Number(course.price) || 0;
   const isFree = price === 0;
   const displayPrice = formatPricePair(price, useDisplayMoneyConfig(siteContent));
@@ -84,9 +86,10 @@ export function CourseDetail({
       0,
     );
 
-  const openPlayer = () => router.push(courseLearnHref(course));
+  const openPlayer = () => {if(baseAvailable)router.push(courseLearnHref(course));};
 
   const buy = () => {
+    if(!baseAvailable)return;
     if (!isUserLoggedIn && !isLoggedIn) {
       router.push("/login");
       return;
@@ -104,7 +107,7 @@ export function CourseDetail({
 
   const [tab, select] = React.useState("Aperçu");
   const owned =
-    hasAccess || userProfile?.enrolledCourseIds?.includes(course.id);
+    baseAvailable && (hasAccess || userProfile?.enrolledCourseIds?.includes(course.id));
   return (
     <main className={styles.coursePage}>
       <article className={styles.courseArticle}>
@@ -169,15 +172,15 @@ export function CourseDetail({
                     </p>
                   )}
                   {[
-                    course.chapters.length +
+                    baseAvailable?course.chapters.length +
                       " modules · " +
                       lessonsCount +
                       " leçons" +
                       (course.durationHours
                         ? " · " + course.durationHours + " h"
-                        : ""),
-                    course.quizCount && "Quiz inclus",
-                    course.certificate && "Attestation de fin",
+                        : ""):"Formation en visioconférence",
+                    baseAvailable&&course.quizCount && "Quiz inclus",
+                    baseAvailable&&course.certificate && "Attestation de fin",
                     ...course.outcomes,
                   ]
                     .filter(Boolean)
@@ -192,7 +195,8 @@ export function CourseDetail({
                     ))}
                 </>
               )}
-              {tab === "Programme" &&
+              {tab === "Programme" && !baseAvailable && <p>Le calendrier, les séances et les objectifs sont détaillés dans chaque créneau en direct ci-dessous.</p>}
+              {tab === "Programme" && baseAvailable &&
                 course.chapters.map((c) => (
                   <details key={c.id} className={styles.chapter}>
                     <summary className="font-bold cursor-pointer">
@@ -220,7 +224,7 @@ export function CourseDetail({
                 <ReviewsSection type="course" targetId={course.id} />
               )}
             </div>
-            <CourseFormulaPicker key={course.id} courseId={course.id} courseSlug={course.slug} standardPrice={isFree?"Gratuit":displayPrice.primary} loggedIn={isUserLoggedIn||isLoggedIn}>
+            <CourseFormulaPicker key={course.id} courseId={course.id} courseSlug={course.slug} standardAvailable={baseAvailable} standardPrice={isFree?"Gratuit":displayPrice.primary} loggedIn={isUserLoggedIn||isLoggedIn}>
             <footer className={styles.purchase}>
               <strong>
                 {owned

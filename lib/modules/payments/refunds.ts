@@ -14,6 +14,7 @@ import type { Prisma } from "@prisma/client";
 import { revokeEntitlementsByOrder, revokeEntitlementsByPayment } from "./entitlements";
 import { getPaymentProvider } from "./providers";
 import { configuredProviderMode,recordedPaymentMode,livePaymentsEnabled } from "./providerMode";
+import { internalSandboxRuntimeAllowed, internalSandboxRuntimeEnabled } from "./internalSandbox";
 import { PaymentError, type ProviderRefundResult } from "./types";
 
 export interface RefundOrderInput {
@@ -40,6 +41,7 @@ async function refundContext(db: Prisma.TransactionClient, input: RefundOrderInp
   const payment = input.paymentId ? order.payments.find(row=>row.id===input.paymentId)
     : order.payments.find(row=>row.status==="Valide") || order.payments.find(row=>row.status==="Rembourse");
   if (!payment) throw new PaymentError(404,"PAYMENT_NOT_FOUND","Paiement introuvable pour cette commande.");
+  if(recordedPaymentMode(payment)==="sandbox"&&(livePaymentsEnabled()||(process.env.NODE_ENV==="production"&&(payment.provider!=="sandbox"||!payment.userId||!await internalSandboxRuntimeAllowed(payment.userId,db)))))throw new PaymentError(403,"PILOT_ACCESS","Remboursement de test indisponible.");
   if (payment.status !== "Valide" && payment.status !== "Rembourse") throw new PaymentError(409,"PAYMENT_NOT_REFUNDABLE","Ce paiement n'est pas remboursable.");
   // A provider call still in progress or uncertain reserves its full amount.
   const alreadyReserved=order.refunds.filter(row=>row.status!=="failed"&&row.paymentId===payment.id).reduce((sum,row)=>sum+row.amountMinor,0);
@@ -53,6 +55,7 @@ async function refundContext(db: Prisma.TransactionClient, input: RefundOrderInp
 /** Reservation is persisted before any provider call; only complete through finalization. */
 export async function reserveRefund(input: RefundOrderInput) {
   return prisma.$transaction(async tx=>{
+    if(process.env.NODE_ENV==="production")await internalSandboxRuntimeEnabled(tx,true);
     await lockRefundOrder(tx,input.orderId);
     const {order,payment,requested}=await refundContext(tx,input);
     const refund=await tx.refund.create({data:{orderId:order.id,paymentId:payment.id,amountMinor:requested,currency:payment.currency,reason:String(input.reason||"").slice(0,500),status:"pending",provider:payment.provider,createdBy:input.adminId||null}});
@@ -122,6 +125,7 @@ export async function refundOrder(input: RefundOrderInput) {
   const {refund,payment}=await reserveRefund({...input,paymentId:initial.payment.id});
   const gatewayResponse=(payment.gatewayResponse||{}) as {paymentIntent?:string};
   try{
+    if(mode==="sandbox"&&process.env.NODE_ENV==="production"&&(!payment.userId||!await internalSandboxRuntimeAllowed(payment.userId)))throw new PaymentError(403,"PILOT_ACCESS","Pilote arrêté avant remboursement.");
     const result=await provider.refund({providerRef:payment.providerRef||"",amountMinor:refund.amountMinor,currency:payment.currency,reason:input.reason,metadata:{paymentIntent:gatewayResponse.paymentIntent||"",orderId:refund.orderId,paymentId:payment.id}});
     if(refundIsFinal(payment.provider,result))return await finalizeRefund(refund.id,true,result.providerRef);
     // A request merely accepted or not confirmed remains pending. Preserve the

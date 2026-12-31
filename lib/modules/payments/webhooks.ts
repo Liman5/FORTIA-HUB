@@ -13,6 +13,8 @@ import { strictCurrency } from "./money";
 import { markOrderFailed, markOrderPaid } from "./orders";
 import { findPaymentByProviderRef, sanitizeGatewayPayload } from "./payments";
 import { getPaymentProvider } from "./providers";
+import { internalSandboxRuntimeAllowed } from "./internalSandbox";
+import {configuredProviderMode,recordedPaymentMode,livePaymentsEnabled} from "./providerMode";
 
 import { PaymentError, type ParsedProviderEvent } from "./types";
 
@@ -60,6 +62,7 @@ export async function handlePaymentWebhook(
     );
   }
 
+  if(configuredProviderMode(providerCode)==="sandbox"&&(livePaymentsEnabled()||(process.env.NODE_ENV==="production"&&providerCode!=="sandbox")))throw new PaymentError(403,"PILOT_ACCESS","Fournisseur sandbox désactivé.");
   const verified = options.event || (await provider.verifyWebhook(rawBody, headers));
   const event: ParsedProviderEvent = options.paymentId
     ? { ...verified, paymentId: options.paymentId }
@@ -136,6 +139,10 @@ async function processEvent(providerCode:string,event:ParsedProviderEvent) {
   if (!payment) {
     throw new PaymentError(404, "PAYMENT_NOT_FOUND", "Paiement introuvable pour cet événement.");
   }
+  if(providerCode==="sandbox"&&process.env.NODE_ENV==="production" &&
+     (!await internalSandboxRuntimeAllowed(payment.userId)||(payment.gatewayResponse as {internalPilot?:unknown}|null)?.internalPilot!==true))
+    throw new PaymentError(403,"PILOT_ACCESS","Tentative de test hors pilote.");
+  if(recordedPaymentMode(payment)==="sandbox"&&(livePaymentsEnabled()||(process.env.NODE_ENV==="production"&&providerCode!=="sandbox")))throw new PaymentError(403,"PILOT_ACCESS","Paiement sandbox désactivé.");
   assertPaymentEvent(providerCode,event,payment);
   if (payment.status === "Rembourse") return;
   if (payment.status === "Valide") {
@@ -169,7 +176,7 @@ async function processEvent(providerCode:string,event:ParsedProviderEvent) {
     (event.metadata as { paymentIntent?: string })?.paymentIntent || ""
   );
 
-  const confirmed = await prisma.paymentTransaction.updateMany({
+  const confirmPayment = (db:import("@prisma/client").Prisma.TransactionClient)=>db.paymentTransaction.updateMany({
     where: {
       id: payment.id,
       status: { in: ["En_attente", "Echoue"] },
@@ -189,6 +196,11 @@ async function processEvent(providerCode:string,event:ParsedProviderEvent) {
     },
   });
 
+  const confirmed=providerCode==="sandbox"&&process.env.NODE_ENV==="production"?await prisma.$transaction(async tx=>{
+    if(!await internalSandboxRuntimeAllowed(payment.userId,tx,true))throw new PaymentError(403,"PILOT_ACCESS","Pilote arrêté.");
+    return confirmPayment(tx);
+  }):await confirmPayment(prisma);
+
   if(confirmed.count===0){
     // A simultaneous failure cannot overwrite a verified success. A second success may
     // still have to complete the order if the first process stopped after its payment update.
@@ -206,9 +218,10 @@ async function processEvent(providerCode:string,event:ParsedProviderEvent) {
 async function processRefundEvent(providerCode: string, event: ParsedProviderEvent) {
   const providerRef = String(event.providerRefundId || event.providerRef || "");
   if(!providerRef) return;
-  const refunds=await prisma.refund.findMany({where:{provider:providerCode,providerRef},select:{id:true,amountMinor:true,currency:true},take:2});
+  const refunds=await prisma.refund.findMany({where:{provider:providerCode,providerRef},select:{id:true,amountMinor:true,currency:true,payment:{select:{userId:true,provider:true,gatewayResponse:true}}},take:2});
   if(refunds.length!==1)throw new PaymentError(409,"REFUND_REFERENCE_MISMATCH","Référence de remboursement non rapprochée.");
   const refund=refunds[0];
+  if(recordedPaymentMode({provider:refund.payment?.provider||providerCode,gatewayResponse:refund.payment?.gatewayResponse})==="sandbox"&&(livePaymentsEnabled()||(process.env.NODE_ENV==="production"&&(providerCode!=="sandbox"||!refund.payment?.userId||!await internalSandboxRuntimeAllowed(refund.payment.userId)))))throw new PaymentError(403,"PILOT_ACCESS","Remboursement de test indisponible.");
   if(!strictCurrency(event.currency)||strictCurrency(event.currency)!==strictCurrency(refund.currency)||!Number.isSafeInteger(event.amountMinor)||event.amountMinor!==refund.amountMinor||Number(event.amountMinor)<=0)throw new PaymentError(409,"REFUND_AMOUNT_MISMATCH","Montant du remboursement non vérifié.");
   await finalizeRefund(refund.id,true,providerRef);
 }

@@ -96,6 +96,7 @@ test("Reprise, arrondi et correction exacte", () => {
   assert.ok(matchesAnswer("Courte", options, " école "));
 });
 test("Refus sans achat et après révocation", async (t) => {
+  stub(t, prisma.platformConfig, "findUnique", async () => null);
   stub(t, prisma.course, "findUnique", async () => ({
     id: "c",
     price: 20,
@@ -299,6 +300,8 @@ test("Attestation bloquée avant complétion et après désactivation", async (t
 test("Les leçons déjà accessibles à un apprenant restent dans la formation", async (t) => {
   let deletes = 0;
   const tx = {
+    $queryRaw: async () => [],
+    platformConfig: { findUnique: async () => null },
     course: { update: async () => ({ id: "c" }) },
     courseChapter: {
       findMany: async () => [{ id: "m", lessons: [{ id: "remove" }, { id: "keep" }] }],

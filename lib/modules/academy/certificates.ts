@@ -97,9 +97,9 @@ export async function evaluateCertificateEligibility(
   courseId: string,
 ): Promise<CertificateEligibility> {
   const access = await assertCourseAccess(userId, courseId);
-  const progress = await computeCourseProgress(userId, courseId,prisma,access.hybridEnrollmentId);
+  const progress = await computeCourseProgress(userId, courseId,prisma,access.hybridEnrollmentId,access.pilotPaymentId);
   const reasons: string[] = [];
-  if(access.hybridEnrollmentId) reasons.push("Inscription de test Fortia Protection : aucune attestation officielle délivrée.");
+  if(access.hybridEnrollmentId||access.pilotPaymentId) reasons.push("Inscription de test Fortia Protection : aucune attestation officielle délivrée.");
   if (!(await readPolicy(courseId)).certificate)
     reasons.push("Attestation désactivée par le formateur.");
 
@@ -141,7 +141,7 @@ export async function issueCourseCertificate(
   if (existing) return toDto(existing);
 
   const access=await assertCourseAccess(input.userId,input.courseId);
-  if(access.hybridEnrollmentId)throw new AppError(403,"SANDBOX_CERTIFICATE_DISABLED","Une inscription de test ne peut pas délivrer d’attestation officielle.");
+  if(access.hybridEnrollmentId||access.pilotPaymentId)throw new AppError(403,"SANDBOX_CERTIFICATE_DISABLED","Une inscription de test ne peut pas délivrer d’attestation officielle.");
   const eligibility = await evaluateCertificateEligibility(
     input.userId,
     input.courseId,

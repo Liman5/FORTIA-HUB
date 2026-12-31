@@ -9,6 +9,7 @@ import {
   Store,
   FileCheck,
   Mail,
+  Headphones,
   Users,
   Settings,
   Globe,
@@ -37,6 +38,7 @@ export type AdminModuleKey =
   | "boutiques"
   | "marketplace"
   | "support"
+  | "assistance"
   | "formateurs"
   | "kyc"
   | "devis"
@@ -63,6 +65,7 @@ interface AdminSidebarProps {
   /** Affiche le module Utilisateurs (gestion des comptes de la plateforme). */
   allowUsers?: boolean;
   allowLegal?: boolean;
+  allowAssistance?: boolean;
 }
 
 const MODULES: {
@@ -140,6 +143,13 @@ const MODULES: {
     icon: Store,
     color: "text-orange-400",
     activeBg: "bg-orange-500 text-white",
+  },
+  {
+    key: "assistance",
+    label: "Assistance clientèle",
+    icon: Headphones,
+    color: "text-indigo-400",
+    activeBg: "bg-indigo-500 text-white",
   },
   {
     key: "support",
@@ -234,12 +244,12 @@ const MODULES: {
 const GROUPS: { label: string; keys: AdminModuleKey[] }[] = [
   { label: "Pilotage", keys: ["stats", "kyc", "users"] },
   { label: "Activités professionnelles", keys: ["marketplace", "formateurs", "formations", "produits", "services", "frais", "boutiques"] },
-  { label: "Confiance et assistance", keys: ["protection", "support", "devis", "reviews", "moderation"] },
+  { label: "Confiance et assistance", keys: ["assistance", "protection", "support", "devis", "reviews", "moderation"] },
   { label: "Communication", keys: ["campagnes", "bannieres", "cms", "blog"] },
   { label: "Administration", keys: ["legal", "admins", "demo"] },
 ];
 
-export function AdminSidebar({ activeModule, onModuleChange, isOpen, onClose, badges = {}, allowAdmins = false, allowedModules, allowUsers = true, allowLegal = false }: AdminSidebarProps) {
+export function AdminSidebar({ activeModule, onModuleChange, isOpen, onClose, badges = {}, allowAdmins = false, allowedModules, allowUsers = true, allowLegal = false, allowAssistance = false }: AdminSidebarProps) {
   const [query, setQuery] = React.useState("");
   const searchRef = React.useRef<HTMLInputElement>(null);
   React.useEffect(() => {
@@ -267,6 +277,7 @@ export function AdminSidebar({ activeModule, onModuleChange, isOpen, onClose, ba
     (mod.key !== "admins" || allowAdmins) &&
     ((mod.key !== "users" && mod.key !== "boutiques") || allowUsers) &&
     (mod.key !== "legal" || allowLegal) &&
+    (mod.key !== "assistance" || allowAssistance) &&
     (!allowedModules || allowedModules.includes(mod.key)) &&
     normalize(mod.label).includes(normalize(query.trim()))
   );

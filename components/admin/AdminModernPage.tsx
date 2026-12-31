@@ -349,6 +349,7 @@ export function AdminModernPage() {
     boutiques: "marketplace",
     marketplace: "marketplace",
     support: "support",
+    assistance: "support",
     formateurs: "instructors",
     kyc: "kyc",
     devis: "quotes",
@@ -387,6 +388,7 @@ export function AdminModernPage() {
       title: "Historique des boutiques",
       subtitle: "Anciennes candidatures conservées à titre de suivi ; la vérification professionnelle autorise les activités",
     },
+    assistance: {title:"Assistance clientèle",subtitle:"Messagerie privée et suivi des demandes"},
     support: { title: "Support Post-Achat", subtitle: "Demandes de support des clients après achat" },
     formateurs: { title: "Centres et formateurs", subtitle: "Gestion des centres, contenus, stockage et commissions" },
     kyc: { title: "Vérification professionnelle", subtitle: "Un dossier particulier ou entreprise pour vendre, former et proposer des prestations" },
@@ -429,7 +431,7 @@ export function AdminModernPage() {
         {/* Sidebar modules */}
         <AdminSidebar
           activeModule={activeModule}
-          onModuleChange={module => { setActiveModule(module); window.scrollTo({ top: 0, behavior: "instant" }); }}
+          onModuleChange={module => { if(module==="assistance"){router.push("/admin/assistance");return;} setActiveModule(module); window.scrollTo({ top: 0, behavior: "instant" }); }}
           isOpen={isSidebarOpen}
           onClose={closeSidebar}
           badges={badges}
@@ -437,6 +439,7 @@ export function AdminModernPage() {
           allowedModules={allowedModules}
           allowUsers={canManageUsers}
           allowLegal={canManageUsers}
+          allowAssistance={canManageUsers||isReadOnlyRole}
         />
 
         {/* Contenu principal */}
@@ -472,7 +475,7 @@ export function AdminModernPage() {
                   <span className="text-base leading-none">+</span> Ajouter une Formation
                 </button>
               )}
-              {activeModule === "support" && canManageUsers && (
+              {activeModule === "support" && (canManageUsers||isReadOnlyRole) && (
                 <Link href="/admin/assistance" className="px-4 py-2.5 border border-slate-500 rounded-xl font-bold text-xs">Assistance clientèle</Link>
               )}
               {activeModule === "produits" && (

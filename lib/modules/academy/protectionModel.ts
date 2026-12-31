@@ -1,4 +1,6 @@
 /** Server-controlled Fortia Protection pilot: XOF integer arithmetic, no real money. */
+import {internalSandboxEnabled,internalSandboxAllowed,internalSandboxRuntimeEnabled,internalSandboxAllUsers,internalSandboxUserIds} from "@/lib/modules/payments/internalSandbox";
+import type {Prisma} from "@prisma/client";
 export type ProtectionMode = "live" | "hybrid";
 export type Platform = "zoom" | "google_meet" | "whatsapp" | "other";
 export type ProtectionStatus = "awaiting_payment" | "active" | "completed" | "disputed" | "cancelled" | "reassignment_pending";
@@ -41,11 +43,32 @@ export interface EnrollmentRow {
 export const PROTECTION_TERMS_VERSION = "sandbox-v1" as const;
 export const HOURS_72 = 72 * 3600000;
 export const MAX_PRICE = 100_000_000;
+export const MAX_PROTECTION_OFFERS = 12;
 export const protectionEnabled = () => process.env.FORTIA_PROTECTION_ENABLED === "true";
+/** Production builds (including Vercel preview) fail closed unless explicitly
+ * configured for a private pilot. Every authenticated participant is checked
+ * separately; the general payment sandbox alone never authorizes this pilot. */
+const deployedPilotConfigured=()=>process.env.NODE_ENV==="production"||process.env.FORTIA_PROTECTION_PREPROD_ENABLED==="true";
 export const protectionSandboxEnabled = () => protectionEnabled()
   && process.env.FORTIA_PROTECTION_SANDBOX_ENABLED === "true"
   && process.env.PAYMENTS_SANDBOX_ENABLED === "true"
-  && process.env.NODE_ENV !== "production";
+  && process.env.PAYMENTS_LIVE_ENABLED !== "true"
+  && (!deployedPilotConfigured() || internalSandboxEnabled());
+/** Only server-side allowlisted, authenticated participants in the pilot. */
+export function protectionPilotUserAllowed(...ids:(string|null|undefined)[]):boolean {
+  if(!protectionSandboxEnabled())return false;
+  if(!deployedPilotConfigured())return true;
+  return ids.length>0&&ids.every(internalSandboxAllowed);
+}
+/** Reads the admin-controlled switch; acquiring a shared lock in monetary
+ * transactions serializes every mutation with an administrator disabling it. */
+export async function protectionSandboxRuntimeEnabled(db?:Prisma.TransactionClient,lock=false):Promise<boolean>{
+  if(!protectionSandboxEnabled())return false;
+  return !deployedPilotConfigured()||await internalSandboxRuntimeEnabled(db,lock);
+}
+export function protectionSandboxParticipantFilter(){
+  return {all:!deployedPilotConfigured()||internalSandboxAllUsers(),ids:internalSandboxUserIds()};
+}
 export function splitPrice(total: number): [number,number] {
   if (!Number.isSafeInteger(total) || total < 2 || total > MAX_PRICE) throw new Error("Invalid XOF total");
   return [Math.ceil(total/2),Math.floor(total/2)];
