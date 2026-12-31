@@ -154,18 +154,16 @@ function decryptValue(payload: EncryptedPayload): string {
 }
 
 async function readTwoFactorProfile(userId: string, db: Prisma.TransactionClient = prisma): Promise<TwoFactorProfile> {
-  try {
-    const row = await db.platformConfig.findUnique({
-      where: { key: TWO_FACTOR_KEY_PREFIX + userId },
-      select: { value: true },
-    });
-    const value = (row?.value as any) || {};
-    if (value.secretEnc && value.secretEnc.iv && value.secretEnc.data) {
-      return { enabled: value.enabled === true, secret: decryptValue(value.secretEnc) };
-    }
-    // Compatibilité : ancien enregistrement en clair → retourné mais re-chiffré à la prochaine écriture
-    return { enabled: value.enabled === true, secret: value.secret || "" };
-  } catch (error) { throw error; }
+  const row = await db.platformConfig.findUnique({
+    where: { key: TWO_FACTOR_KEY_PREFIX + userId },
+    select: { value: true },
+  });
+  const value = (row?.value as any) || {};
+  if (value.secretEnc && value.secretEnc.iv && value.secretEnc.data) {
+    return { enabled: value.enabled === true, secret: decryptValue(value.secretEnc) };
+  }
+  // Compatibilité : ancien enregistrement en clair → retourné mais re-chiffré à la prochaine écriture
+  return { enabled: value.enabled === true, secret: value.secret || "" };
 }
 
 /** Enregistre le profil 2FA. Le secret est CHIFFRÉ (AES-256-GCM, clé dérivée de JWT_SECRET). */
