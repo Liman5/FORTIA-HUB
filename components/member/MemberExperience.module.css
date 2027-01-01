@@ -346,3 +346,11 @@
 :global(html[data-android="true"]) .library .cover{border-radius:14px}
 :global(html[data-android="true"]) .library .item .actions :is(button,a),:global(html[data-android="true"]) .cta,:global(html[data-android="true"]) .secondary{min-height:42px;border-radius:999px}
 :global(html[data-android="true"]) .library .item .cta{background:#173d69;color:white;min-height:42px}
+
+/* Course actions share the full card width, not the narrow text column. */
+.library .item .courseActionRow { grid-column:1/-1; display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minmax(0,.95fr); align-items:start; gap:clamp(4px,1.2vw,8px); min-width:0; }
+.library .item .courseActionRow > *, .library .item .courseActionRow .contact > span { min-width:0; width:100%; }
+.library .item .courseActionRow :is(a,button) { width:100%; min-width:0; min-height:44px; padding:6px 4px; font-size:clamp(.66rem,2.85vw,.8rem); line-height:1.2; gap:3px; white-space:nowrap; }
+.library .item .courseActionRow :is(a,button) svg { flex:none; width:clamp(12px,3.6vw,15px); height:clamp(12px,3.6vw,15px); }
+.library .item .courseActionRow .contact button { border:1px solid var(--member-line); border-radius:.65rem; background:var(--member-card); color:var(--member-ink); }
+:global(html[data-android="true"]) .library .item .courseActionRow :is(a,button) { border-radius:999px; min-height:44px; }

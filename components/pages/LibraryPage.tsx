@@ -211,14 +211,12 @@ export function LibraryPage() {
                     <CourseActions owner={owner} id={course.id} title={title} href={courseLearnHref(course)} archived={mode==="Archives"} changed={state=>update(old=>({...old,[course.id]:state}))}/><LastLesson key={owner} owner={owner} id={course.id}/>{certificates.some(c=>c.courseId===course.id)&&<small>✓ Attestation obtenue</small>}<span><span>Progression</span><strong>{progress} %</strong></span>
                     <progress value={progress} max={100} aria-label={"Progression : " + title} />
                   </div>
-                  <div className={styles.actions}>
-                    <Link href={courseLearnHref(course)} prefetch={false} className={styles.cta}><Play className={styles.icon} aria-hidden="true" />
-                      {progress >= 100 ? "Revoir" : progress > 0 ? "Continuer" : "Commencer"}</Link>
-                  </div>
-                  <div className={styles.actions}>
-                    <div className={styles.contact}><ContactInstructorButton courseId={course.id} compact label="Formateur" /></div>
-                    <Link href={"/reviews/course/" + encodeURIComponent(course.id)} className={styles.secondary}><Star className={styles.icon} />Mon avis</Link>
-                  </div>
+                </div>
+                <div className={styles.courseActionRow} role="group" aria-label={"Actions : " + title}>
+                  <Link href={courseLearnHref(course)} prefetch={false} className={styles.cta}><Play className={styles.icon} aria-hidden="true" />
+                    {progress >= 100 ? "Revoir" : progress > 0 ? "Continuer" : "Commencer"}</Link>
+                  <div className={styles.contact}><ContactInstructorButton courseId={course.id} compact label="Formateur" /></div>
+                  <Link href={"/reviews/course/" + encodeURIComponent(course.id)} className={styles.secondary}><Star className={styles.icon} aria-hidden="true" />Mon avis</Link>
                 </div>
               </article>;
             })}</div>
