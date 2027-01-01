@@ -350,7 +350,7 @@ export async function apiGetTwoFactorStatus(): Promise<{ enabled: boolean }> {
  * Retourne la clé à copier et l'URL otpauth : le QR code est généré
  * localement dans le navigateur (aucun service tiers).
  */
-export async function apiTwoFactorSetup(): Promise<{
+export async function apiTwoFactorSetup(currentPassword: string): Promise<{
   success: boolean;
   secret?: string;
   otpauthUrl?: string;
@@ -360,7 +360,7 @@ export async function apiTwoFactorSetup(): Promise<{
     const response = await fetch("/api/auth", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "2fa-setup" }),
+      body: JSON.stringify({ action: "2fa-setup", currentPassword }),
     });
     const data = await response.json();
     if (!response.ok || !data?.secret) {
@@ -378,18 +378,18 @@ export async function apiTwoFactorSetup(): Promise<{
 
 /**
  * Active/désactive la 2FA pour l'utilisateur connecté.
- * Nécessite un code OTP fraîchement envoyé via `apiSendOtp(email)`.
+ * Nécessite le mot de passe actuel et le code de l’application Authenticator.
  */
 export async function apiToggleTwoFactor(
   enabled: boolean,
   otp: string,
-  emailOtp: string
+  currentPassword: string
 ): Promise<ApiResponse<{ twoFactorEnabled: boolean }>> {
   try {
     const response = await fetch("/api/auth", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "toggle-2fa", enabled, otp, emailOtp }),
+      body: JSON.stringify({ action: "toggle-2fa", enabled, otp, currentPassword }),
     });
     const data = await response.json();
     if (!response.ok) {

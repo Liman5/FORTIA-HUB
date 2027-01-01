@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { ArrowLeft, Eye, EyeOff, KeyRound, Lock, LogIn, Mail, RefreshCw } from "lucide-react";
+import { ArrowLeft, Eye, EyeOff, KeyRound, Lock, LogIn, Mail } from "lucide-react";
 import { apiLoginUser, apiVerifyTwoFactor } from "@/services/api";
 import { useAuth } from "@/lib/store/domains/contexts";
 import { AuthMessages, AuthScreen, BusyIcon, CodeInfo, PasswordHelp } from "./AuthScreen";
@@ -54,6 +54,7 @@ export default function LoginPage() {
         setEmail(cleanEmail);
         setNeedsTwoFactor(true);
         setTwoFactorToken(res.data.twoFactorToken || "");
+        setPassword("");
       } else if (res.data.user) {
         loginUser(res.data.user);
         setSuccess("Vous êtes connecté. Redirection…");
@@ -83,23 +84,9 @@ export default function LoginPage() {
     finally { setLoading(false); }
   }
 
-  async function resend() {
-    if (loading || isUserLoggedIn) return;
-    setError(null);
-    setSuccess(null);
-    setLoading(true);
-    try {
-      const res = await apiLoginUser({ email: email.trim().toLowerCase(), password });
-      if (res.success && res.data?.needsTwoFactor) {
-        setTwoFactorToken(res.data.twoFactorToken || "");
-        setOtpInput("");
-        setSuccess("Un nouveau code a été envoyé.");
-      } else setError(res.error || "Impossible de renvoyer le code. Réessayez.");
-    } catch { setError("Impossible de renvoyer le code pour le moment."); }
-    finally { setLoading(false); }
-  }
   function backToLogin() {
     setNeedsTwoFactor(false);
+    setPassword("");
     setTwoFactorToken("");
     setOtpInput("");
     setError(null);
@@ -107,13 +94,13 @@ export default function LoginPage() {
   }
 
   return <AuthScreen title={needsTwoFactor ? "Vérifiez votre identité" : "Connexion"}
-    description={needsTwoFactor ? "Saisissez le code de sécurité reçu par e-mail." : "Connectez-vous pour retrouver vos formations et vos achats."}
+    description={needsTwoFactor ? "Saisissez le code à 6 chiffres affiché dans votre application d’authentification." : "Connectez-vous pour retrouver vos formations et vos achats."}
     step={needsTwoFactor ? "Sécurité · Étape 2 sur 2" : "Compte Fortia Hub"}
     footer={<p>Pas encore de compte ? <Link href={alternateAuthPath("/register", destination)}>Créer un compte</Link></p>}>
     <AuthMessages error={error} success={success} />
     {needsTwoFactor ? <form className={styles.form} onSubmit={handleVerify} aria-busy={loading}>
-      <CodeInfo>Code envoyé à <strong>{email}</strong>. Vérifiez aussi vos courriers indésirables.</CodeInfo>
-      <label className={styles.field} htmlFor="login-otp">Code de sécurité
+      <CodeInfo>Ouvrez Google Authenticator (ou votre application d’authentification) et utilisez le code Fortia Hub en cours. Aucun code n’est envoyé par e-mail.</CodeInfo>
+      <label className={styles.field} htmlFor="login-otp">Code Authenticator
         <span className={styles.inputWrap}><KeyRound aria-hidden="true" size={18} />
           <input id="login-otp" name="otp" autoFocus autoComplete="one-time-code" type="text" inputMode="numeric"
             className={styles.otp} pattern="[0-9]{6}" maxLength={6} required value={otpInput}
@@ -124,8 +111,7 @@ export default function LoginPage() {
         {loading ? <BusyIcon /> : <KeyRound aria-hidden="true" size={18} />} {loading ? "Vérification…" : "Valider le code"}
       </button>
       <div className={styles.actions}>
-        <button className={styles.linkButton} type="button" disabled={loading || isUserLoggedIn} onClick={backToLogin}><ArrowLeft size={16} aria-hidden="true" /> Modifier l’adresse</button>
-        <button className={styles.linkButton} type="button" disabled={loading || isUserLoggedIn} onClick={resend}><RefreshCw size={16} aria-hidden="true" /> Renvoyer le code</button>
+        <button className={styles.linkButton} type="button" disabled={loading || isUserLoggedIn} onClick={backToLogin}><ArrowLeft size={16} aria-hidden="true" /> Revenir à la connexion</button>
       </div>
     </form> : <form className={styles.form} onSubmit={handleSubmit} aria-busy={loading}>
       <label className={styles.field} htmlFor="login-email">Adresse e-mail

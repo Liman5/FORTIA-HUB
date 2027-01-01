@@ -196,20 +196,21 @@ export async function getTwoFactorSecret(userId: string, db: Prisma.TransactionC
  */
 export async function createTwoFactorSetup(
   userId: string,
-  accountName: string
+  accountName: string,
+  db: Prisma.TransactionClient = prisma
 ): Promise<{ secret: string; otpauthUrl: string }> {
-  const existing = await readTwoFactorProfile(userId);
+  const existing = await readTwoFactorProfile(userId, db);
   if (existing.enabled) throw new Error("La 2FA est déjà activée.");
   if (!existing.secret) {
     const secret = generateTotpSecret();
     const key = TWO_FACTOR_KEY_PREFIX + userId;
-    const row = await prisma.platformConfig.findUnique({where:{key}});
+    const row = await db.platformConfig.findUnique({where:{key}});
     if (row) {
       if ((row.value as {enabled?:boolean}).enabled) throw new Error("La 2FA est déjà activée.");
-      const changed = await prisma.platformConfig.updateMany({where:{key,value:{equals:row.value as Prisma.InputJsonValue}},data:{value:{enabled:false,secretEnc:{...encryptValue(secret)}}}});
+      const changed = await db.platformConfig.updateMany({where:{key,value:{equals:row.value as Prisma.InputJsonValue}},data:{value:{enabled:false,secretEnc:{...encryptValue(secret)}}}});
       if(changed.count!==1)throw new Error("Réessayez la configuration 2FA.");
     } else {
-      await prisma.platformConfig.create({data:{key,value:{enabled:false,secretEnc:{...encryptValue(secret)}},description:"Double authentification"}});
+      await db.platformConfig.create({data:{key,value:{enabled:false,secretEnc:{...encryptValue(secret)}},description:"Double authentification"}});
     }
     return {secret,otpauthUrl:buildOtpauthUrl(accountName,secret)};
   }

@@ -136,11 +136,10 @@ export function MemberSettings({ user, onLogout, editProfile = false, orders = [
   const [twoFactorEnabled, setTwoFactorEnabled] = useState<boolean>(false);
   const [twofaLoading, setTwofaLoading] = useState(false);
   const [twofaOtp, setTwofaOtp] = useState('');
-  const [twofaEmailOtp,setTwofaEmailOtp]=useState("");
+  const [twofaPassword,setTwofaPassword]=useState("");
   const [twofaModal, setTwofaModal] = useState<null | 'enable' | 'disable'>(null);
   const [twofaMessage, setTwofaMessage] = useState<string | null>(null);
   const [twofaError, setTwofaError] = useState<string | null>(null);
-  const [twofaOtpSent, setTwofaOtpSent] = useState(false);
   const [twofaSetup, setTwofaSetup] = useState<{ secret: string; otpauthUrl: string } | null>(null);
 
   // Charger l'état 2FA depuis le serveur
@@ -209,7 +208,8 @@ export function MemberSettings({ user, onLogout, editProfile = false, orders = [
     setTwofaMessage(null);
     setTwofaError(null);
     setTwofaLoading(true);
-    const res = await apiTwoFactorSetup();
+    if (!twofaPassword) { setTwofaError("Saisissez votre mot de passe actuel."); setTwofaLoading(false); return; }
+    const res = await apiTwoFactorSetup(twofaPassword);
     setTwofaLoading(false);
     if (!res.success || !res.secret) {
       setTwofaError(res.error || "Impossible de générer la clé 2FA.");
@@ -228,30 +228,18 @@ export function MemberSettings({ user, onLogout, editProfile = false, orders = [
     }
   };
 
-  const sendTwoFactorEmail = async () => {
-    if (!twofaModal) return;
-    setTwofaLoading(true); setTwofaError(null); setTwofaMessage(null);
-    try {
-      const response=await fetch("/api/auth",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"send-security-email",purpose:twofaModal==="enable"?"enable-2fa":"disable-2fa"})});
-      const data=await response.json();
-      if(!response.ok){setTwofaError(data.error||"Envoi impossible.");return;}
-      setTwofaOtpSent(true);setTwofaEmailOtp("");setTwofaMessage("Code envoyé à votre adresse e-mail.");
-    } catch {setTwofaError("Connexion indisponible.");}
-    finally {setTwofaLoading(false);}
-  };
-
   const confirmTwoFactorToggle = async () => {
     if (!twofaModal) return;
     if (!/^\d{6}$/.test(twofaOtp.trim())) {
       setTwofaError("Le code Google Authenticator doit comporter exactement 6 chiffres.");
       return;
     }
-    if(!/^\d{6}$/.test(twofaEmailOtp)){setTwofaError("Saisissez le code reçu par e-mail.");return;}
+    if(!twofaPassword){setTwofaError("Saisissez votre mot de passe actuel.");return;}
     setTwofaLoading(true);
     setTwofaMessage(null);
     setTwofaError(null);
     const enable = twofaModal === 'enable';
-    const res = await apiToggleTwoFactor(enable, twofaOtp.trim(), twofaEmailOtp.trim());
+    const res = await apiToggleTwoFactor(enable, twofaOtp.trim(), twofaPassword);
     setTwofaLoading(false);
     if (!res.success) {
       setTwofaError(res.error || "Impossible de modifier la 2FA.");
@@ -259,7 +247,7 @@ export function MemberSettings({ user, onLogout, editProfile = false, orders = [
     }
     setTwoFactorEnabled(enable);
     setTwofaModal(null);
-    setTwofaOtp(''); setTwofaEmailOtp(''); setTwofaOtpSent(false);
+    setTwofaOtp(''); setTwofaPassword('');
     setTwofaSetup(null);
     setTwofaMessage(enable
       ? "Authentification à deux facteurs activée : Google Authenticator vous demandera un code à chaque connexion."
@@ -564,7 +552,7 @@ export function MemberSettings({ user, onLogout, editProfile = false, orders = [
                     setTwofaError(null);
                     setTwofaModal(twoFactorEnabled ? 'disable' : 'enable');
                     setTwofaSetup(null);
-                    setTwofaOtp(''); setTwofaEmailOtp(''); setTwofaOtpSent(false);
+                    setTwofaOtp(''); setTwofaPassword('');
                     setTwofaMessage(null);
                     setTwofaError(null);
                   }}
@@ -786,7 +774,7 @@ export function MemberSettings({ user, onLogout, editProfile = false, orders = [
               <button
                 onClick={() => {
                   setTwofaModal(null);
-                  setTwofaOtp(''); setTwofaEmailOtp(''); setTwofaOtpSent(false);
+                  setTwofaOtp(''); setTwofaPassword('');
                   setTwofaSetup(null);
                   setTwofaError(null);
                   setTwofaMessage(null);
@@ -824,21 +812,14 @@ export function MemberSettings({ user, onLogout, editProfile = false, orders = [
                 </div>
               )}
 
-              {(twofaModal==="disable"||twofaSetup) && (
-                <div className="space-y-2">
-                  <button type="button" onClick={sendTwoFactorEmail} disabled={twofaLoading} className="w-full rounded-xl border border-[#D69E25]/60 px-4 py-3 text-white disabled:opacity-50">
-                    {twofaOtpSent?"Renvoyer le code e-mail":"Envoyer le code par e-mail"}
-                  </button>
-                  <label className="block text-xs">Code reçu par e-mail
-                    <input aria-label="Code reçu par e-mail" inputMode="numeric" autoComplete="one-time-code" value={twofaEmailOtp} onChange={e=>setTwofaEmailOtp(e.target.value.replace(/\D/g,"").slice(0,6))} maxLength={6} className="block w-full rounded-xl bg-[#011D46] border border-[#D69E25]/60 text-white text-center px-3 py-3 mt-1"/>
-                  </label>
-                </div>
-              )}
+              <label className="block text-xs text-slate-200">Mot de passe actuel
+                <input aria-label="Mot de passe actuel" type="password" autoComplete="current-password" value={twofaPassword} onChange={e=>setTwofaPassword(e.target.value)} className="block w-full rounded-xl bg-[#011D46] border border-[#D69E25]/60 text-white px-3 py-3 mt-1" />
+              </label>
               {twofaModal === 'enable' && !twofaSetup ? (
                 <button
                   type="button"
                   onClick={beginTwoFactorSetup}
-                  disabled={twofaLoading}
+                  disabled={twofaLoading || !twofaPassword}
                   className="w-full flex items-center justify-center gap-2 py-3 bg-gradient-to-r from-[#D69E25] to-[#AB6F10] text-[#021231] font-black text-xs rounded-xl hover:brightness-110 transition shadow-lg disabled:opacity-50"
                 >
                   {twofaLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <KeyRound className="w-4 h-4" />}
@@ -886,7 +867,7 @@ export function MemberSettings({ user, onLogout, editProfile = false, orders = [
                     <button
                       type="button"
                       onClick={confirmTwoFactorToggle}
-                      disabled={twofaLoading || !twofaOtp}
+                      disabled={twofaLoading || twofaOtp.length!==6 || !twofaPassword}
                       className="w-full flex items-center justify-center gap-2 py-3 bg-gradient-to-r from-[#D69E25] to-[#AB6F10] text-[#021231] font-black text-xs rounded-xl hover:brightness-110 transition shadow-lg disabled:opacity-50"
                     >
                       {twofaLoading ? (
@@ -917,7 +898,7 @@ export function MemberSettings({ user, onLogout, editProfile = false, orders = [
                   <button
                     type="button"
                     onClick={confirmTwoFactorToggle}
-                    disabled={twofaLoading || !twofaOtp}
+                    disabled={twofaLoading || twofaOtp.length!==6 || !twofaPassword}
                     className="w-full flex items-center justify-center gap-2 py-3 bg-gradient-to-r from-[#D69E25] to-[#AB6F10] text-[#021231] font-black text-xs rounded-xl hover:brightness-110 transition shadow-lg disabled:opacity-50"
                   >
                     {twofaLoading ? (

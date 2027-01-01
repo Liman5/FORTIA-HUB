@@ -144,7 +144,7 @@ async function handlePost(request: NextRequest) {
           ? "authLogin"
           : actionName === "register"
             ? "authRegister"
-            : ["verify-2fa","toggle-2fa","change-password","send-security-email"].includes(actionName)
+            : ["verify-2fa","2fa-setup","toggle-2fa","change-password","send-security-email"].includes(actionName)
               ? "authTwoFactor"
               : "authOtp";
       await enforceRateLimit(scope, request);
@@ -755,21 +755,24 @@ async function handlePost(request: NextRequest) {
         return NextResponse.json({ error: "Non authentifié." }, { status: 401 });
       }
 
-      const alreadyEnabled = await isTwoFactorEnabled(current.id);
-      if (alreadyEnabled) {
-        return NextResponse.json(
-          {
-            success: false,
-            error:
-              "La double authentification est déjà activée. Désactivez-la (un code Google Authenticator est requis) avant de la reconfigurer.",
-            twoFactorEnabled: true,
-          },
-          { status: 409 }
-        );
-      }
-
-      const { secret, otpauthUrl } = await createTwoFactorSetup(current.id, current.email);
-      return NextResponse.json({ success: true, secret, otpauthUrl });
+      const sessionToken=request.cookies.get(SESSION_COOKIE_NAME)?.value;
+      if(!sessionToken)return NextResponse.json({error:"Non authentifié."},{status:401});
+      await enforceRateLimit("authTwoFactor",request,current.id);
+      const result=await prisma.$transaction(async tx=>{
+        await tx.$queryRaw`SELECT id FROM users WHERE id = ${current.id} FOR UPDATE`;
+        const session=await tx.session.findUnique({where:{token:sessionToken},select:{userId:true,expiresAt:true}});
+        if(!session||session.userId!==current.id||session.expiresAt.getTime()<=Date.now())return {state:"session"} as const;
+        const member=await tx.user.findUnique({where:{id:current.id},select:{email:true,passwordHash:true,isActive:true,accountStatus:true}});
+        if(!member||member.email!==current.email||!member.isActive||["blocked","suspended","anonymized"].includes(member.accountStatus))return {state:"session"} as const;
+        if(!member.passwordHash||!await bcrypt.compare(body.currentPassword,member.passwordHash))return {state:"password"} as const;
+        if(await isTwoFactorEnabled(current.id,tx))return {state:"enabled"} as const;
+        const setup=await createTwoFactorSetup(current.id,current.email,tx);
+        return {state:"ok",...setup} as const;
+      });
+      if(result.state==="session")return NextResponse.json({error:"Session expirée. Reconnectez-vous."},{status:401});
+      if(result.state==="password")return NextResponse.json({error:"Mot de passe actuel incorrect."},{status:400});
+      if(result.state==="enabled")return NextResponse.json({error:"La double authentification est déjà activée."},{status:409});
+      return NextResponse.json({success:true,secret:result.secret,otpauthUrl:result.otpauthUrl},{headers:{"Cache-Control":"private,no-store"}});
     }
 
     // ====== TOGGLE-2FA (TOTP Google Authenticator) ======
@@ -784,8 +787,7 @@ async function handlePost(request: NextRequest) {
 
       if(body.action==="send-security-email"){
         const purpose=body.purpose as AccountEmailPurpose;
-        if(purpose!=="change-password" && await isTwoFactorEnabled(current.id)===(purpose==="enable-2fa"))
-          return NextResponse.json({error:"La configuration 2FA a déjà changé."},{status:409});
+        if(purpose!=="change-password")return NextResponse.json({error:"Utilisez votre application Authenticator pour la 2FA."},{status:400});
         const sent=await sendAccountEmailChallenge(current,sessionToken,purpose);
         return sent? NextResponse.json({success:true}):NextResponse.json({error:"Envoi indisponible. Attendez une minute puis réessayez."},{status:503});
       }
@@ -798,14 +800,13 @@ async function handlePost(request: NextRequest) {
         if(!session||session.userId!==current.id||session.expiresAt.getTime()<=Date.now())return "session";
         const member=await tx.user.findUnique({where:{id:current.id},select:{email:true,passwordHash:true,isActive:true,accountStatus:true}});
         if(!member||member.email!==current.email||!member.isActive||["blocked","suspended","anonymized"].includes(member.accountStatus))return "session";
-        if(purpose==="change-password"){
-          if(!member.passwordHash||!await bcrypt.compare(body.currentPassword,member.passwordHash))return "password";
-        } else {
+        if(!member.passwordHash||!await bcrypt.compare(body.currentPassword,member.passwordHash))return "password";
+        if(purpose!=="change-password"){
           const enabled=await isTwoFactorEnabled(current.id,tx);
           if(enabled===(purpose==="enable-2fa"))return "state";
           if(!await verifyTwoFactorCode(current.id,body.otp,tx))return "totp";
         }
-        if(!await consumeAccountEmailChallenge(tx,current.id,current.email,sessionToken,purpose,body.emailOtp))return "email";
+        if(purpose==="change-password"&&!await consumeAccountEmailChallenge(tx,current.id,current.email,sessionToken,purpose,body.emailOtp))return "email";
         if(purpose==="change-password"){
           const changed=await tx.user.updateMany({where:{id:current.id,passwordHash:member.passwordHash},data:{passwordHash:passwordHash!}});
           if(changed.count!==1)throw new AppError(409,"PASSWORD_CHANGED","Le mot de passe a déjà changé.");
