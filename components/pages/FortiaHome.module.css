@@ -433,3 +433,21 @@
 :global(html[data-android="true"]) .directoryTile{border-radius:20px;box-shadow:none}
 :global(html[data-android="true"]) .freeSection{border:0;border-radius:22px;padding:12px;background:var(--fa-soft)}
 :global(html[data-android="true"]) .railPrev,:global(html[data-android="true"]) .railNext{display:none}
+
+/* Full catalogue below the editorial rails: vertical discovery, lightweight cards. */
+.catalogFeed { min-width: 0; }
+.catalogGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: .7rem; }
+.catalogGrid > * { min-width: 0; }
+.catalogControls { display: flex; min-height: 58px; gap: .65rem; align-items: center; justify-content: center; flex-wrap: wrap; padding: .85rem .25rem; }
+.catalogStatus { display: flex; align-items: center; justify-content: center; gap: .45rem; color: var(--home-muted); margin: 0; font-size: .8rem; line-height: 1.45; text-align: center; }
+.catalogStatus svg { flex: none; }
+.catalogStatus a { color: var(--home-link); text-decoration: underline; font-weight: 700; }
+.catalogMore { display: inline-flex; min-height: 44px; padding: .5rem .95rem; gap: .45rem; align-items: center; justify-content: center; border: 1px solid var(--home-border); border-radius: 999px; background: var(--home-surface); color: var(--home-ink); font-size: .85rem; font-weight: 740; }
+.catalogMore:hover { background: var(--home-subtle); }
+.catalogSpinner { animation: catalogue-spin 1s linear infinite; }
+@keyframes catalogue-spin { to { transform: rotate(360deg); } }
+@media (min-width: 680px) { .catalogGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; } }
+@media (min-width: 980px) { .catalogGrid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+:global(html[data-android="true"]) .catalogGrid { gap: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 680px) { :global(html[data-android="true"]) .catalogGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (prefers-reduced-motion: reduce) { .catalogSpinner { animation: none; } }

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type TouchEvent } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { ArrowRight, BadgeCheck, ChevronLeft, ChevronRight, Clock3, MapPin, Pause, Play, Star, Store } from "lucide-react";
+import { ArrowRight, BadgeCheck, ChevronLeft, ChevronRight, Clock3, MapPin, Pause, Play, Star } from "lucide-react";
 import { useAppStore } from "@/lib/store/AppStore";
 import { useCatalog, useMarketplace } from "@/lib/store/domains/contexts";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -12,6 +12,7 @@ import { buildProductCategories, NON_DIGITAL_TYPES } from "@/lib/data/productCat
 import { formatPricePair, type MoneyConfig } from "@/lib/data/currency";
 import { useDisplayMoneyConfig } from "@/lib/store/useDisplayCurrency";
 import { ContentCard } from "@/components/discovery/ContentCard";
+import { HomeCatalogFeed } from "./HomeCatalogFeed";
 import { FortiaArtwork } from "@/components/discovery/FortiaArtwork";
 import { storeHref } from "@/lib/data/storeSlug";
 import { buildMixedFeed, listFreeCourses, listFreeProducts, toCourseItem, toProductItem, type ExplorerItem } from "@/lib/data/explorer";
@@ -257,13 +258,16 @@ export function HomePage() {
   const { platformLoaded, siteBanners, siteContent } = useAppStore();
   const money = useDisplayMoneyConfig(siteContent);
   const banners = useMemo(() => prepareHomeBanners(siteBanners), [siteBanners]);
-  const publishedCourses = useMemo(() => (courses || []).filter((course) => course && (course as { isPublished?: boolean }).isPublished !== false), [courses]);
-  const products = useMemo(() => (marketplaceProducts || []).filter((product) => product?.isPublished && product.isApproved !== false && !NON_DIGITAL_TYPES.includes(String(product.type))), [marketplaceProducts]);
+  const publicCenterIds = useMemo(() => new Set((trainingCenters || []).filter((center) => center?.status === "active").map((center) => center.id)), [trainingCenters]);
+  const publicStoreIds = useMemo(() => new Set((stores || []).filter((store) => store?.status === "active").map((store) => store.id)), [stores]);
+  const publishedCourses = useMemo(() => (courses || []).filter((course) => course && course.isPublished === true && (course.moderationStatus === undefined || course.moderationStatus === "ok") && (!course.centerId || publicCenterIds.has(course.centerId))), [courses, publicCenterIds]);
+  const products = useMemo(() => (marketplaceProducts || []).filter((product) => product?.isPublished === true && product.isApproved === true && ((product as { moderationStatus?: string }).moderationStatus === undefined || (product as { moderationStatus?: string }).moderationStatus === "ok") && (!product.storeId || publicStoreIds.has(product.storeId)) && !NON_DIGITAL_TYPES.includes(String(product.type))), [marketplaceProducts, publicStoreIds]);
   const popularCourses = useMemo(() => sortByPopularity(publishedCourses).slice(0, 8).map(toCourseItem), [publishedCourses]);
   const shopProducts = useMemo(() => [...products].sort((a, b) => Number(Boolean(b.isPopular)) - Number(Boolean(a.isPopular)) || b.salesCount - a.salesCount || b.rating - a.rating).slice(0, 8).map(toProductItem), [products]);
   const freeCourses = useMemo(() => listFreeCourses(publishedCourses).slice(0, 6).map(toCourseItem), [publishedCourses]);
   const freeProducts = useMemo(() => listFreeProducts(products).slice(0, 6).map(toProductItem), [products]);
   const mix = useMemo(() => buildMixedFeed(publishedCourses, products, 30).filter((item) => ![...popularCourses, ...shopProducts, ...freeCourses, ...freeProducts].some((shown) => shown.key === item.key)).slice(0, 8), [publishedCourses, products, popularCourses, shopProducts, freeCourses, freeProducts]);
+  const curatedKeys = useMemo(() => [...popularCourses, ...shopProducts, ...freeCourses, ...freeProducts, ...mix].map((item) => item.key), [popularCourses, shopProducts, freeCourses, freeProducts, mix]);
   const trainingCategories = useMemo(() => buildCategoryOptions(publishedCourses, courseCategories)
     .filter((category) => category.id !== "all" && category.id !== "gratuit")
     .map((category) => {
@@ -397,9 +401,7 @@ export function HomePage() {
             </Section>
           )}
 
-          {platformLoaded && publishedCourses.length === 0 && products.length === 0 && (
-            <p className={styles.empty}><Store size={18} aria-hidden="true" /> Le catalogue n’affiche pas encore de contenu.</p>
-          )}
+          {platformLoaded && <HomeCatalogFeed curatedKeys={curatedKeys} money={money} />}
         </ErrorBoundary>
       </div>
     </div>
