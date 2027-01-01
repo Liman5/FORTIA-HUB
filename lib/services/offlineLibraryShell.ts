@@ -150,7 +150,7 @@ function closeReader() {
   operation++;
   current?.revoke(); current = undefined;
   closePdf?.(); closePdf = undefined;
-  for(const medium of player.querySelectorAll("video,audio")){medium.pause();medium.removeAttribute("src");medium.load();}
+  for(const medium of player.querySelectorAll<HTMLMediaElement>("video,audio")){medium.pause();medium.removeAttribute("src");medium.load();}
   player.replaceChildren(); player.hidden = true;
   captureLease?.release();captureLease=undefined;
 }
