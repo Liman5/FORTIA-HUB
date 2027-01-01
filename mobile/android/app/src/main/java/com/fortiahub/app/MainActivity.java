@@ -64,6 +64,10 @@ public class MainActivity extends BridgeActivity {
     applyCaptureProtection();
   }
 
+  void capturePageRedirected(String url) {
+    if(capture.redirected(url)){captureVisualRevision++;applyCaptureProtection();}
+  }
+
   void capturePageCommitted(WebView view,String url) {
     if(capture.committed(url,view.getUrl()))applyCaptureProtection();
   }

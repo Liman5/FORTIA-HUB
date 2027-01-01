@@ -51,6 +51,13 @@ final class CaptureProtectionPolicy {
     start(url,false);
   }
 
+  boolean redirected(String url) {
+    if(!loading||!OfflineLibraryPolicy.site(url))return false;
+    // WebView may report only the initial onPageStarted for an HTTP redirect.
+    // Preserve secure loading but now expect the native redirect destination.
+    start(url,false);return true;
+  }
+
   boolean committed(String url,String current) {
     if(!samePage(url,current) || (expected!=null&&!samePage(expected,url)))return false;
     if(!loading)return false;

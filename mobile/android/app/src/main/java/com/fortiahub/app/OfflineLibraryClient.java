@@ -104,6 +104,8 @@ final class OfflineLibraryClient extends BridgeWebViewClient {
       // network. Active/unvalidated networks must get a real connection attempt.
       return true;
     }
+    if(request.isForMainFrame()&&request.isRedirect()&&"GET".equals(request.getMethod()))
+      activity.capturePageRedirected(url);
     reader.leaveForNavigation(url, request.getMethod(), request.isForMainFrame(), network);
     return super.shouldOverrideUrlLoading(view, request);
   }

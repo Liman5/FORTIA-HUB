@@ -22,6 +22,16 @@ public class CaptureProtectionPolicyTest {
     assertFalse(state.committed(lesson,library));assertTrue(state.secure());
     assertTrue(state.committed(library,library));assertFalse(state.secure());
   }
+  @Test public void nativeHttpRedirectStillWaitsForExactDestinationCommit(){
+    CaptureProtectionPolicy state=new CaptureProtectionPolicy();
+    state.started(lesson);assertTrue(state.secure());
+    String login=home+"login?next=course";
+    assertFalse(state.redirected("https://evil.invalid/"));
+    assertTrue(state.redirected(login));
+    assertFalse(state.committed(lesson,login));assertTrue(state.secure());
+    assertTrue(state.committed(login,login));assertFalse(state.secure());
+    assertFalse(state.redirected(lesson));
+  }
   @Test public void spaHistorySpoofCannotDisableSecureDocument(){
     CaptureProtectionPolicy state=new CaptureProtectionPolicy();
     state.started(home);assertTrue(state.committed(home,home));
