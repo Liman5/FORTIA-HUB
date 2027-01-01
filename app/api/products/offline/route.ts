@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/services/authSession";
-import { hasEntitlement } from "@/lib/modules/payments/entitlements";
+import { effectiveEntitlement, isSandboxEntitlement } from "@/lib/modules/payments/entitlements";
 import { r2KeyFromValue } from "@/lib/data/storageKeyPolicy";
 import { canReadPrivateKey,parseStorageKey } from "@/lib/server/storageAccess";
 import { getSignedDownloadUrl, existsInR2, isPrivateBucketConfigured } from "@/lib/services/r2Storage";
@@ -14,7 +14,8 @@ export const POST=withApiRoute(async(request:NextRequest)=>{
  if(!/^[A-Za-z0-9_-]{1,128}$/.test(productId)||!/^[A-Za-z0-9_-]{1,128}$/.test(fileId))throw notFoundError();
  const file=await prisma.productFile.findFirst({where:{id:fileId,productId,product:{moderationStatus:"ok"}},select:{fileUrl:true,fileName:true,mimeType:true,product:{select:{id:true,title:true,image:true}}}});
  if(!file)throw notFoundError();
- if(!await hasEntitlement(user.id,"product",productId))throw forbiddenError("Ce fichier n'est pas disponible dans votre bibliothèque.");
+ const grant=await prisma.entitlement.findUnique({where:{userId_resourceType_resourceId:{userId:user.id,resourceType:"product",resourceId:productId}}});
+ if(!grant||!await effectiveEntitlement(grant)||await isSandboxEntitlement(grant))throw forbiddenError("Ce fichier nécessite un droit réel ou gratuit valide pour être conservé hors connexion.");
  const key=r2KeyFromValue(file.fileUrl),parsed=key?parseStorageKey(key):null;
  // Product offline is only for an exact owned private product file, never an arbitrary storage key.
  if(!key||parsed?.folder!=="product-files"||!isPrivateBucketConfigured()||!await existsInR2(key))throw notFoundError("Fichier indisponible.");
