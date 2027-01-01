@@ -1,6 +1,7 @@
 package com.fortiahub.app;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -22,11 +23,13 @@ import java.util.Map;
 /** Public static fallback at the existing, exact HTTPS origin. Never caches private URLs. */
 final class OfflineLibraryClient extends BridgeWebViewClient {
   private final Context context;
+  private final MainActivity activity;
   private final OfflineLibraryPolicy.ReaderState reader = new OfflineLibraryPolicy.ReaderState();
 
-  OfflineLibraryClient(Bridge bridge, Context context) {
+  OfflineLibraryClient(Bridge bridge, MainActivity activity) {
     super(bridge);
-    this.context = context.getApplicationContext();
+    this.activity=activity;
+    this.context = activity.getApplicationContext();
   }
 
   @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
@@ -105,7 +108,18 @@ final class OfflineLibraryClient extends BridgeWebViewClient {
     return super.shouldOverrideUrlLoading(view, request);
   }
 
+  @Override public void onPageStarted(WebView view,String url,Bitmap favicon) {
+    activity.capturePageStarted(url);
+    super.onPageStarted(view,url,favicon);
+  }
+
+  @Override public void doUpdateVisitedHistory(WebView view,String url,boolean reload) {
+    super.doUpdateVisitedHistory(view,url,reload);
+    activity.captureVisited(view,url);
+  }
+
   @Override public void onPageCommitVisible(WebView view, String url) {
+    activity.capturePageCommitted(view,url);
     reader.networkPageCommitted(url, view.getUrl());
     super.onPageCommitVisible(view, url);
   }
@@ -125,6 +139,7 @@ final class OfflineLibraryClient extends BridgeWebViewClient {
   private void openLibrary(WebView view, String initialView) {
     if (!reader.enter()) return;
     view.stopLoading();
+    activity.capturePackagedStarted();
     // This is a local document, not a network navigation: a stale service
     // worker or Chromium ERR_INTERNET_DISCONNECTED cannot replace the main frame.
     // Android assigns the real HTTPS origin from baseUrl, so existing encrypted

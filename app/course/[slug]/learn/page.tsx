@@ -1,5 +1,5 @@
 import { notFound, redirect } from "next/navigation";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import type { NextRequest } from "next/server";
 import { AppShell } from "@/components/layout/AppShell";
 import { CourseLearningPage } from "@/components/learning/CourseLearningPage";
@@ -25,7 +25,8 @@ export default async function Page({
   params: Promise<{ slug: string }>;
   searchParams: Promise<{ lesson?: string | string[] }>;
 }) {
-  const [{ slug }, query, cookieStore] = await Promise.all([params, searchParams, cookies()]);
+  const [{ slug }, query, cookieStore, requestHeaders] = await Promise.all([params, searchParams, cookies(),headers()]);
+  const nativeCaptureRequired=(requestHeaders.get("user-agent")||"").includes("FortiaAndroid/");
   const selected = typeof query.lesson === "string" && query.lesson.length <= 128 ? query.lesson : "";
   const viewer = await getCurrentUser({ cookies: cookieStore } as unknown as NextRequest).catch(() => null);
   if (!viewer) {
@@ -110,7 +111,7 @@ export default async function Page({
   };
   return (
     <AppShell>
-      <CourseLearningPage key={course.id + ":" + viewer.id} accountId={viewer.id} course={serialized} initialLessonId={selected} progress={progress} />
+      <CourseLearningPage key={course.id + ":" + viewer.id} accountId={viewer.id} course={serialized} initialLessonId={selected} progress={progress} nativeCaptureRequired={nativeCaptureRequired} />
     </AppShell>
   );
 }

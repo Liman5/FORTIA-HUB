@@ -95,8 +95,34 @@ const nativeFile=process.env.FORTIA_NATIVE_READER;
  await page.getByRole("button",{name:"Messages",exact:true}).click();await page.getByRole("button",{name:/Contact fixture A/}).click();await page.getByText("Conversation privée fixture A",{exact:true}).waitFor();
  await page.getByRole("button",{name:"Bibliothèque",exact:true}).click();
  await page.getByRole("button",{name:"Reçus",exact:true}).click();await page.getByText("Achat fixture A",{exact:true}).waitFor();
- await page.getByRole("button",{name:"Produits",exact:true}).click();await page.getByText("Produit fixture A",{exact:true}).waitFor();await page.getByRole("button",{name:"Lire",exact:true}).click();await page.locator("#reader canvas").waitFor();
+ await page.getByRole("button",{name:"Produits",exact:true}).click();await page.getByText("Produit fixture A",{exact:true}).waitFor();
+ if(process.env.FORTIA_CAPTURE_FIXTURE==="1"){
+   await page.evaluate(()=>Object.defineProperty(navigator,"userAgent",{configurable:true,value:navigator.userAgent+" FortiaAndroid/1"}));
+   await page.getByRole("button",{name:"Lire",exact:true}).click();await page.getByText(/Mettez à jour l'application Fortia Hub/).waitFor();
+   assert.equal(await page.locator("#reader canvas,#reader video").count(),0);
+   await page.evaluate(()=>{
+     window.__captureEvents=[];window.__autoCaptureAck=false;
+     window.FortiaCaptureBridge={onmessage:null,postMessage(message){
+       window.__captureEvents.push({message,content:document.querySelectorAll("#reader canvas,#reader video,#reader audio").length});
+       if(message.startsWith("begin:")&&window.__autoCaptureAck)queueMicrotask(()=>this.onmessage({data:message.slice(6)+":ready"}));
+     }};
+   });
+   await page.getByRole("button",{name:"Lire",exact:true}).click();
+   await page.waitForFunction(()=>window.__captureEvents.some(e=>e.message.startsWith("begin:")));
+   assert.equal(await page.locator("#reader canvas,#reader video").count(),0,"no content before ACK");
+   await page.evaluate(()=>{const begin=window.__captureEvents.find(e=>e.message.startsWith("begin:"));window.FortiaCaptureBridge.onmessage({data:"ffffffffffffffffffffffffffffffff:ready"});window.__autoCaptureAck=true;});
+   assert.equal(await page.locator("#reader canvas,#reader video").count(),0,"foreign token ignored");
+   await page.evaluate(()=>{const begin=window.__captureEvents.find(e=>e.message.startsWith("begin:"));window.FortiaCaptureBridge.onmessage({data:begin.message.slice(6)+":ready"});});
+ }else await page.getByRole("button",{name:"Lire",exact:true}).click();
+ await page.locator("#reader canvas").waitFor();
  await page.getByRole("button",{name:"Fermer le lecteur",exact:true}).click();
+ if(process.env.FORTIA_CAPTURE_FIXTURE==="1"){
+   await page.waitForFunction(()=>window.__captureEvents.some(e=>e.message.startsWith("end:")));
+   const events=await page.evaluate(()=>window.__captureEvents);
+   assert.equal(events.find(e=>e.message.startsWith("end:")).content,0,"content removed before native release");
+   // Reloads reset this mock; complete remaining existing tests with the browser reader.
+   await page.evaluate(()=>Object.defineProperty(navigator,"userAgent",{configurable:true,value:navigator.userAgent.replace(" FortiaAndroid/1","")}));
+ }
  await page.getByRole("button",{name:"Formations",exact:true}).click();
  await page.locator("#copies img.course-cover").waitFor();
  await page.getByText("Vidéo formation test",{exact:true}).waitFor();

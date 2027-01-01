@@ -32,6 +32,7 @@ import {
   saveLessonOffline,
   type LoadedOfflineVideo,
 } from "@/lib/services/offlineVideo";
+import {requestNativeCapture,type CaptureLease} from "@/lib/services/nativeCapture";
 import { activeOfflineOwner, OFFLINE_LEASE_EVENT } from "@/lib/services/offlineSession";
 import type { Certificate } from "@/lib/types";
 import {
@@ -87,17 +88,48 @@ function json(payload: unknown): RequestInit {
 const mediaPath = (lessonId: string) =>
   "/api/academy/lessons/media/" + encodeURIComponent(lessonId);
 
-export function CourseLearningPage({
+type CourseLearningProps={
+  accountId:string;
+  course:LearnCourse;
+  initialLessonId:string;
+  progress:LearnProgress;
+  nativeCaptureRequired?:boolean;
+};
+
+export function CourseLearningPage(props:CourseLearningProps){
+  // Native identity is bound by the dynamic server page before hydration;
+  // web and PWA readers keep their normal rendering.
+  return props.nativeCaptureRequired?<ProtectedAndroidCourse {...props}/>:<CourseLearningContent {...props}/>;
+}
+
+function ProtectedAndroidCourse(props:CourseLearningProps){
+  const [ready,setReady]=useState(false);
+  const [error,setError]=useState("");
+  const [attempt,setAttempt]=useState(0);
+  useEffect(()=>{
+    let active=true;
+    let lease:CaptureLease|undefined;
+    setReady(false);setError("");
+    void requestNativeCapture(true).then(acquired=>{
+      if(!active){acquired.release();return;}
+      lease=acquired;setReady(true);
+    }).catch(failure=>{if(active)setError(failure instanceof Error?failure.message:"Protection de capture indisponible.");});
+    return()=>{active=false;lease?.release();};
+  },[attempt]);
+  if(ready)return <CourseLearningContent {...props}/>;
+  return <div className={styles.page}><header className={styles.masthead}><div className={styles.frame}>
+    <a href="/library" className={styles.secondary}>Retour à ma bibliothèque</a>
+    <h1>Lecteur protégé</h1><p role={error?"alert":"status"}>{error||"Activation de la protection contre les captures d’écran."}</p>
+    {error&&<button className={styles.secondary} type="button" onClick={()=>setAttempt(n=>n+1)}>Réessayer</button>}
+  </div></header></div>;
+}
+
+function CourseLearningContent({
   accountId,
   course,
   initialLessonId,
   progress,
-}: {
-  accountId: string;
-  course: LearnCourse;
-  initialLessonId: string;
-  progress: LearnProgress;
-}) {
+}: CourseLearningProps) {
   const lessons = useMemo(
     () => course.chapters.flatMap((chapter) => chapter.lessons),
     [course.chapters],

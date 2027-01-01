@@ -31,6 +31,7 @@ import androidx.core.splashscreen.SplashScreen;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowManager;
 import android.webkit.WebView;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -40,6 +41,106 @@ import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
   private OfflineLibraryClient offline;
+  private final CaptureProtectionPolicy capture = new CaptureProtectionPolicy();
+  private boolean captureReloadQueued;
+  private long captureVisualRevision;
+
+  private void applyCaptureProtection() {
+    if(capture.secure())getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+  }
+
+  void capturePageStarted(String url) {
+    captureVisualRevision++;
+    captureReloadQueued=false;
+    capture.started(url);
+    applyCaptureProtection();
+  }
+
+  void capturePackagedStarted() {
+    captureVisualRevision++;
+    captureReloadQueued=false;
+    capture.nativePackagedStart();
+    applyCaptureProtection();
+  }
+
+  void capturePageCommitted(WebView view,String url) {
+    if(capture.committed(url,view.getUrl()))applyCaptureProtection();
+  }
+
+  void captureVisited(WebView view,String url) {
+    boolean replace=capture.history(url);
+    applyCaptureProtection();
+    if(replace)replaceHeldDocument(view,url);
+  }
+
+  private void replaceHeldDocument(WebView view,String destination) {
+    if(captureReloadQueued||!OfflineLibraryPolicy.site(destination))return;
+    captureReloadQueued=true;
+    view.post(()->{
+      captureReloadQueued=false;
+      // The route left by SPA history is not a proof that old media is gone.
+      // Force a real main-frame navigation; FLAG_SECURE clears only on commit.
+      String current=view.getUrl();
+      if(!CaptureProtectionPolicy.samePage(destination,current)||!capture.history(current))return;
+      capture.start(current,false);
+      applyCaptureProtection();
+      view.reload();
+    });
+  }
+
+  private void installCaptureBridge(WebView view) {
+    if(!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))return;
+    try {
+      WebViewCompat.addWebMessageListener(view,"FortiaCaptureBridge",
+        Collections.singleton(OfflineLibraryPolicy.ORIGIN),(webView,message,origin,isMainFrame,reply)->{
+          if(!isMainFrame||!OfflineLibraryPolicy.site(origin.toString())||
+              message.getType()!=WebMessageCompat.TYPE_STRING)return;
+          String raw=message.getData();
+          if(raw==null||raw.length()>100)return;
+          int separator=raw.indexOf(':');
+          if(separator<0)return;
+          String kind=raw.substring(0,separator),token=raw.substring(separator+1);
+          if(!CaptureProtectionPolicy.validToken(token))return;
+          runOnUiThread(()->{
+            if(isFinishing()||isDestroyed()||getBridge()==null||getBridge().getWebView()!=webView)return;
+            String current=webView.getUrl();
+            if(!OfflineLibraryPolicy.site(current))return;
+            if("begin".equals(kind)){
+              if(capture.acquire(current,token)){
+                captureVisualRevision++;
+                applyCaptureProtection();
+                // Give the WindowManager a frame to apply FLAG_SECURE before
+                // acknowledging the script that will create the media surface.
+                webView.postOnAnimation(()->{
+                  boolean secured=capture.activeLease(token)&&
+                      (getWindow().getAttributes().flags&WindowManager.LayoutParams.FLAG_SECURE)!=0;
+                  try {reply.postMessage(token+(secured?":ready":":denied"));}catch(RuntimeException ignored){}
+                });
+              }
+              return;
+            }
+            if(!"end".equals(kind))return;
+            if(capture.mayReleasePackaged(current,token)){
+              // The trusted APK shell first removes its video/canvas/iframe.
+              // Wait for a real WebView visual-state fence, not a JS claim.
+              final long rev=++captureVisualRevision;
+              webView.postVisualStateCallback(rev,new WebView.VisualStateCallback(){
+                @Override public void onComplete(long ignored){
+                  if(rev!=captureVisualRevision||isFinishing()||isDestroyed())return;
+                  if(capture.releasePackaged(webView.getUrl(),token))applyCaptureProtection();
+                }
+              });
+            }else if(capture.shouldReplaceRemote(current,token)){
+              replaceHeldDocument(webView,current);
+            }
+            // An untrusted remote document can never directly clear a hold.
+          });
+        });
+    }catch(RuntimeException unsupported){Log.w("FortiaCapture","Secure bridge unavailable");}
+  }
+
+
   private boolean startedBefore;
   private boolean firstPagePainted;
   private FrameLayout reopeningSplash;
@@ -83,6 +184,8 @@ public class MainActivity extends BridgeActivity {
     manager.createNotificationChannel(channel);
   }
   @Override public void onCreate(Bundle savedInstanceState) {
+    // No startup frame may expose a restored course before WebView classification.
+    getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     SplashScreen splash = SplashScreen.installSplashScreen(this);
     long start = SystemClock.uptimeMillis();
     splash.setKeepOnScreenCondition(() -> !firstPagePainted && SystemClock.uptimeMillis() - start < 1700);
@@ -99,6 +202,8 @@ public class MainActivity extends BridgeActivity {
     // accessible even if WebView has never installed the service worker.
     offline = new OfflineLibraryClient(getBridge(), this);
     getBridge().setWebViewClient(offline);
+    installCaptureBridge(view);
+    applyCaptureProtection();
     installAppearanceObserver(view);
     getBridge().addWebViewListener(new WebViewListener() {
       @Override public void onPageCommitVisible(WebView webView, String url) {
@@ -134,8 +239,10 @@ public class MainActivity extends BridgeActivity {
   @Override public void onResume() {
     super.onResume();
     applyStatusTheme();
+    applyCaptureProtection();
     if (getBridge() != null) {
       WebView view = getBridge().getWebView();
+      captureVisited(view,view.getUrl());
       injectAppearanceObserver(view, view.getUrl());
       appearanceActive = true;
       appearanceHandler.removeCallbacks(appearanceCheck);
@@ -146,6 +253,7 @@ public class MainActivity extends BridgeActivity {
   @Override public void onPause() {
     appearanceActive = false;
     appearanceHandler.removeCallbacks(appearanceCheck);
+    applyCaptureProtection();
     super.onPause();
   }
 
@@ -157,6 +265,7 @@ public class MainActivity extends BridgeActivity {
 
   @Override public void onConfigurationChanged(Configuration configuration) {
     super.onConfigurationChanged(configuration);
+    applyCaptureProtection();
     applyStatusTheme();
     // Capacitor may queue a configuration style update; reassert our owner last.
     getWindow().getDecorView().post(this::applyStatusTheme);
@@ -164,7 +273,7 @@ public class MainActivity extends BridgeActivity {
 
   @Override public void onWindowFocusChanged(boolean hasFocus) {
     super.onWindowFocusChanged(hasFocus);
-    if (hasFocus) applyStatusTheme();
+    if (hasFocus) {applyCaptureProtection();applyStatusTheme();}
   }
 
   void setStatusTheme(boolean dark) {

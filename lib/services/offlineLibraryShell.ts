@@ -1,3 +1,4 @@
+import {requestNativeCapture,type CaptureLease} from "./nativeCapture";
 import { readOfflineSnapshot, type LocalProfile, type LocalReceipt, type LocalConversation, type LocalMessage } from "./offlineSnapshots";
 import { listOfflineProducts, loadOfflineProduct, deleteOfflineProduct, type LocalProduct } from "./offlineProduct";
 import { OFFLINE_TTL_MS, activeOfflineOwner, localAccountOwner, lockOfflineSession, offlineLeaseState, OFFLINE_LEASE_EVENT, verifiedOfflineOwner } from "./offlineSession";
@@ -16,6 +17,7 @@ let current: LoadedOfflineVideo | undefined;
 let closePdf: (() => void) | undefined;
 let operation = 0;
 let opening = false;
+let captureLease:CaptureLease|undefined;
 type View="home"|"library"|"cart"|"messages"|"account";
 type LibraryTab="courses"|"products"|"receipts";
 const viewPaths:Record<View,string>={home:"/",library:"/library?onglet=courses",cart:"/cart",messages:"/messages",account:"/member"};
@@ -114,6 +116,9 @@ async function readProduct(item:LocalProduct,expected:string){
  if(opening||starting||!valid()||owner!==expected)return;
  closeReader();const ticket=operation;opening=true;
  try{
+  const acquired=await requestNativeCapture();
+  if(ticket!==operation||!valid()||owner!==expected){acquired.release();return;}
+  captureLease=acquired;
   const copy=await loadOfflineProduct(expected,item.id);if(ticket!==operation||!valid()||owner!==expected){copy.revoke();return;}
   current=copy;player.hidden=false;player.append(el("h2",item.fileName),button("Fermer le lecteur",()=>closeReader()));
   if(item.contentType==="application/pdf")await renderPdf({userId:expected,courseId:"product",lessonId:item.id},copy,ticket);
@@ -145,7 +150,9 @@ function closeReader() {
   operation++;
   current?.revoke(); current = undefined;
   closePdf?.(); closePdf = undefined;
+  for(const medium of player.querySelectorAll("video,audio")){medium.pause();medium.removeAttribute("src");medium.load();}
   player.replaceChildren(); player.hidden = true;
+  captureLease?.release();captureLease=undefined;
 }
 function button(label: string, action: () => void) {
   const b=document.createElement("button"); b.type="button"; b.textContent=label; b.addEventListener("click", action); return b;
@@ -217,6 +224,9 @@ async function read(row: OfflineListRecord, code: string) {
   closeReader(); const ticket=operation;opening=true;
   say("Ouverture de la copie locale…");
   try {
+    const acquired=await requestNativeCapture();
+    if(ticket!==operation||!valid()){acquired.release();return;}
+    captureLease=acquired;
     const result=await loadOfflineVideoUrl(row.userId,row.courseId,row.lessonId,code);
     if(!result)throw Error("Copie introuvable.");
     if(ticket!==operation||!valid()){result.revoke();return;}
