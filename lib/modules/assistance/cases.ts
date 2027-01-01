@@ -6,6 +6,7 @@ import { AppError, conflictError, forbiddenError, notFoundError } from "@/lib/se
 import { deliverUserPush, type NotifyUserData } from "@/lib/services/notifyUser";
 import {
   isAssistanceCategory, isAssistanceId, isAssistanceMime, MAX_ASSISTANCE_ATTACHMENT,
+  validAssistanceStaffName,DEFAULT_ASSISTANCE_STAFF_NAME,type AssistanceStaffProfile,
   type AssistanceCategory, type AssistanceCase, type AssistanceEntry, type AssistanceRole,
 } from "@/lib/shared/fortiaAssistance";
 
@@ -15,7 +16,7 @@ export type AssistanceActor =
   | { type: "member"; id: string }
   | { type: "staff"; id: string; memberId: string; write: boolean };
 type CaseRow = {
-  id: string; owner_id: string; category: AssistanceCategory; subject: string;
+  id: string; owner_id: string; request_id: string; category: AssistanceCategory; subject: string;
   enrollment_id: string | null; purchase_course_id: string | null; purchase_order_id: string | null; instructor_id: string | null; invited_at: Date | null;
   status: "open" | "closed"; last_sender_role: AssistanceRole;
   closure_reason: string | null; created_at: Date; updated_at: Date;
@@ -29,7 +30,7 @@ type EntryRow = {
   shared_with_id: string | null; attachment_key: string | null;
   attachment_name: string | null; attachment_mime: string | null;
   attachment_size: number | null; attachment_sha256: string | null;
-  created_at: Date;
+  created_at: Date; staff_display_name: string|null;
 };
 export type PrivateAttachment = { key: string; name: string; mime: string; size: number; sha256: string };
 type Notice = { userId: string; id: string; data: NotifyUserData; pushAllowed: boolean };
@@ -104,10 +105,31 @@ function view(row: CaseRow, actor: AssistanceActor, role: AssistanceRole, enroll
     ...(role === "staff" ? {ownerName: ownerName || "Compte client"} : {}),
   };
 }
+async function staffDisplayName(tx:Tx,actorId:string){
+  const rows=await tx.$queryRaw<Array<{display_name:string}>>`
+    SELECT display_name FROM fortia_assistance_staff_profiles WHERE admin_id=${actorId}
+  `;
+  return rows[0]?.display_name||DEFAULT_ASSISTANCE_STAFF_NAME;
+}
+export async function getAssistanceStaffProfile(actor:AssistanceActor,db:Db=prisma):Promise<AssistanceStaffProfile>{
+  if(actor.type!=="staff")throw forbiddenError("Accès réservé au service clientèle.");
+  return {displayName:await staffDisplayName(db,actor.id),writable:actor.write};
+}
+export async function setAssistanceStaffProfile(actor:AssistanceActor,input:Record<string,unknown>,db:Db=prisma):Promise<AssistanceStaffProfile>{
+  if(actor.type!=="staff"||!actor.write)throw forbiddenError("Votre rôle ne permet pas de modifier le nom public.");
+  if(Object.keys(input).some(key=>key!=="displayName")||!validAssistanceStaffName(input.displayName))
+    throw new AppError(400,"INVALID_DISPLAY_NAME","Choisissez un nom public de 2 à 40 lettres, sans coordonnées ni appellation IA.");
+  const displayName=input.displayName.trim().normalize("NFC");
+  await db.$executeRaw`INSERT INTO fortia_assistance_staff_profiles(admin_id,display_name)
+      VALUES(${actor.id},${displayName}) ON CONFLICT(admin_id) DO UPDATE SET display_name=EXCLUDED.display_name,updated_at=NOW()`;
+  return {displayName,writable:true};
+}
 function entryView(row: EntryRow, actor: AssistanceActor, role: AssistanceRole): AssistanceEntry {
   return {
     id: row.id, kind: row.kind, role: row.actor_role, mine: row.actor_id === actor.id && row.actor_role === role,
     body: row.body, shared: !!row.shared_with_id,
+    ...(row.kind!=="system"?{authorKind:"human" as const}:{}),
+    ...(row.actor_role==="staff"&&row.kind!=="system"?{publicAuthorName:row.staff_display_name||DEFAULT_ASSISTANCE_STAFF_NAME}:{}),
     attachment: row.attachment_key ? {name:row.attachment_name!,mime:row.attachment_mime!,size:row.attachment_size!} : null,
     createdAt: toIso(row.created_at),
   };
@@ -145,7 +167,7 @@ async function describe(tx: Tx, row: CaseRow, actor: AssistanceActor, role: Assi
 }
 
 export async function listAssistanceCases(actor: AssistanceActor, page=0, status="all", db:Db=prisma, filters:{search?:string|null;enrollmentId?:string|null;courseId?:string|null}={}) {
-  if (!Number.isInteger(page) || page<0 || page>1000 || !["all","open","closed"].includes(status)) throw new AppError(400,"INVALID_PAGINATION","Filtre de dossier invalide.");
+  if (!Number.isInteger(page) || page<0 || page>1000 || !["all","open","closed","pending"].includes(status)) throw new AppError(400,"INVALID_PAGINATION","Filtre de dossier invalide.");
   const search=text(filters.search??"",120,"Recherche",false);
   const enrollmentFilter=filters.enrollmentId?requireId(filters.enrollmentId,"Inscription"):"";
   const courseFilter=filters.courseId?requireId(filters.courseId,"Formation"):"";
@@ -164,7 +186,7 @@ export async function listAssistanceCases(actor: AssistanceActor, page=0, status
       WHERE case_id=c.id AND shared_with_id=${memberId}
       ORDER BY created_at DESC,id DESC LIMIT 1
     ) shared ON NOT ${staff} AND c.owner_id<>${memberId}
-    WHERE (${status} = 'all' OR c.status=${status})
+    WHERE (${status} = 'all' OR c.status=${status} OR (${status}='pending' AND c.status='open' AND c.last_sender_role<>'staff'))
       AND (
         (${staff} = true AND (${memberId} = '' OR (c.owner_id<>${memberId} AND COALESCE(c.instructor_id,'')<>${memberId} AND COALESCE(e.teacher_id,'')<>${memberId})))
         OR (${staff} = false AND (c.owner_id=${memberId} OR (c.category='dispute' AND c.instructor_id=${memberId} AND e.teacher_id=${memberId})))
@@ -176,7 +198,8 @@ export async function listAssistanceCases(actor: AssistanceActor, page=0, status
         OR (${staff} AND strpos(lower(COALESCE(u.name,'')),lower(${search}))>0)
         OR c.id=${search}
         OR strpos(lower(CASE c.category WHEN 'account' THEN 'Mon compte' WHEN 'purchase' THEN 'Achat ou paiement' WHEN 'training' THEN 'Ma formation' WHEN 'dispute' THEN 'Litige de formation' ELSE 'Autre question' END),lower(${search}))>0)
-    ORDER BY CASE WHEN NOT ${staff} AND c.owner_id<>${memberId} THEN COALESCE(shared.created_at,c.invited_at) ELSE c.updated_at END DESC,c.id DESC
+    ORDER BY CASE WHEN ${staff} AND c.status='open' AND c.last_sender_role<>'staff' THEN 0 ELSE 1 END,
+      CASE WHEN NOT ${staff} AND c.owner_id<>${memberId} THEN COALESCE(shared.created_at,c.invited_at) ELSE c.updated_at END DESC,c.id DESC
     LIMIT 51 OFFSET ${page*50}
   `);
   const cases: AssistanceCase[]=[];
@@ -205,11 +228,12 @@ export async function getAssistanceCase(actor: AssistanceActor,id:string,page=0,
 
 async function insertEntry(tx:Tx,params:{caseId:string;actor:AssistanceActor;role:AssistanceRole;requestId:string;body:string;kind:EntryRow["kind"];sharedWith:string|null;attachment:PrivateAttachment|null}) {
   const {caseId,actor,role,requestId,body,kind,sharedWith,attachment}=params;
+  const staffName=role==="staff"&&kind!=="system"&&actor.type==="staff"?await staffDisplayName(tx,actor.id):null;
   const rows=await tx.$queryRaw<EntryRow[]>`
     INSERT INTO fortia_assistance_entries(id,case_id,actor_id,actor_role,request_id,body,kind,shared_with_id,
-      attachment_key,attachment_name,attachment_mime,attachment_size,attachment_sha256)
+      attachment_key,attachment_name,attachment_mime,attachment_size,attachment_sha256,staff_display_name)
     VALUES(${randomUUID()},${caseId},${actor.id},${role},${requestId},${body},${kind},${sharedWith},
-      ${attachment?.key || null},${attachment?.name || null},${attachment?.mime || null},${attachment?.size || null},${attachment?.sha256 || null})
+      ${attachment?.key || null},${attachment?.name || null},${attachment?.mime || null},${attachment?.size || null},${attachment?.sha256 || null},${staffName})
     ON CONFLICT(case_id,actor_id,actor_role,request_id) DO NOTHING RETURNING *
   `;
   if(rows[0]) return {entry:rows[0],created:true};
@@ -284,7 +308,12 @@ export async function createAssistanceCase(actor: AssistanceActor,input:Record<s
     const enrollment=await getEnrollment(tx,enrollmentId,true);
     if(enrollmentId&&(!enrollment||enrollment.learner_id!==actor.id))throw notFoundError("Inscription introuvable.");
     const prior=await tx.$queryRaw<CaseRow[]>`
-      SELECT * FROM fortia_assistance_cases WHERE owner_id=${actor.id} AND request_id=${requestId} LIMIT 1
+      SELECT c.* FROM fortia_assistance_cases c WHERE c.owner_id=${actor.id}
+        AND (c.request_id=${requestId} OR EXISTS(
+          SELECT 1 FROM fortia_assistance_entries e WHERE e.case_id=c.id
+          AND e.actor_id=${actor.id} AND e.actor_role='learner' AND e.request_id=${requestId}
+        ))
+      ORDER BY CASE WHEN c.request_id=${requestId} THEN 0 ELSE 1 END,c.created_at DESC LIMIT 1
     `;
     if(prior[0]) {
       // A retry always returns the original case instead of binding a different enrollment.
@@ -306,11 +335,20 @@ export async function createAssistanceCase(actor: AssistanceActor,input:Record<s
         SELECT * FROM fortia_assistance_cases WHERE owner_id=${actor.id} AND
         (request_id=${requestId} OR (${category}='dispute' AND status='open' AND category='dispute' AND enrollment_id=${enrollmentId})
           OR (status='open' AND purchase_course_id=${purchaseCourseId} AND purchase_order_id=${purchaseOrderId}))
-        ORDER BY CASE WHEN request_id=${requestId} THEN 0 ELSE 1 END LIMIT 1
+        ORDER BY CASE WHEN request_id=${requestId} THEN 0 ELSE 1 END LIMIT 1 FOR UPDATE
       `;
       row=existing[0];
       if(!row)throw conflictError("Création concurrente. Réessayez.");
       const original=relatedEnrollment(row,await getEnrollment(tx,row.enrollment_id));
+      // Distinct submission into a still-open contextual dossier must not drop the
+      // new customer's text. Exact request replay remains idempotent.
+      if(row.request_id!==requestId&&row.status==="open"){
+        const saved=await insertEntry(tx,{caseId:row.id,actor,role:"learner",requestId,body,kind:"message",sharedWith:null,attachment:null});
+        if(saved.created){
+          const updated=await tx.$queryRaw<CaseRow[]>`UPDATE fortia_assistance_cases SET updated_at=NOW(),last_sender_role='learner' WHERE id=${row.id} RETURNING *`;
+          row=updated[0]||row;
+        }
+      }
       return {case:await describe(tx,row,actor,"learner",original),created:false};
     }
     await insertEntry(tx,{caseId:row.id,actor,role:"learner",requestId,body,kind:"message",sharedWith:null,attachment:null});
@@ -330,6 +368,8 @@ export async function assertAssistanceCanSend(actor:AssistanceActor,id:string,db
 }
 
 export async function sendAssistanceEntry(actor:AssistanceActor,id:string,input:Record<string,unknown>,attachment:PrivateAttachment|null=null,db:Db=prisma) {
+  if(["authorKind","publicAuthorName","staffDisplayName","actorId","role"].some(key=>Object.hasOwn(input,key)))
+    throw new AppError(400,"INVALID_AUTHOR","L'identité du conseiller est déterminée par le serveur.");
   const requestId=requireId(input.requestId,"Référence de message");
   const body=text(input.body,4000,"Message",!attachment);
   const kind=attachment||input.kind==="evidence"?"evidence":"message";

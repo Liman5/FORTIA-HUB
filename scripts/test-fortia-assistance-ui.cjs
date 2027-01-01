@@ -65,7 +65,7 @@ const layout=async page=>{
     for(const [width,dark,native] of [[320,false,true],[320,true,true],[390,false,true],[390,true,true],[430,true,false],[1280,false,false],[1280,true,false]]){
       if(process.env.FORTIA_ASSISTANCE_WIDTHS&&!process.env.FORTIA_ASSISTANCE_WIDTHS.split(",").includes(String(width)))continue;
       const page=await browser.newPage({viewport:{width,height:844},isMobile:native,hasTouch:native,userAgent:native?"Mozilla/5.0 Android FortiaAndroid/1":"Mozilla/5.0 Chrome"});
-      let mode="learner",cases=[caseModel()],entries=[entry("Première réponse de l’assistance")],calls=[],failAuth=false;
+      let mode="learner",cases=[caseModel()],entries=[entry("Première réponse de l’assistance")],calls=[],failAuth=false,failCreate=false,staffName="Équipe Fortia";
       const errors=[];page.on("pageerror",error=>errors.push(String(error)));
       await page.route("https://**/*",async route=>{
         const url=new URL(route.request().url());if(url.origin!==base)return route.abort();
@@ -81,17 +81,24 @@ const layout=async page=>{
           if(url.pathname==="/api/messages/report"){calls.push({action:"report-message",payload:request.postDataJSON()});return response({});}
           return response({});
         }
+        if(url.pathname==="/api/assistance/staff-profile"){
+          if(request.method()==="POST"){
+            const payload=request.postDataJSON();calls.push({action:"alias",payload});staffName=payload.displayName;
+          }
+          return response({displayName:staffName,writable:true});
+        }
         if(url.pathname===api){
           if(failAuth)return response("Authentification requise.",401);
           if(request.method()==="POST"){
             const payload=request.postDataJSON();calls.push({action:"create",payload});
-            const created=caseModel({id:ordinaryId,category:payload.category,subject:payload.subject,enrollmentId:payload.enrollmentId||null,purchaseCourseId:payload.courseId||null,purchaseOrderId:payload.courseId?ordinaryId:null,invited:false,instructorShared:false,disputeState:payload.enrollmentId?"open":"none",canClose:!payload.enrollmentId,lastSenderRole:"learner"});
+            if(failCreate){failCreate=false;return response("Service indisponible. Réessayez.",503);}
+            const created=caseModel({id:randomUUID(),category:payload.category,subject:payload.subject,enrollmentId:payload.enrollmentId||null,purchaseCourseId:payload.courseId||null,purchaseOrderId:payload.courseId?ordinaryId:null,invited:false,instructorShared:false,disputeState:payload.enrollmentId?"open":"none",canClose:!payload.enrollmentId,lastSenderRole:"learner"});
             cases=[created,...cases];entries=[entry(payload.body,{role:"learner",mine:true})];return response({case:created,created:true},201);
           }
           const course=url.searchParams.get("courseId")||"";
           const q=url.searchParams.get("q")||"",enroll=url.searchParams.get("enrollmentId")||"",status=url.searchParams.get("status")||"all";
           calls.push({action:"list",q,enroll,staff:url.searchParams.get("staff")});
-          return response({cases:cases.filter(c=>(status==="all"||c.status===status)&&(!enroll||c.enrollmentId===enroll)&&(!course||c.purchaseCourseId===course)&&(!q||c.subject.toLowerCase().includes(q.toLowerCase()))),hasMore:false,writable:true,...(course?{purchaseEligible:course===enrollmentId}:{})});
+          return response({cases:cases.filter(c=>(status==="all"||c.status===status||status==="pending"&&c.status==="open"&&c.lastSenderRole!=="staff")&&(!enroll||c.enrollmentId===enroll)&&(!course||c.purchaseCourseId===course)&&(!q||c.subject.toLowerCase().includes(q.toLowerCase()))),hasMore:false,writable:true,...(course?{purchaseEligible:course===enrollmentId}:{})});
         }
         if(url.pathname.startsWith(api+"/")){
           const tail=url.pathname.slice(api.length+1).split("/");
@@ -100,7 +107,7 @@ const layout=async page=>{
           if(tail[1]==="entries"&&tail[3]==="attachment")return route.fulfill({contentType:"application/octet-stream",body:tail[2]===imageEntryId?png:pdfBytes});
           if(tail[1]==="messages"){
             const payload=request.postDataJSON();calls.push({action:"send",payload,staff:url.searchParams.get("staff")});
-            const sent=entry(payload.body,{kind:payload.kind,role:mode==="staff"?"staff":mode==="instructor"?"instructor":"learner",mine:true,shared:payload.shared});entries.push(sent);return response({entry:sent,created:true},201);
+            const sent=entry(payload.body,{kind:payload.kind,role:mode==="staff"?"staff":mode==="instructor"?"instructor":"learner",mine:true,shared:payload.shared,...(mode==="staff"?{authorKind:"human",publicAuthorName:staffName}:{})});entries.push(sent);selected.lastSenderRole=sent.role;return response({entry:sent,created:true},201);
           }
           if(tail[1]==="invite-instructor"){
             calls.push({action:"invite",staff:url.searchParams.get("staff")});
@@ -180,7 +187,40 @@ const layout=async page=>{
       await page.getByRole("heading",{name:"Nouvelle demande"}).waitFor();
       assert.equal(await page.getByRole("dialog").count(),0,"new request is a chat, not a dialog");await layout(page);
       await page.getByRole("button",{name:"Retour aux dossiers"}).click();
+      // All ordinary category choices lead to a real acknowledged submission.
+      for(const [label,category] of [["Mon compte","account"],["Achat ou paiement","purchase"],["Ma formation","training"],["Autre question","other"]]){
+        await page.getByRole("button",{name:"Nouvelle demande"}).click();
+        const sendFirst=page.getByRole("button",{name:"Créer le dossier"});
+        await sendFirst.waitFor();
+        assert.equal(await sendFirst.isDisabled(),true,"no default or blank request");
+        const choose=page.getByRole("button",{name:label,exact:true});
+        await choose.click();
+        assert.equal(await choose.getAttribute("aria-pressed"),"true","clear selected topic");
+        await page.getByText("Sujet choisi :",{exact:false}).waitFor();
+        const first=page.getByLabel("Votre demande",{exact:true});
+        const question="Mon message "+category;
+        await first.fill(question);
+        if(category==="account"){
+          failCreate=true;
+          await sendFirst.click();
+          await page.getByText("Service indisponible. Réessayez.",{exact:true}).waitFor();
+          assert.equal(await first.inputValue(),question,"failed request keeps draft");
+          const firstId=calls.findLast(c=>c.action==="create").payload.requestId;
+          await sendFirst.click();
+          await page.getByText(question,{exact:true}).waitFor();
+          assert.equal(calls.findLast(c=>c.action==="create").payload.requestId,firstId,"retry preserves idempotency key");
+        }else{
+          await sendFirst.click();
+          await page.getByText(question,{exact:true}).waitFor();
+        }
+        const submitted=calls.findLast(c=>c.action==="create").payload;
+        assert.equal(submitted.category,category);assert.equal(submitted.body,question);
+        await page.getByText(/Demande envoyée.*En attente d’un conseiller/).waitFor();
+        assert.equal(await page.getByText("Conseiller humain",{exact:true}).count(),0,"no automatic human/AI answer");
+        await page.getByRole("button",{name:"Retour aux dossiers"}).click();
+      }
       await page.getByRole("button",{name:"Nouvelle demande"}).click();
+      await page.getByRole("button",{name:"Autre question",exact:true}).click();
       await page.getByText("Préciser l’objet (facultatif)",{exact:true}).click();
       await page.getByLabel("Objet",{exact:true}).fill("Question compte");await page.getByLabel("Votre demande",{exact:true}).fill("Je souhaite être accompagné");
       await page.getByRole("button",{name:"Créer le dossier"}).click();
@@ -231,13 +271,25 @@ const layout=async page=>{
       await page.getByText("Justificatif partagé",{exact:true}).waitFor();
       assert.equal(calls.findLast(c=>c.action==="send").payload.shared,true);assert.equal(calls.findLast(c=>c.action==="send").payload.kind,"evidence");assert.equal(await check.isChecked(),false,"each new message defaults to private");await layout(page);
 
-      mode="staff";cases=[caseModel({role:"staff",ownerName:"Client fixture",invited:false,instructorShared:false,canInvite:true})];entries=[entry("Demande du client",{role:"learner"})];
+      mode="staff";cases=[caseModel({role:"staff",ownerName:"Client fixture",invited:false,instructorShared:false,canInvite:true,lastSenderRole:"learner"})];entries=[entry("Demande du client",{role:"learner"})];
       await open("/admin/assistance?enrollmentId="+enrollmentId);
       await page.getByText("Dossiers de cette inscription").waitFor();
+      await page.getByText("Nom public du conseiller",{exact:false}).click();
+      const publicName=page.getByLabel("Nom affiché aux clients");
+      await publicName.fill("Amina");
+      await page.getByRole("button",{name:"Enregistrer le nom public"}).click();
+      await page.getByText("Nom public enregistré pour vos prochaines réponses.").waitFor();
+      assert.deepEqual(calls.findLast(c=>c.action==="alias").payload,{displayName:"Amina"});
+      await page.getByRole("button",{name:"À traiter",exact:true}).click();
       await page.getByRole("button",{name:/Client fixture/}).click();
       assert.equal(new URL(page.url()).searchParams.get("enrollmentId"),enrollmentId);
       assert.equal(new URL(page.url()).searchParams.get("c"),id);
       await page.getByRole("heading",{name:"Cours : demande de médiation"}).waitFor();await layout(page);
+      await page.getByRole("textbox",{name:"Votre message"}).fill("Réponse du conseiller Amina");
+      await page.getByRole("button",{name:"Envoyer",exact:true}).click();
+      await page.getByText("Réponse du conseiller Amina",{exact:true}).waitFor();
+      await page.getByText("Conseiller humain",{exact:true}).waitFor();
+      await page.getByText("Vous · Amina",{exact:false}).waitFor();
       if(process.env.FORTIA_ASSISTANCE_SCREENSHOTS)await page.screenshot({path:process.env.FORTIA_ASSISTANCE_SCREENSHOTS+"/assistance-"+width+(dark?"-dark":"-light")+".png"});
       await page.getByRole("button",{name:"Options de la conversation"}).click();
       await page.getByRole("menuitem",{name:"Inviter le formateur",exact:true}).click();

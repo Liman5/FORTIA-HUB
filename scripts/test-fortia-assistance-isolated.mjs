@@ -52,6 +52,7 @@ Object.assign(process.env,{
   CLOUDFLARE_PRIVATE_BUCKET_NAME:"fortia-private-test",CLOUDFLARE_BUCKET_PUBLIC_URL:"http://127.0.0.1/never",
 });
 delete process.env.DATABASE_POOL_URL;
+delete process.env.GEMINI_API_KEY;
 let prisma;
 let checks=0;
 const pass=(condition,message)=>{assert.ok(condition,message);checks++;};
@@ -98,16 +99,21 @@ try{
   await db.exec(await fs.readFile("prisma/migrations/20261231181000_fortia_sandbox_wallet/migration.sql","utf8"));
   const purchaseMigration=await fs.readFile("prisma/migrations/20261231182000_fortia_assistance_course_purchase/migration.sql","utf8");
   await db.exec(purchaseMigration);await db.exec(purchaseMigration);
+  const staffIdentityMigration=await fs.readFile("prisma/migrations/20270101150000_fortia_assistance_staff_identity/migration.sql","utf8");
+  await db.exec(staffIdentityMigration);await db.exec(staffIdentityMigration);
+
   eq((await db.query("SELECT count(*)::int AS n FROM fortia_assistance_cases")).rows[0].n,0,"empty fresh migration");
   for(const role of ["anon","authenticated"]){
     await db.exec("SET ROLE "+role);
     await assert.rejects(()=>db.query("SELECT * FROM fortia_assistance_entries"),/permission denied/i);checks++;
+    await assert.rejects(()=>db.query("SELECT * FROM fortia_assistance_staff_profiles"),/permission denied/i);checks++;
     await db.exec("RESET ROLE");
   }
   const {NextRequest}=await import("next/server");
   ({prisma}=await import("../lib/prisma.ts"));
   const auth=await import("../lib/services/authSession.ts");
   const list=await import("../app/api/assistance/cases/route.ts");
+  const profile=await import("../app/api/assistance/staff-profile/route.ts");
   const detail=await import("../app/api/assistance/cases/[id]/route.ts");
   const send=await import("../app/api/assistance/cases/[id]/messages/route.ts");
   const invite=await import("../app/api/assistance/cases/[id]/invite-instructor/route.ts");
@@ -168,6 +174,46 @@ try{
   eq((await call(list.POST,root,learner,initial)).data.case.id,ordinary,"case idempotence");
   eq((await call(detail.GET,item(ordinary),learner,undefined,dep(ordinary))).data.entries.length,1,"initial message once");
   await call(detail.GET,item(ordinary),outsider,undefined,dep(ordinary),404);
+  // Every ordinary category delivers a real initial message to the human queue.
+  const createdTopics=[];
+  for(const [category,subject] of [["account","Mon compte"],["purchase","Achat ou paiement"],["training","Ma formation"],["other","Autre question"]]){
+    const payload={requestId:randomUUID(),category,subject,body:"Question "+subject};
+    const result=(await call(list.POST,root,replacement,payload,{},201)).data;
+    createdTopics.push(result.case.id);
+    eq(result.case.lastSenderRole,"learner","new case still pending human staff");
+    const thread=(await call(detail.GET,item(result.case.id),replacement,undefined,dep(result.case.id))).data;
+    eq(thread.entries.length,1,"no artificial reply");
+    eq(thread.entries[0].body,payload.body,"submitted first message stored");
+    eq(thread.entries[0].authorKind,"human","ordinary actor identity");
+  }
+  const queue=(await call(list.GET,root+"?staff=1&status=pending",staff,undefined)).data.cases;
+  for(const id of createdTopics)pass(queue.some(c=>c.id===id),"new topic visible in human queue");
+  const aliasPath="/api/assistance/staff-profile?staff=1";
+  eq((await call(profile.GET,aliasPath,staff,undefined)).data.displayName,"Équipe Fortia","default generic public label");
+  await call(profile.GET,"/api/assistance/staff-profile",learner,undefined,{},403);
+  await call(profile.POST,aliasPath,supervisor,{displayName:"Faux nom"},{},403);
+  await call(profile.POST,aliasPath,finance,{displayName:"Faux nom"},{},403);
+  await call(profile.POST,aliasPath,staff,{displayName:"Fortia Assistant IA"},{},400);
+  await call(profile.POST,aliasPath,staff,{displayName:"name@example.invalid"},{},400);
+  await call(profile.POST,aliasPath,staff,{displayName:"Amina",adminId:finance.id},{},400);
+  await call(profile.POST,aliasPath,staff,{displayName:"Amina"}, {},403,{Origin:"https://evil.invalid"});
+  eq((await call(profile.POST,aliasPath,staff,{displayName:"Amina"})).data.displayName,"Amina","staff chooses own alias");
+  const named=createdTopics[0];
+  await call(send.POST,item(named)+"/messages",replacement,note("Imitation",{authorKind:"ai",publicAuthorName:"Fortia Assistant IA"}),dep(named),400);
+  const firstAnswer=(await call(send.POST,item(named)+"/messages?staff=1",staff,note("Réponse humaine"),dep(named),201)).data.entry;
+  eq(firstAnswer.publicAuthorName,"Amina","public name on actual reply");
+  eq(firstAnswer.authorKind,"human","explicit human identity");
+  const answered=(await call(list.GET,root+"?staff=1&status=pending",staff,undefined)).data.cases;
+  pass(!answered.some(c=>c.id===named),"answered dossier exits pending queue");
+  await call(profile.POST,aliasPath,staff,{displayName:"Binta"});
+  const threadAfterRename=(await call(detail.GET,item(named),replacement,undefined,dep(named))).data;
+  eq(threadAfterRename.entries[1].publicAuthorName,"Amina","old message identity immutable");
+  pass(!JSON.stringify(threadAfterRename).includes(staff.email),"private agent email never exposed");
+  const reply2=(await call(send.POST,item(named)+"/messages?staff=1",staff,note("Deuxième réponse"),dep(named),201)).data.entry;
+  eq(reply2.publicAuthorName,"Binta","new reply takes new alias");
+  await call(send.POST,item(named)+"/messages",replacement,note("Autre question"),dep(named),201);
+  pass((await call(list.GET,root+"?staff=1&status=pending",staff,undefined)).data.cases.some(c=>c.id===named),"new message returns to human queue");
+
   await call(send.POST,item(ordinary)+"/messages",outsider,note("intrusion"),dep(ordinary),404);
   await call(list.POST,root,learner,{...initial,requestId:randomUUID()}, {},403,{Origin:"https://evil.invalid"});
   await call(list.POST,root,learner,{...initial,requestId:randomUUID(),category:"dispute",enrollmentId:otherEnrollmentId},{},404);
@@ -176,7 +222,10 @@ try{
   // Core has opened the dispute; Assistance is allowed to link, not create the freeze.
   await db.query("UPDATE fortia_protection_enrollments SET status='disputed',dispute='{\"reason\":\"fixture incident\"}' WHERE id=$1",[enrollmentId]);
   const disputed=(await call(list.POST,root,learner,disputedRequest,{},201)).data.case.id;
-  eq((await call(list.POST,root,learner,{...disputedRequest,requestId:randomUUID()})).data.case.id,disputed,"one open support case per confirmed dispute");
+  const secondDispute={...disputedRequest,requestId:randomUUID(),body:"PRIVATE SECOND DEMAND"};
+  eq((await call(list.POST,root,learner,secondDispute)).data.case.id,disputed,"one open support case per confirmed dispute");
+  eq((await call(list.POST,root,learner,secondDispute)).data.case.id,disputed,"replay same contextual case");
+  eq((await call(detail.GET,item(disputed),learner,undefined,dep(disputed))).data.entries.filter(e=>e.body===secondDispute.body).length,1,"linked new text delivered exactly once");
   const disputes=await call(list.GET,root,learner,undefined);
   pass(disputes.data.cases.some(c=>c.id===disputed&&c.disputeState==="open"),"real core state reported");
   eq((await call(list.GET,root,teacher,undefined)).data.cases.length,0,"uninvited teacher sees no cases");

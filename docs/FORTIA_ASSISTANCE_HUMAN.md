@@ -1,0 +1,8 @@
+# Fortia Assistance — mise en service humaine
+
+- Appliquer la migration additive `20270101150000_fortia_assistance_staff_identity` avant le nouveau code. Les anciens messages ont un nom public nul et restent inchangés. Le nouvel alias est une préférence du conseiller habilité, jamais son e-mail.
+- Dans Messages → Assistance → Nouveau : sélectionner l’un des quatre motifs, écrire le message, appuyer sur **Envoyer**. La confirmation indique que le dossier est enregistré et attend un conseiller, sans fabriquer de réponse.
+- Dans Administration → Assistance : le filtre **À traiter** expose les dossiers ouverts dont le dernier échange attend une réponse du service. Un conseiller habilité définit son nom sous **Nom public du conseiller**. Les réponses anciennes conservent le nom utilisé lors de leur envoi.
+- Un retry garde la même référence de demande. Une nouvelle demande liée à un dossier actif conserve le nouveau texte sans dupliquer le dossier ni déplacer le moindre montant.
+- Aucun appel à Gemini ni autre fournisseur dans ce flux. Aucun message IA ou FAQ automatique n’est inséré. Les champs d’identité d’auteur ne sont pas des entrées contrôlables par le client.
+- Extension future : la présentation différencie déjà le conseiller humain de `Fortia Assistant IA` via `authorKind`. Avant d'activer cette option, ajouter un point d'entrée serveur séparé, un contrôle explicite d'activation, une identité machine non usurpable, une limitation des données, des quotas et une politique de remise à un humain. Le système ne doit jamais modifier un compte, un paiement ou un litige, ni se présenter comme humain.

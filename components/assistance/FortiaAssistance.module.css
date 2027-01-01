@@ -100,3 +100,31 @@
 .reportContext{flex:0 0 auto;background:var(--surface);padding:6px 10px;border-bottom:1px solid var(--border)}
 .reportContext .reportLink{min-height:36px;padding-block:5px;justify-content:center}
 .note a{color:inherit;text-decoration:underline;font-weight:780}
+
+.staffFilters{grid-template-columns:repeat(4,minmax(0,1fr))}
+.staffFilters button{font-size:.71rem;padding-inline:3px}
+.profileSettings{border:1px solid var(--border);background:var(--surface);border-radius:12px;font-size:.77rem}
+.profileSettings summary{display:flex;align-items:center;gap:7px;min-height:44px;padding:8px;cursor:pointer;list-style:none;color:var(--soft)}
+.profileSettings summary::-webkit-details-marker{display:none}
+.profileSettings summary::after{content:"⌄";margin-left:auto}
+.profileSettings[open] summary::after{content:"⌃"}
+.profileSettings summary svg{flex:none}
+.profileSettings summary span{min-width:0;overflow-wrap:anywhere}
+.profileSettings summary strong{display:block;color:var(--fg);font-size:.8rem}
+.profileForm{display:grid;gap:6px;padding:0 10px 10px}
+.profileForm label{color:var(--fg);font-weight:700}
+.profileForm input{width:100%;min-width:0;min-height:44px;border:1px solid var(--border);background:var(--pane);color:var(--fg);border-radius:10px;padding:7px 10px;font-size:16px}
+.profileForm p{margin:0;color:var(--soft)}
+.intakeIntro{display:flex;align-items:flex-start;gap:10px;max-width:100%;padding:14px;background:var(--surface);color:var(--fg);border:1px solid var(--border);border-radius:16px}
+.intakeIcon{display:grid;place-items:center;flex:none;width:45px;height:45px;border-radius:14px;background:var(--goldbg);color:var(--gold)}
+.intakeIntro h3{margin:0 0 4px;font-size:.95rem;font-weight:800}
+.intakeIntro p{margin:0;font-size:.82rem;color:var(--soft);line-height:1.45}
+.intakeChoices button[aria-pressed=true]{border:2px solid var(--chat-focus);padding:7px 11px}
+.topicSelected,.waitingStatus,.staffSignature{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0;line-height:1.35;font-size:.76rem;color:var(--green)}
+.topicSelected svg,.waitingStatus svg,.staffSignature svg{flex:none}
+.topicSelected{align-self:flex-end;padding:7px 10px;border-radius:10px;background:var(--greenbg)}
+.waitingStatus{flex:0 0 auto;padding:7px 12px;background:var(--greenbg);border-bottom:1px solid var(--border)}
+.intakeSend{align-self:stretch;min-width:90px}
+.authorBadge{display:inline-flex;margin-left:3px;padding:1px 5px;border-radius:6px;background:var(--pane);color:var(--soft);font-size:.62rem;font-weight:650;vertical-align:middle}
+.staffSignature{font-size:.68rem;color:var(--soft);margin-top:4px}
+@media(max-width:359px){.staffFilters button{font-size:.65rem}.intakeSend{min-width:84px}.intakeIntro{padding:10px}}

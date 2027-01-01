@@ -35,12 +35,29 @@ export type AssistanceEntry = {
   id: string;
   kind: "message" | "evidence" | "system";
   role: AssistanceRole;
+  // Human-only today. Reserved AI identity allows a future provider to identify
+  // itself transparently; clients cannot set these fields on message writes.
+  authorKind?: "human" | "ai";
+  publicAuthorName?: string;
   mine: boolean;
   body: string;
   shared: boolean;
   attachment: {name: string; mime: string; size: number} | null;
   createdAt: string;
 };
+export const DEFAULT_ASSISTANCE_STAFF_NAME = "Équipe Fortia";
+export type AssistanceStaffProfile = {displayName:string;writable:boolean};
+export function validAssistanceStaffName(value:unknown):value is string {
+  if(typeof value!=="string")return false;
+  const name=value.trim().normalize("NFC");
+  return name.length>=2&&name.length<=40&&/^[\p{L}\p{M}][\p{L}\p{M} .’'\-]*$/u.test(name)&&
+    !/\b(?:ia|ai|bot|assistant|automatique|syst[eè]me)\b/iu.test(name);
+}
+export function assistanceAuthorLabel(entry:AssistanceEntry){
+  if(entry.authorKind==="ai")return "Fortia Assistant IA";
+  if(entry.role==="staff")return entry.publicAuthorName||DEFAULT_ASSISTANCE_STAFF_NAME;
+  return ASSISTANCE_ROLE_LABELS[entry.role];
+}
 export const ASSISTANCE_ROLE_LABELS: Record<AssistanceRole,string> = {
   learner: "Client", instructor: "Formateur", staff: "Assistance Fortia",
 };

@@ -3,10 +3,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, CheckCircle2, CircleHelp, FileText, Headphones, LockKeyhole, MessageSquare, MoreVertical, Paperclip, Plus, RefreshCw, Search, Send, ShieldAlert, ShieldCheck, UserPlus, X, Link2 } from "lucide-react";
+import { ArrowLeft, CheckCircle2, CircleHelp, FileText, Headphones, LockKeyhole, MessageSquare, MoreVertical, Paperclip, Plus, RefreshCw, Search, Send, UserRound, ShieldAlert, ShieldCheck, UserPlus, X, Link2 } from "lucide-react";
 import {
-  ASSISTANCE_CATEGORIES,ASSISTANCE_ROLE_LABELS,isAssistanceId,isAssistanceMime,MAX_ASSISTANCE_ATTACHMENT,assistanceMessagesHref,
-  type AssistanceCategory,type AssistanceCase,type AssistanceEntry,
+  ASSISTANCE_CATEGORIES,assistanceAuthorLabel,validAssistanceStaffName,DEFAULT_ASSISTANCE_STAFF_NAME,isAssistanceId,isAssistanceMime,MAX_ASSISTANCE_ATTACHMENT,assistanceMessagesHref,
+  type AssistanceCategory,type AssistanceCase,type AssistanceEntry,type AssistanceStaffProfile,
 } from "@/lib/shared/fortiaAssistance";
 import styles from "./FortiaAssistance.module.css";
 import chat from "../messaging/FortiaMessages.module.css";
@@ -17,7 +17,7 @@ const trainingReportHref=(id?:string)=>"/formation-accompagnee"+(id?"/"+encodeUR
 
 type CaseList={cases:AssistanceCase[];hasMore:boolean;writable:boolean;purchaseEligible?:boolean};
 type Thread={case:AssistanceCase;entries:AssistanceEntry[];hasMore:boolean};
-type Filter = "all" | "open" | "closed";
+type Filter = "all" | "open" | "closed" | "pending";
 class ApiError extends Error { constructor(message:string,public status:number){super(message)} }
 function errorText(e:unknown){return e instanceof Error?e.message:"Une erreur est survenue. Réessayez.";}
 function formatDate(value:string){const date=new Date(value);return Number.isFinite(date.getTime())?date.toLocaleString("fr-FR",{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"}):"";}
@@ -35,7 +35,16 @@ async function api<T>(staff:boolean,path:string,options:RequestInit={}):Promise<
 }
 function jsonBody(value:Record<string,unknown>){return {method:"POST",body:JSON.stringify(value)};}
 function requestFor(ref:{current:{signature:string;id:string}|null},signature:string){
-  if(ref.current?.signature!==signature)ref.current={signature,id:crypto.randomUUID()};
+  if(ref.current?.signature!==signature){
+    // Older Android WebViews may expose getRandomValues but not randomUUID.
+    const id=typeof crypto.randomUUID==="function"?crypto.randomUUID():(()=>{
+      const bytes=crypto.getRandomValues(new Uint8Array(16));
+      bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;
+      const hex=Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
+      return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join("-");
+    })();
+    ref.current={signature,id};
+  }
   return ref.current.id;
 }
 function uniqueEntries(...groups:AssistanceEntry[][]){
@@ -73,11 +82,19 @@ export function FortiaAssistance({staff=false}:{staff?:boolean}){
   const [threadLoading,setThreadLoading]=useState(false);
   const [olderPage,setOlderPage]=useState(0);
   const [olderLoading,setOlderLoading]=useState(false);
-  const [category,setCategory]=useState<AssistanceCategory>(disputeRequested?"dispute":enrollmentId||purchaseCourseId?"training":"other");
+  const [category,setCategory]=useState<AssistanceCategory|"">(disputeRequested?"dispute":enrollmentId||purchaseCourseId?"training":"");
   const [subject,setSubject]=useState(disputeRequested?"Litige de formation":"");
   const [firstMessage,setFirstMessage]=useState("");
   const [newError,setNewError]=useState("");
   const [creating,setCreating]=useState(false);
+  const createLock=useRef(false);
+  const firstMessageInput=useRef<HTMLTextAreaElement>(null);
+  const [creationReceipt,setCreationReceipt]=useState("");
+  const [staffProfile,setStaffProfile]=useState<AssistanceStaffProfile|null>(null);
+  const [profileOpen,setProfileOpen]=useState(false),[profileName,setProfileName]=useState(""),[profileBusy,setProfileBusy]=useState(false),[profileError,setProfileError]=useState("");
+  const profileLock=useRef(false);
+  const [profileNotice,setProfileNotice]=useState("");
+
   const [body,setBody]=useState("");
   const [kind,setKind]=useState<"message"|"evidence">("message");
   const [shared,setShared]=useState(false);
@@ -102,6 +119,24 @@ export function FortiaAssistance({staff=false}:{staff?:boolean}){
   const current=thread?.case.id===activeId?thread:null;
 
   const selectCase=useCallback((id:string)=>{router.push(href({c:id}));},[router,href]);
+  useEffect(()=>{
+    if(!staff)return;
+    let active=true;
+    api<AssistanceStaffProfile>(true,"/api/assistance/staff-profile?staff=1").then(data=>{
+      if(active){setStaffProfile(data);setProfileName(data.displayName);}
+    }).catch(()=>{if(active){setStaffProfile(null);setProfileError("Le nom public ne peut pas être chargé pour le moment.");}});
+    return()=>{active=false;};
+  },[staff]);
+  async function savePublicName(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();
+    if(!staffProfile?.writable||profileLock.current||!validAssistanceStaffName(profileName))return;
+    profileLock.current=true;setProfileBusy(true);setProfileError("");setProfileNotice("");
+    try{
+      const profile=await api<AssistanceStaffProfile>(true,"/api/assistance/staff-profile?staff=1",jsonBody({displayName:profileName.trim()}));
+      setStaffProfile(profile);setProfileName(profile.displayName);setProfileOpen(false);setProfileNotice("Nom public enregistré pour vos prochaines réponses.");
+    }catch(error){setProfileError(errorText(error));}
+    finally{profileLock.current=false;setProfileBusy(false);}
+  }
   useEffect(()=>{
     const timer=setTimeout(()=>setDebouncedSearch(search.trim()),260);
     return ()=>clearTimeout(timer);
@@ -180,7 +215,8 @@ export function FortiaAssistance({staff=false}:{staff?:boolean}){
     },12_000);
     return ()=>clearInterval(interval);
   },[activeId,loadList,loadThread,listPage,olderLoading,sending,actionBusy,olderPage]);
-  const linkedCase=useMemo(()=>!staff&&!activeId&&(enrollmentId||purchaseCourseId)?list?.cases.find(c=>c.role==="learner"&&c.status==="open"&&(purchaseCourseId?c.purchaseCourseId===purchaseCourseId:c.enrollmentId===enrollmentId&&c.category===(disputeRequested?"dispute":"training"))):undefined,[staff,list,activeId,enrollmentId,purchaseCourseId,disputeRequested]);
+  const explicitlyNew=params.get("new")==="1";
+  const linkedCase=useMemo(()=>!staff&&!activeId&&!explicitlyNew&&(enrollmentId||purchaseCourseId)?list?.cases.find(c=>c.role==="learner"&&c.status==="open"&&(purchaseCourseId?c.purchaseCourseId===purchaseCourseId:c.enrollmentId===enrollmentId&&c.category===(disputeRequested?"dispute":"training"))):undefined,[staff,list,activeId,explicitlyNew,enrollmentId,purchaseCourseId,disputeRequested]);
   useEffect(()=>{if(linkedCase)router.replace(href({c:linkedCase.id}));},[linkedCase,router,href]);
   useEffect(()=>{
     const box=scrollRef.current;
@@ -188,13 +224,22 @@ export function FortiaAssistance({staff=false}:{staff?:boolean}){
   },[current?.entries.length]);
   const logIn=staff?"/admin":"/login?next="+encodeURIComponent(activeId?href({c:activeId}):enrollmentId?href({enrollmentId,...(disputeRequested?{dispute:"1"}:{})}):purchaseCourseId?href({courseId:purchaseCourseId,purchaseIssue:"1"}):base);
   const authMissing=listError.includes("Authentification")||listError.includes("Compte non actif");
-  const composingNew=!staff&&!activeId&&!linkedCase&&(purchaseCourseId?list?.purchaseEligible===true&&!listError:(params.get("new")==="1"||!!enrollmentId&&!!list&&!listError));
+  const composingNew=!staff&&!activeId&&!linkedCase&&(purchaseCourseId?list?.purchaseEligible===true&&!listError:(explicitlyNew||!!enrollmentId&&!!list&&!listError));
   const startNew=()=>{
-    setCategory(disputeRequested?"dispute":enrollmentId||purchaseCourseId?"training":"other");
-    setSubject("");setFirstMessage("");setNewError("");newRequest.current=null;
+    if(createLock.current)return;
+    setCategory(disputeRequested?"dispute":enrollmentId||purchaseCourseId?"training":"");
+    setSubject("");setFirstMessage("");setNewError("");setCreationReceipt("");newRequest.current=null;
     router.push(href({new:"1",...(!staff&&enrollmentId?{enrollmentId,...(disputeRequested?{dispute:"1"}:{})}:{}),...(purchaseCourseId?{courseId:purchaseCourseId,purchaseIssue:"1"}:{})}));
   };
-  function backToList(){router.replace(href())}
+  function backToList(){
+    if(createLock.current)return;
+    setNewError("");setFirstMessage("");setSubject("");setCategory("");setCreationReceipt("");newRequest.current=null;
+    router.replace(href());
+  }
+  function chooseCategory(next:AssistanceCategory){
+    setCategory(next);setNewError("");
+    firstMessageInput.current?.focus();
+  }
   async function copyLink(){
     if(!activeId)return;
     try{await navigator.clipboard.writeText(window.location.origin+href({c:activeId}));setNotice("Lien du dossier copié.");}
@@ -203,15 +248,20 @@ export function FortiaAssistance({staff=false}:{staff?:boolean}){
   }
   async function createCase(event:FormEvent<HTMLFormElement>){
     event.preventDefault();
-    if(creating)return;
-    setCreating(true);setNewError("");
+    if(createLock.current)return;
+    const selected=purchaseCourseId?"training":category;
+    if(!selected||!firstMessage.trim()){setNewError("Choisissez un sujet et écrivez votre message.");return;}
+    createLock.current=true;setCreating(true);setNewError("");
     try{
-      const payload={category:purchaseCourseId?"training":category,subject:subject.trim()||(purchaseCourseId?"Signalement de formation achetée":ASSISTANCE_CATEGORIES[category]),body:firstMessage.trim(),...(enrollmentId?{enrollmentId}:{}),...(purchaseCourseId?{courseId:purchaseCourseId}:{})};
+      const payload={category:selected,subject:subject.trim()||(purchaseCourseId?"Signalement de formation achetée":ASSISTANCE_CATEGORIES[selected]),body:firstMessage.trim(),...(enrollmentId?{enrollmentId}:{}),...(purchaseCourseId?{courseId:purchaseCourseId}:{})};
       const requestId=requestFor(newRequest,JSON.stringify(payload));
       const result=await api<{case:AssistanceCase}>(false,"/api/assistance/cases",jsonBody({...payload,requestId}));
-      newRequest.current=null;setSubject("");setFirstMessage("");
-      selectCase(result.case.id);await loadList(0,false);
-    }catch(error){setNewError(errorText(error));}finally{setCreating(false);}
+      if(!isAssistanceId(result.case?.id))throw new Error("Le service n’a pas confirmé la réception. Réessayez.");
+      newRequest.current=null;setSubject("");setFirstMessage("");setCategory("");
+      setCreationReceipt(result.case.id);setFilter("all");setSearch("");setDebouncedSearch("");
+      selectCase(result.case.id);void loadList(0,false,true);
+    }catch(error){setNewError(errorText(error));}
+    finally{createLock.current=false;setCreating(false);}
   }
   async function send(event:FormEvent<HTMLFormElement>){
     event.preventDefault();
@@ -300,9 +350,20 @@ export function FortiaAssistance({staff=false}:{staff?:boolean}){
         </div>
         {purchaseCourseId&&list&&list.purchaseEligible!==true&&!linkedCase&&<p className={styles.note} role="status">Aucun achat actif de cette formation n’a été vérifié. <Link href={base}>Contacter l’assistance sans lien d’achat</Link></p>}
         {enrollmentId&&staff&&<div className={styles.filterNotice}><span>Dossiers de cette inscription</span><Link href={href({},false)}>Tout afficher</Link></div>}
+        {staff&&list?.writable&&<details open={profileOpen} onToggle={e=>setProfileOpen(e.currentTarget.open)} className={styles.profileSettings}>
+          <summary><UserRound size={17}/><span>Nom public du conseiller <strong>{staffProfile?.displayName||DEFAULT_ASSISTANCE_STAFF_NAME}</strong></span></summary>
+          <form onSubmit={savePublicName} className={styles.profileForm}>
+            <label htmlFor="assistance-staff-name">Nom affiché aux clients</label>
+            <input id="assistance-staff-name" value={profileName} onChange={e=>setProfileName(e.target.value)} maxLength={40} placeholder="Ex. Amina - Fortia"/>
+            <p>Ce nom signe seulement vos prochaines réponses, sans afficher votre adresse e-mail.</p>
+            {profileError&&<p role="alert" className={chat.errorNote}>{profileError}</p>}
+            <button type="submit" className={styles.primary} disabled={!staffProfile?.writable||profileBusy||!validAssistanceStaffName(profileName)}>{profileBusy?"Enregistrement…":"Enregistrer le nom public"}</button>
+          </form>
+        </details>}
+        {profileNotice&&<p className={styles.muted} role="status">{profileNotice}</p>}
         <label className={chat.searchField}><Search size={16}/><input type="search" maxLength={120} aria-label="Rechercher un dossier" placeholder="Rechercher un dossier…" value={search} onChange={e=>setSearch(e.target.value)}/>{search&&<button type="button" aria-label="Effacer la recherche" onClick={()=>setSearch("")}><X size={15}/></button>}</label>
-        <div className={chat.roleFilters} role="group" aria-label="Filtre des dossiers">
-          {(["all","open","closed"] as const).map(item=><button type="button" key={item} aria-pressed={filter===item} onClick={()=>{if(item!==filter){setFilter(item);setListLoading(true)}}}>{item==="all"?"Tous":item==="open"?"Ouverts":"Clôturés"}</button>)}
+        <div className={chat.roleFilters+" "+(staff?styles.staffFilters:"")} role="group" aria-label="Filtre des dossiers">
+          {((staff?["all","pending","open","closed"]:["all","open","closed"]) as Filter[]).map(item=><button type="button" key={item} aria-pressed={filter===item} onClick={()=>{if(item!==filter){setFilter(item);setListLoading(true)}}}>{item==="all"?"Tous":item==="pending"?"À traiter":item==="open"?"Ouverts":"Clôturés"}</button>)}
         </div>
       </div>
       <div className={chat.listScroll} data-chat-swipe-zone aria-busy={listLoading}>
@@ -314,7 +375,7 @@ export function FortiaAssistance({staff=false}:{staff?:boolean}){
           <span className={chat.threadInfo}>
             <span className={chat.threadTopline}><strong>{staff&&item.ownerName?item.ownerName:item.subject}</strong><time dateTime={item.updatedAt}>{formatDate(item.updatedAt)}</time></span>
             <span className={chat.threadContext}><MessageSquare size={13}/><span>{staff?item.subject:item.purchaseCourseId?"Formation achetée":ASSISTANCE_CATEGORIES[item.category]}</span></span>
-            <span className={chat.threadPreview}><span>{item.role==="instructor"?"Invitation formateur":staff?ASSISTANCE_CATEGORIES[item.category]:item.lastSenderRole==="staff"?"Réponse de l’assistance":"Votre demande"}</span><span className={styles.tag} data-status={item.status}>{item.status==="closed"?"Clôturé":staff&&item.lastSenderRole!=="staff"?"À traiter":"Ouvert"}</span></span>
+            <span className={chat.threadPreview}><span>{item.role==="instructor"?"Invitation formateur":staff?ASSISTANCE_CATEGORIES[item.category]:item.lastSenderRole==="staff"?"Réponse du conseiller":"En attente du service clientèle"}</span><span className={styles.tag} data-status={item.status}>{item.status==="closed"?"Clôturé":staff&&item.lastSenderRole!=="staff"?"À traiter":"Ouvert"}</span></span>
           </span>
         </button>)}
         {list?.hasMore&&<button type="button" className={chat.iconLabeled} disabled={listLoading} onClick={()=>void loadList(listPage+1,true)}>Afficher plus de dossiers</button>}
@@ -325,19 +386,21 @@ export function FortiaAssistance({staff=false}:{staff?:boolean}){
     <section className={chat.thread+" "+styles.thread} data-empty={!threadOpen} aria-label="Conversation d'assistance">
       {!threadOpen&&<div className={chat.threadStage}><div className={chat.emptyThread}><span className={chat.emptyIcon}><Headphones size={32}/></span><h2>Bienvenue dans Fortia Assistance</h2><p>{staff?"Sélectionnez un dossier pour répondre à un client.":"Sélectionnez une conversation ou écrivez-nous. Vos échanges restent confidentiels."}</p>{!staff&&!purchaseCourseId&&<button type="button" className={styles.primary} onClick={startNew}><Plus size={18}/> Écrire à l’assistance</button>}</div></div>}
       {composingNew&&<>
-        <header className={chat.threadHeader}><button type="button" className={chat.iconButton} aria-label="Retour aux dossiers" onClick={backToList}><ArrowLeft size={19}/></button><span className={chat.avatar}><Headphones size={21}/></span><div className={chat.activeContact}><h2>{purchaseCourseId?"Signalement de formation":"Nouvelle demande"}</h2><div className={chat.activeMeta}><span><LockKeyhole size={12}/> Privé · Fortia Assistance</span></div></div><ChatAppearance choice={theme}/></header>
+        <header className={chat.threadHeader}><button type="button" className={chat.iconButton} aria-label="Retour aux dossiers" disabled={creating} onClick={backToList}><ArrowLeft size={19}/></button><span className={chat.avatar}><Headphones size={21}/></span><div className={chat.activeContact}><h2>{purchaseCourseId?"Signalement de formation":"Nouvelle demande"}</h2><div className={chat.activeMeta}><span><LockKeyhole size={12}/> Privé · Fortia Assistance</span></div></div><ChatAppearance choice={theme}/></header>
         <div className={chat.threadStage}><div className={chat.messageScroll+" "+styles.intake}>
-          <div className={chat.messageLine}><div className={chat.bubble}>{purchaseCourseId?"Bonjour ! Décrivez le problème rencontré avec votre formation achetée. Notre équipe examinera votre demande.":"Bonjour ! 👋 Comment pouvons-nous vous aider ? Sélectionnez un sujet, puis envoyez votre message."}</div></div>
+          <div className={styles.intakeIntro}><span className={styles.intakeIcon}><Headphones size={25} aria-hidden="true"/></span><div><h3>Service clientèle Fortia</h3><p>{purchaseCourseId?"Décrivez le problème rencontré avec votre formation achetée. Un conseiller examinera votre demande.":"Choisissez un sujet, décrivez votre demande, puis appuyez sur Envoyer. Un conseiller humain vous répondra ici."}</p></div></div>
           {!purchaseCourseId&&<div className={styles.intakeChoices} role="group" aria-label="Motif de votre demande">
-            {Object.entries(ASSISTANCE_CATEGORIES).filter(([key])=>key!=="dispute"||!!enrollmentId).map(([key,label])=><button type="button" key={key} aria-pressed={category===key} onClick={()=>setCategory(key as AssistanceCategory)}>{label}</button>)}
+            {Object.entries(ASSISTANCE_CATEGORIES).filter(([key])=>key!=="dispute"||!!enrollmentId).map(([key,label])=><button type="button" key={key} aria-pressed={category===key} onClick={()=>chooseCategory(key as AssistanceCategory)}>{label}</button>)}
           </div>}
+          {!purchaseCourseId&&category&&<p className={styles.topicSelected} role="status"><CheckCircle2 size={17}/> Sujet choisi : <strong>{ASSISTANCE_CATEGORIES[category]}</strong></p>}
           {purchaseCourseId&&<p className={styles.note}>Achat vérifié · le signalement ouvre un dossier d’assistance, sans remboursement ni mouvement d’argent automatique.</p>}
           {enrollmentId&&<p className={styles.note}>Votre demande est liée à une inscription Fortia Protection.</p>}
           {category==="dispute"&&<p className={styles.note}>Le litige doit être déclaré d’abord dans le suivi de la formation. Ce message ne bloque pas lui-même les versements. <Link href={trainingReportHref(enrollmentId)}>Ouvrir le suivi et déclarer le litige</Link></p>}
           <details className={styles.subjectDetails}><summary>Préciser l’objet (facultatif)</summary><label><span className={styles.srOnly}>Objet</span><input value={subject} maxLength={120} onChange={e=>setSubject(e.target.value)} placeholder="Objet de votre question"/></label></details>
         </div></div>
+        {listError&&<div className={chat.errorNote} role="alert">{listError} {authMissing?<Link href={logIn}>Se connecter</Link>:<button className={chat.textButton} type="button" onClick={()=>void loadList()}>Réessayer</button>}</div>}
         {newError&&<p className={chat.errorNote} role="alert">{newError}</p>}
-        <form className={chat.composer} onSubmit={createCase}><div className={chat.composerRow}><label className={styles.srOnly} htmlFor="first-assistance-message">Votre demande</label><textarea id="first-assistance-message" className={chat.composerInput} value={firstMessage} onChange={e=>setFirstMessage(e.target.value)} required maxLength={4000} rows={2} placeholder="Écrivez votre message…"/><button type="submit" className={chat.sendButton} aria-label="Créer le dossier" title="Envoyer le premier message" disabled={creating||!firstMessage.trim()}><Send size={19}/></button></div><p className={styles.privateCaption}><LockKeyhole size={12}/> Conversation privée avec l’assistance</p></form>
+        <form className={chat.composer} onSubmit={createCase}><div className={chat.composerRow}><label className={styles.srOnly} htmlFor="first-assistance-message">Votre demande</label><textarea ref={firstMessageInput} id="first-assistance-message" className={chat.composerInput} value={firstMessage} onChange={e=>setFirstMessage(e.target.value)} required maxLength={4000} rows={2} placeholder="Décrivez votre demande…" disabled={creating}/><button type="submit" className={styles.primary+" "+styles.intakeSend} aria-label="Créer le dossier" title="Envoyer le premier message" disabled={creating||!firstMessage.trim()||(!category&&!purchaseCourseId)||!!listError||list?.writable===false}><Send size={17}/>{creating?"Envoi…":"Envoyer"}</button></div><p className={styles.privateCaption}><LockKeyhole size={12}/> Conversation privée avec l’assistance</p></form>
       </>}
       {activeId&&<>
         <header className={chat.threadHeader}>
@@ -358,6 +421,7 @@ export function FortiaAssistance({staff=false}:{staff?:boolean}){
         {threadLoading&&!current&&<div className={chat.threadStage}><div className={chat.emptyThread}><p role="status">Chargement du dossier…</p></div></div>}
         {threadError&&<div className={chat.threadStage}><div className={chat.emptyThread}><p className={chat.errorNote} role="alert">{threadError}</p><button className={chat.iconLabeled} onClick={()=>void loadThread(activeId)}>Réessayer</button></div></div>}
         {current&&<>
+          {!staff&&current.case.role==="learner"&&(creationReceipt===current.case.id||current.case.status==="open"&&current.case.lastSenderRole!=="staff")&&<p className={styles.waitingStatus} role="status"><CheckCircle2 size={17}/><span>{creationReceipt===current.case.id||current.case.status==="open"&&current.case.lastSenderRole!=="staff"?"Demande envoyée. ":""}{current.case.status==="open"&&current.case.lastSenderRole!=="staff"?"En attente d’un conseiller du service clientèle.":"Votre dossier est enregistré."}</span></p>}
           {current.case.enrollmentId&&<details className={styles.context}><summary><ShieldCheck size={17}/> {contextTitle}</summary><p>L'assistance ne modifie aucun solde. Les décisions financières se font dans Fortia Protection.</p>{staff&&<Link href="/admin">Consulter le module Fortia Protection</Link>}</details>}
           {!staff&&current.case.role==="learner"&&current.case.enrollmentId&&current.case.disputeState==="open"&&<div className={styles.reportContext}><Link className={styles.reportLink} href={"/formation-accompagnee/"+encodeURIComponent(current.case.enrollmentId)}><ShieldAlert size={17} aria-hidden="true"/><span>Consulter le litige de formation</span></Link></div>}
           {current.case.purchaseCourseId&&<details className={styles.context}><summary><ShieldCheck size={17}/> Signalement de formation achetée</summary><p>Achat vérifié à la création du dossier. Aucun mouvement d’argent automatique.</p>{staff&&<p>Formation : {current.case.purchaseCourseId}<br/>Commande : {current.case.purchaseOrderId}</p>}</details>}
@@ -369,7 +433,7 @@ export function FortiaAssistance({staff=false}:{staff?:boolean}){
               {(index===0||new Date(current.entries[index-1].createdAt).toDateString()!==new Date(entry.createdAt).toDateString())&&<div className={chat.dayDivider}><time dateTime={entry.createdAt}>{new Date(entry.createdAt).toLocaleDateString("fr-FR",{day:"numeric",month:"long",year:"numeric"})}</time></div>}
               <article className={chat.messageLine+(entry.kind==="system"?" "+styles.systemLine:"")} data-mine={String(entry.mine)}>
                 <div className={chat.bubble}>
-                  {entry.kind!=="system"&&<span className={styles.entryAuthor}>{entry.mine?"Vous":ASSISTANCE_ROLE_LABELS[entry.role]}</span>}
+                  {entry.kind!=="system"&&<span className={styles.entryAuthor}>{entry.role==="staff"?<>{entry.mine?"Vous · ":""}{assistanceAuthorLabel(entry)} <span className={styles.authorBadge}>{entry.authorKind==="ai"?"Intelligence artificielle":"Conseiller humain"}</span></>:entry.mine?"Vous":assistanceAuthorLabel(entry)}</span>}
                   <div className={styles.entryLabels}>{entry.kind==="evidence"&&<span className={styles.evidenceTag}><FileText size={13}/> Justificatif</span>}{entry.shared&&<span className={styles.shareTag}>Partagé avec le formateur</span>}</div>
                   {entry.body&&<p className={styles.messageBody}>{entry.body}</p>}
                   {entry.attachment&&<button type="button" className={chat.attachment+" "+styles.attachment} onClick={()=>void download(entry)} disabled={downloadBusy===entry.id}><Paperclip size={17}/><span>{entry.attachment.name}<small>{Math.ceil(entry.attachment.size/1024)} Ko · Consulter</small></span></button>}
@@ -393,6 +457,7 @@ export function FortiaAssistance({staff=false}:{staff?:boolean}){
               <label className={styles.srOnly} htmlFor="assistance-message-body">Votre message</label><textarea id="assistance-message-body" className={chat.composerInput} maxLength={4000} value={body} onChange={e=>setBody(e.target.value)} placeholder={file?"Décrivez ce justificatif…":"Écrivez votre message…"} rows={2}/>
               <button className={chat.sendButton} type="submit" aria-label="Envoyer" title="Envoyer" disabled={sending||(!body.trim()&&!file)}><Send size={19}/></button>
             </div>
+            {staff&&<p className={styles.staffSignature}><UserRound size={14}/> Vous répondez en tant que {staffProfile?.displayName||DEFAULT_ASSISTANCE_STAFF_NAME}</p>}
             <p className={styles.privateCaption}><LockKeyhole size={12}/> {(shared&&current.case.instructorShared)||current.case.role==="instructor"?"Échange partagé avec les participants":"Privé avec l’assistance"}</p>
           </form>:<div className={styles.closedNotice}>{current.case.status==="closed"?"Dossier clôturé. "+(current.case.closureReason||""):"Consultation uniquement. Aucun message ne peut être envoyé actuellement."}</div>}
         </>}

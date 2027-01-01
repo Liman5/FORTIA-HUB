@@ -31,9 +31,9 @@ try{
   const grants=await db.query("SELECT has_table_privilege('anon', $1, 'SELECT') as a,has_table_privilege('authenticated',$1,'INSERT') as b,has_table_privilege('authenticated',$1,'UPDATE') as c,has_table_privilege('authenticated',$1,'DELETE') as d",[t.relname]);
   assert.deepEqual(grants.rows[0],{a:false,b:false,c:false,d:false});
  }
- for(const name of ["fortia_protection_ledger","fortia_protection_enrollments","fortia_assistance_cases","fortia_assistance_entries","fortia_protection_notification_outbox"]){
+ for(const name of ["fortia_protection_ledger","fortia_protection_enrollments","fortia_assistance_cases","fortia_assistance_entries","fortia_assistance_staff_profiles","fortia_protection_notification_outbox"]){
    assert.equal((await db.query("SELECT count(*)::int n FROM "+name)).rows[0].n,0);
  }
  console.log(names.length+" migrations, "+tables.rows.length+" private tables; no direct grants or test entries.");
- for(const name of names.filter(n=>n.startsWith("20261231"))){await db.exec(fs.readFileSync(path.join(root,name,"migration.sql"),"utf8"));console.log("Repeat "+name+": OK")}
+ for(const name of names.filter(n=>n.startsWith("20261231")||n==="20270101150000_fortia_assistance_staff_identity")){await db.exec(fs.readFileSync(path.join(root,name,"migration.sql"),"utf8"));console.log("Repeat "+name+": OK")}
 }finally{await db.close()}
