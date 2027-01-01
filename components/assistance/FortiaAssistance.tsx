@@ -305,11 +305,11 @@ export function FortiaAssistance({staff=false}:{staff?:boolean}){
           {(["all","open","closed"] as const).map(item=><button type="button" key={item} aria-pressed={filter===item} onClick={()=>{if(item!==filter){setFilter(item);setListLoading(true)}}}>{item==="all"?"Tous":item==="open"?"Ouverts":"Clôturés"}</button>)}
         </div>
       </div>
-      <div className={chat.listScroll} aria-busy={listLoading}>
+      <div className={chat.listScroll} data-chat-swipe-zone aria-busy={listLoading}>
         {listError&&<p className={chat.errorNote} role="alert">{listError} {authMissing&&<Link href={logIn}>Se connecter</Link>}</p>}
         {listLoading&&<p role="status" className={chat.loading}>Chargement…</p>}
         {!listLoading&&!listError&&list&&visibleCases.length===0&&<div className={chat.emptyList}><span className={chat.emptyIcon}><CircleHelp size={25}/></span><strong>{search?"Aucun résultat":"Aucun dossier"}</strong><p>{search?"Essayez un autre terme.":staff?"Les demandes des clients apparaîtront ici.":"Écrivez à notre équipe pour commencer."}</p>{!staff&&!search&&!purchaseCourseId&&<button type="button" className={chat.textButton} onClick={startNew}>Commencer une conversation</button>}</div>}
-        {visibleCases.map(item=><button key={item.id} type="button" className={chat.threadButton} aria-current={item.id===activeId?"true":undefined} onClick={()=>selectCase(item.id)}>
+        {visibleCases.map(item=><button key={item.id} type="button" className={chat.threadButton} data-chat-swipe-row aria-current={item.id===activeId?"true":undefined} onClick={()=>selectCase(item.id)}>
           <span className={chat.avatar} aria-hidden="true">{staff?(item.ownerName||"C").slice(0,1).toUpperCase():<Headphones size={21}/>}</span>
           <span className={chat.threadInfo}>
             <span className={chat.threadTopline}><strong>{staff&&item.ownerName?item.ownerName:item.subject}</strong><time dateTime={item.updatedAt}>{formatDate(item.updatedAt)}</time></span>

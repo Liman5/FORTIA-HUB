@@ -37,6 +37,7 @@ import { quoteDraftAmounts, quoteMoney } from "./quotePresentation";
 import { useAuth } from "@/lib/store/domains/contexts";
 import { FortiaAssistance } from "@/components/assistance/FortiaAssistance";
 import { assistanceMessagesHref } from "@/lib/shared/fortiaAssistance";
+import { ChatChannelSwipe } from "./ChatChannelSwipe";
 
 interface LocalMessage extends ChatMessageItem {
   pending?: boolean;
@@ -88,8 +89,12 @@ function formatPresence(presence?: ChatPresence): string {
 export function MessagesPage() {
   const params=useSearchParams();
   const {userProfile}=useAuth();
+  const router=useRouter();
+  const assistance=params.get("section")==="assistance";
   // Clear the entire support workspace when the authenticated principal changes.
-  return params.get("section")==="assistance"?<FortiaAssistance key={userProfile?.id||"no-member"}/>:<OrdinaryMessagesPage/>;
+  return <ChatChannelSwipe assistance={assistance} onSwitch={()=>router.push(assistance?"/messages":assistanceMessagesHref())}>
+    {assistance?<FortiaAssistance key={userProfile?.id||"no-member"}/>:<OrdinaryMessagesPage/>}
+  </ChatChannelSwipe>;
 }
 
 function OrdinaryMessagesPage() {
@@ -145,6 +150,14 @@ function OrdinaryMessagesPage() {
 
   // ---- Signalement de la conversation ----
   const [reportOpen, setReportOpen] = useState(false);
+  const [reportSelectionThread, setReportSelectionThread] = useState("");
+  const selectingReport = !!activeId && reportSelectionThread === activeId;
+  const [reportMessageId, setReportMessageId] = useState("");
+  const [reportMessageReason, setReportMessageReason] = useState("inappropriate");
+  const [reportMessageBusy, setReportMessageBusy] = useState(false);
+  const reportMessageLock = useRef(false);
+  const reportMessageReasonRef = useRef<HTMLSelectElement>(null);
+  useEffect(()=>{if(reportMessageId)reportMessageReasonRef.current?.focus();},[reportMessageId]);
   const [reportReason, setReportReason] = useState("arnaque");
   const [reportDetails, setReportDetails] = useState("");
   const [reportShots, setReportShots] = useState<string[]>([]);
@@ -436,6 +449,8 @@ function OrdinaryMessagesPage() {
     const onPop = () => {
       const state = window.history.state as HistoryState | null;
       setActiveId(state?.fhMessages && state?.conversation ? state.conversation : "");
+      setReportSelectionThread("");
+      setReportMessageId("");
       setMenuOpen(false);
     };
     window.addEventListener("popstate", onPop);
@@ -547,6 +562,8 @@ function OrdinaryMessagesPage() {
     if (id === activeId) return;
     const replaceCurrent = Boolean(activeId);
     setActiveId(id);
+    setReportSelectionThread("");
+    setReportMessageId("");
     setThreadError("");
     setNotice("");
     setMenuOpen(false);
@@ -561,6 +578,8 @@ function OrdinaryMessagesPage() {
   const closeConversation = () => {
     const state = window.history.state as HistoryState | null;
     setMenuOpen(false);
+    setReportSelectionThread("");
+    setReportMessageId("");
     loadConversations();
     if (state?.fhMessages) {
       // Retour progressif : on revient d'abord à la liste (état d'historique
@@ -650,14 +669,30 @@ function OrdinaryMessagesPage() {
     await deliver(message.body, message.id, message.attachment || null);
   };
 
-  const report = async (message: LocalMessage) => {
-    if (message.mine) return;
-    const reason = window.prompt(
-      "Motif du signalement (inappropriate, spam, insult, other) :", "inappropriate"
-    );
-    if (!reason) return;
-    const result = await reportChatMessage(message.id, reason.trim() || "other");
-    setNotice(result.success ? "Message signalé à la modération." : result.error || "Signalement impossible.");
+  const report = (message: LocalMessage) => {
+    if (message.mine || !selectingReport || reportMessageLock.current) return;
+    setReportMessageId(message.id);
+    setReportMessageReason("inappropriate");
+  };
+  const submitMessageReport = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!selectingReport || reportMessageLock.current ||
+        !messages.some(message=>message.id===reportMessageId&&!message.mine&&!message.quote)) return;
+    reportMessageLock.current = true;
+    setReportMessageBusy(true);
+    const thread = activeId;
+    try {
+      const result = await reportChatMessage(reportMessageId, reportMessageReason);
+      if (activeThread.current !== thread) return;
+      if (result.success) {
+        setReportSelectionThread("");
+        setReportMessageId("");
+      }
+      setNotice(result.success ? "Message signalé à la modération." : result.error || "Signalement impossible.");
+    } finally {
+      reportMessageLock.current = false;
+      setReportMessageBusy(false);
+    }
   };
 
   // ---- Actions du menu « ⋮ » --------------------------------------------
@@ -800,7 +835,7 @@ function OrdinaryMessagesPage() {
           </div>
         </div>
 
-        <div className={styles.listScroll} aria-busy={listLoading}>
+        <div className={styles.listScroll} data-chat-swipe-zone aria-busy={listLoading}>
           {listError ? <p className={styles.errorNote} role="alert">{listError}</p> : listLoading ? (
             <div className={styles.loading} role="status">
               <Loader2 size={17} className="motion-safe:animate-spin" aria-hidden="true" /> Chargement…
@@ -827,6 +862,7 @@ function OrdinaryMessagesPage() {
                 type="button"
                 onClick={() => openConversation(item.id)}
                 className={styles.threadButton}
+                data-chat-swipe-row
                 aria-current={activeId === item.id ? "true" : undefined}
                 data-unread={item.unread > 0}
               >
@@ -958,6 +994,12 @@ function OrdinaryMessagesPage() {
                         Établir un devis
                       </button>
                     )}
+                    {messages.some(message=>!message.mine&&!message.quote)&&(
+                      <button type="button" role="menuitem" onClick={()=>{setMenuOpen(false);setReportMessageId("");setReportSelectionThread(activeId);}}
+                        className={styles.menuItem+" "+styles.danger}>
+                        <Flag className="w-3.5 h-3.5" aria-hidden="true"/> Signaler un message
+                      </button>
+                    )}
                     <button
                       type="button"
                       role="menuitem"
@@ -1054,6 +1096,22 @@ function OrdinaryMessagesPage() {
               </div>
             )}
 
+            {selectingReport&&(reportMessageId?<form className={styles.reportMessageForm} onSubmit={submitMessageReport} aria-label="Signaler un message">
+              <label htmlFor="message-report-reason">Motif du signalement</label>
+              <select ref={reportMessageReasonRef} id="message-report-reason" value={reportMessageReason} disabled={reportMessageBusy} onChange={event=>setReportMessageReason(event.target.value)}>
+                <option value="inappropriate">Contenu inapproprié</option>
+                <option value="spam">Spam ou sollicitation abusive</option>
+                <option value="insult">Insultes ou harcèlement</option>
+                <option value="other">Autre motif</option>
+              </select>
+              <div className={styles.reportMessageActions}>
+                <button type="button" disabled={reportMessageBusy} onClick={()=>{setReportSelectionThread("");setReportMessageId("");}}>Annuler</button>
+                <button type="submit" disabled={reportMessageBusy}>{reportMessageBusy?"Envoi…":"Envoyer le signalement"}</button>
+              </div>
+            </form>:<div className={styles.reportSelection}>
+              <span role="status">Choisissez le message à signaler.</span>
+              <button type="button" onClick={()=>setReportSelectionThread("")}>Annuler</button>
+            </div>)}
             {/* Zone des messages : SEULE partie qui défile (barre de défilement masquée) */}
             <div className={styles.threadStage}>
             <div ref={scrollRef} onScroll={(event) => {
@@ -1113,7 +1171,7 @@ function OrdinaryMessagesPage() {
                     )}
                     {!message.quote && (
                     <div className={styles.messageLine} data-mine={message.mine}>
-                      {!message.mine && (
+                      {!message.mine && selectingReport && !reportMessageId && (
                         <button
                           type="button"
                           onClick={() => report(message)}
@@ -1121,7 +1179,7 @@ function OrdinaryMessagesPage() {
                           title="Signaler ce message"
                           aria-label="Signaler ce message"
                         >
-                          <Flag className="w-3 h-3" />
+                          <Flag className="w-4 h-4" aria-hidden="true" />
                         </button>
                       )}
                       <div

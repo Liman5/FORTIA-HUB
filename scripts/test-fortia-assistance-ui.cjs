@@ -23,6 +23,21 @@ const mocks={
 const base="https://assistance-fixture.invalid",api="/api/assistance/cases";
 const id="ae6b68bd-e7d4-4c51-b4dd-9b6de308cff5",ordinaryId="15366f31-934d-4b08-ac46-dbaf1923fcd5",enrollmentId="6006b7ca-bf47-4b3c-8c80-965c9935a939";
 const stamp="2026-12-31T15:00:00Z";
+const conversation={id:ordinaryId,role:"learner",other:{id:"seller",name:"Un contact de test",avatar:"",role:"vendor"},context:{kind:"direct",id:"seller",title:"Contact",slug:"",image:""},course:{id:"",title:"",slug:"",image:""},lastMessageAt:stamp,lastMessagePreview:"Bonjour",unread:1,archived:false,lastReadAt:null};
+const received={id:"a12b68bd-e7d4-4c51-b4dd-9b6de308cff5",conversationId:ordinaryId,senderId:"seller",body:"Bonjour, voici mon message.",createdAt:stamp,readAt:null,mine:false};
+const own={...received,id:"a12b68bd-e7d4-4c51-b4dd-9b6de308cff6",senderId:"buyer",body:"Merci pour votre réponse.",mine:true};
+const swipe=async(page,locator,dx,dy)=>{
+  const b=await locator.boundingBox();
+  const x=dx<0?Math.min(b.x+b.width-30,(await page.viewportSize()).width-25):b.x+30;
+  const y=b.y+Math.max(15,Math.min(25,b.height/2));
+  const cdp=await page.context().newCDPSession(page);
+  try{
+    await cdp.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x,y}]});
+    for(let i=1;i<=6;i++)await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:x+dx*i/6,y:y+dy*i/6}]});
+    await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+  }finally{await cdp.detach();}
+};
+
 const png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAAAAgAB4iG8MwAAAABJRU5ErkJggg==","base64");
 const pdf=new jsPDF();pdf.text("Justificatif PDF de test",20,20);pdf.addPage();pdf.text("Deuxieme page",20,20);const pdfBytes=Buffer.from(pdf.output("arraybuffer"));
 const imageEntryId=randomUUID(),pdfEntryId=randomUUID();
@@ -60,7 +75,10 @@ const layout=async page=>{
         if(url.pathname==="/fortia-chat-pattern.svg")return route.fulfill({contentType:"image/svg+xml",body:fs.readFileSync(path.join(root,"public/fortia-chat-pattern.svg"))});
         if(url.pathname==="/fixture.js")return route.fulfill({contentType:"text/javascript",body:js});
         if(url.pathname.startsWith("/api/messages/")){
-          if(url.pathname==="/api/messages/conversations")return response({conversations:[]});
+          if(url.pathname==="/api/messages/conversations")return response({conversations:[conversation]});
+          if(url.pathname==="/api/messages/conversations/"+ordinaryId)return response({conversation,purchases:[]});
+          if(url.pathname==="/api/messages/conversations/"+ordinaryId+"/messages")return response({messages:[received,own],hasMore:false});
+          if(url.pathname==="/api/messages/report"){calls.push({action:"report-message",payload:request.postDataJSON()});return response({});}
           return response({});
         }
         if(url.pathname===api){
@@ -98,6 +116,35 @@ const layout=async page=>{
         return route.fulfill({status:404,body:""});
       });
       const open=async href=>{await page.goto(base+href);await page.locator("section[aria-label='Fortia Assistance']").waitFor();};
+      await page.goto(base+"/messages");
+      const row=page.getByRole("button",{name:/Un contact de test/});await row.waitFor();
+      if(native){
+        await swipe(page,row,0,85);await page.waitForTimeout(200);
+        assert.equal(new URL(page.url()).searchParams.has("section"),false,"vertical scroll cannot switch tab");
+        await swipe(page,row,-160,5);
+        await page.locator("section[aria-label='Fortia Assistance']").waitFor();
+        const assistanceRow=page.getByRole("button",{name:/Cours : demande de médiation/});await assistanceRow.waitFor();
+        await swipe(page,assistanceRow,160,3);
+        await row.waitFor();
+        assert.equal(new URL(page.url()).searchParams.has("section"),false,"right swipe returns to Messages");
+      }
+      await page.goto(base+"/messages?c="+ordinaryId);
+      await page.getByText(received.body,{exact:true}).waitFor();
+      assert.equal(await page.getByRole("button",{name:"Signaler ce message",exact:true}).count(),0,"no visible message-report flag");
+      await page.getByRole("button",{name:"Options de la conversation"}).click();
+      await page.getByRole("menuitem",{name:"Signaler un message",exact:true}).click();
+      assert.equal(await page.getByRole("button",{name:"Signaler ce message",exact:true}).count(),1,"only received message selectable");
+      await page.getByRole("button",{name:"Annuler",exact:true}).click();
+      assert.equal(await page.getByRole("button",{name:"Signaler ce message",exact:true}).count(),0);
+      await page.getByRole("button",{name:"Options de la conversation"}).click();
+      await page.getByRole("menuitem",{name:"Signaler un message",exact:true}).click();
+      await page.getByRole("button",{name:"Signaler ce message",exact:true}).click();
+      assert.equal(calls.filter(c=>c.action==="report-message").length,0,"no automatic report");
+      await page.getByLabel("Motif du signalement").selectOption("spam");
+      await page.getByRole("button",{name:"Envoyer le signalement",exact:true}).click();
+      await page.getByText("Message signalé à la modération.",{exact:true}).waitFor();
+      assert.deepEqual(calls.find(c=>c.action==="report-message").payload,{messageId:received.id,reason:"spam",details:""});
+      assert.equal(await page.getByRole("button",{name:"Signaler ce message",exact:true}).count(),0);
       await page.goto(base+"/messages");
       const supportTab=page.getByRole("button",{name:"Assistance",exact:true});
       const supportBounds=await supportTab.boundingBox();

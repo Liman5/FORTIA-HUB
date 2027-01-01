@@ -379,12 +379,18 @@
 .messageLine[data-mine="true"] .messageMeta { color: var(--chat-mine-text); }
 .messageMeta button { color: var(--chat-danger) !important; }
 .receiptRead { color: var(--chat-focus); }
-.reportButton { order: 2; display: grid; align-self: flex-end; justify-items: center; align-items: center; height: 31px; width: 31px; border-radius: .5rem; color: var(--chat-soft); }
-.reportButton:hover, .reportButton:focus-visible { color: var(--chat-danger); background: var(--chat-danger-bg); }
-@media (hover: hover) {
-  .reportButton { opacity: .48; }
-  .messageLine:hover .reportButton, .reportButton:focus-visible { opacity: 1; }
-}
+.reportSelection { flex: 0 0 auto; display:flex; align-items:center; justify-content:space-between; gap: .75rem; padding: .5rem .8rem; background:var(--chat-danger-bg); color:var(--chat-danger); font-size:.8rem; font-weight:700; }
+.reportSelection button { min-height:44px; padding-inline:.5rem; font-weight:750; text-decoration:underline; }
+.reportButton { order:2; display:grid; align-self:flex-end; place-items:center; min-height:44px; min-width:44px; border:1px solid var(--chat-border); border-radius:.65rem; color:var(--chat-danger); background:var(--chat-danger-bg); }
+.reportButton:hover,.reportButton:focus-visible { border-color:var(--chat-danger); }
+.reportMessageForm { flex:0 0 auto; display:grid; gap:.5rem; padding:.7rem .8rem; background:var(--chat-surface); border-bottom:1px solid var(--chat-border); color:var(--chat-fg); font-size:.82rem; font-weight:700; }
+.reportMessageForm select { min-height:44px; width:100%; border:1px solid var(--chat-border); padding:.5rem .65rem; border-radius:.6rem; color:var(--chat-fg); background:var(--chat-pane); }
+.reportMessageActions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:.5rem; }
+.reportMessageActions button { min-height:44px; padding:.5rem .75rem; border:1px solid var(--chat-border); border-radius:.6rem; }
+.reportMessageActions button[type=submit] { color:var(--chat-danger); background:var(--chat-danger-bg); border-color:var(--chat-danger); }
+
+/* Native tab swipes leave vertical scrolling and pinch zoom intact. */
+:global(html[data-android="true"]) .listScroll[data-chat-swipe-zone] { touch-action:pan-y pinch-zoom; }
 .messageImage { display: block; max-width: 100%; max-height: 14rem; object-fit: contain; border-radius: .65rem; }
 .attachment { margin-bottom: .28rem; padding: .44rem .57rem; min-width: 0; display: flex; align-items: center; gap: .35rem; border: 1px solid var(--chat-border); border-radius: .56rem; background: var(--chat-surface); color: var(--chat-fg); font-weight: 710; font-size: .76rem; }
 .attachment:hover { text-decoration: underline; }
