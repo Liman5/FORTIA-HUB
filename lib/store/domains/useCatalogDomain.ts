@@ -11,7 +11,7 @@
 // `persistUserLearning`) et le rechargement global (`refreshPlatformData`).
 // ============================================================
 
-import { useCallback, useEffect, useState, useMemo } from "react";
+import { useCallback, useEffect, useState, useMemo,useRef } from "react";
 import type {
   Course,
   CourseCategoryRecord,
@@ -23,6 +23,9 @@ import type {
 } from "@/lib/types";
 import { fetchCatalog, fetchCourseDetail, fetchAllCourses, CATALOG_DEFAULT_LIMIT } from "@/lib/services/api/catalog";
 import { apiWritePlatform } from "@/lib/services/platformWrite";
+import { activeOfflineOwner,OFFLINE_LEASE_EVENT } from "@/lib/services/offlineSession";
+import { listOffline } from "@/lib/services/offlineVideo";
+import { readOfflineSnapshot,saveOfflineSnapshot,captureOfflineCover } from "@/lib/services/offlineSnapshots";
 import { clearPlatformCache } from "@/lib/services/platformApi";
 
 
@@ -44,6 +47,30 @@ export function useCatalogDomain({
 }: CatalogDomainDeps) {
 
   const [courses, setCourses] = useState<Course[]>([]);
+
+  // Backfill a real thumbnail for earlier completed local downloads as their
+  // catalogue entries become available online; never fetch arbitrary private URLs.
+  const coverAttempts=useRef(new Set<string>());
+  useEffect(()=>{
+    if(!isUserLoggedIn||!userProfile?.id||!courses.length)return;
+    let active=true;
+    const update=async()=>{
+      const owner=activeOfflineOwner();if(!owner||owner!==userProfile.id||!navigator.onLine)return;
+      const rows=await listOffline(owner).catch(()=>[]);
+      for(const id of new Set(rows.filter(r=>r.status==="ready").map(r=>r.courseId))){
+        if(!active||activeOfflineOwner()!==owner)return;
+        const course=courses.find(c=>c.id===id);if(!course?.image)continue;
+        const key=owner+":"+id;if(coverAttempts.current.has(key))continue;
+        coverAttempts.current.add(key);
+        if(await readOfflineSnapshot(owner,"cover:"+id))continue;
+        const cover=await captureOfflineCover(course.image);
+        if(active&&cover&&activeOfflineOwner()===owner)await saveOfflineSnapshot(owner,"cover:"+id,{cover});
+        else coverAttempts.current.delete(key);
+      }
+    };
+    void update();window.addEventListener(OFFLINE_LEASE_EVENT,update);window.addEventListener("online",update);
+    return()=>{active=false;window.removeEventListener(OFFLINE_LEASE_EVENT,update);window.removeEventListener("online",update);};
+  },[courses,isUserLoggedIn,userProfile?.id]);
 
   const [catalogTotal, setCatalogTotal] = useState(0);
 

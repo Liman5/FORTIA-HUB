@@ -282,7 +282,7 @@ export const CoursePlayerModal: React.FC<CoursePlayerModalProps> = ({
             userId: userAccountId,
             courseId: course.id,
             lessonId: lesson.id,
-            videoUrl: resolved,
+            videoUrl: resolved, title:lesson.title,courseTitle:course.title,courseCover:course.image,
             videoProtected: !!lesson.videoProtected,
             videoHash: lesson.videoCodeHash,
           } as never);
@@ -307,7 +307,7 @@ export const CoursePlayerModal: React.FC<CoursePlayerModalProps> = ({
         courseId: course.id,
         lessonId: currentLesson.id,
         // La vidéo privée doit être résolue en URL signée AVANT le téléchargement
-        videoUrl: signedVideoUrl || currentLesson.videoUrl || "",
+        videoUrl: signedVideoUrl || currentLesson.videoUrl || "",title:currentLesson.title,courseTitle:course.title,courseCover:course.image,
         videoProtected: !!currentLesson.videoProtected,
         videoCodeHash: currentLesson.videoCodeHash,
         code: currentLesson.videoProtected ? offlineCode.trim() : undefined,

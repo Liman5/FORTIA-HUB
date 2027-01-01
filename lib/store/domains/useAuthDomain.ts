@@ -24,6 +24,7 @@ import type {
 } from "@/lib/types";
 import { apiWritePlatform } from "@/lib/services/platformWrite";
 import { detachNativePushForLogout } from "@/lib/services/nativePush";
+import { saveOfflineSnapshot, offlineText } from "@/lib/services/offlineSnapshots";
 import { activeOfflineOwner, checkedFetch, clearOfflineSession, recordVerifiedOfflineSession } from "@/lib/services/offlineSession";
 
 export interface AuthDomainDeps {
@@ -128,6 +129,7 @@ export function useAuthDomain({ setNotifications }: AuthDomainDeps) {
                 localStorage.setItem("fortia_user_logged_in", "true");
                 localStorage.setItem("fortia_user_profile", JSON.stringify(merged));
                 recordVerifiedOfflineSession(String(data.user.id));
+                void saveOfflineSnapshot(String(data.user.id),"profile",{name:offlineText(merged.name),accountType:offlineText(merged.accountType,30)});
               } catch {}
               return merged;
             });

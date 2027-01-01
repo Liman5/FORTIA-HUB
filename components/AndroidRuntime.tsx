@@ -97,7 +97,7 @@ export function AndroidRuntime() {
   }, [owner, sessionChecking]);
 
   return <><AndroidUpdateManager />{offline && <aside role="status" className="fixed z-[110] left-3 right-3 bottom-24 mx-auto max-w-md bg-[#061e41] text-white rounded-xl shadow-lg p-3 text-sm flex items-center justify-between">
-    <a href="/offline-library.html" className="font-bold text-amber-300">Hors connexion · Ouvrir mes supports téléchargés</a>
+    <a href="/offline-library.html" className="font-bold text-amber-300">Hors connexion · Ouvrir Fortia Hub local</a>
     <button aria-label="Fermer" className="px-3" onClick={() => show(false)}>×</button>
   </aside>}</>;
 }

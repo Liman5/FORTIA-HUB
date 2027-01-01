@@ -1,4 +1,6 @@
 "use client";
+import { activeOfflineOwner } from "./offlineSession";
+import { saveOfflineSnapshot, offlineText, removeOfflineSnapshot, type LocalReceipt } from "./offlineSnapshots";
 
 // ============================================================
 // FORTIA HUB — CONTRAT FRONTEND DES REÇUS DE PAIEMENT
@@ -56,10 +58,12 @@ export async function fetchReceipts(): Promise<{
   receipts: ReceiptSummary[];
   error?: string;
 }> {
+  const owner=activeOfflineOwner();
   try {
     const response = await fetch("/api/payments/receipts", { cache: "no-store" });
     const json = await readJson(response);
     if (!response.ok || !json?.success) {
+      if(owner && [401,403].includes(response.status)) void removeOfflineSnapshot(owner,"receipts");
       return {
         success: false,
         receipts: [],
@@ -67,6 +71,8 @@ export async function fetchReceipts(): Promise<{
       };
     }
     const receipts = Array.isArray(json?.data?.receipts) ? json.data.receipts : [];
+    if(owner&&json?.data?.owner!==owner){void removeOfflineSnapshot(owner,"receipts");return {success:false,receipts:[],error:"Session modifiée."};}
+    if(owner&&activeOfflineOwner()===owner&&json?.data?.owner===owner) void saveOfflineSnapshot(owner,"receipts",receipts.slice(0,100).map((r:ReceiptSummary):LocalReceipt=>({orderNumber:offlineText(r.orderNumber,80),paidAt:offlineText(r.paidAt,50),currency:offlineText(r.currency,3),totalMinor:Number.isSafeInteger(r.totalMinor)?r.totalMinor:0,titles:Array.isArray(r.titles)?r.titles.slice(0,16).map(x=>offlineText(x,120)):[],providerLabel:offlineText(r.providerLabel,80)})));
     return { success: true, receipts };
   } catch {
     return { success: false, receipts: [], error: "Connexion impossible." };

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fortia-hub-cache-v14';
+const CACHE_NAME = 'fortia-hub-cache-v15';
 const OFFLINE_LIBRARY = '/offline-library.html';
 const OFFLINE_LIBRARY_ASSETS = [OFFLINE_LIBRARY, '/offline-library.js'];
 const OFFLINE_PDF_ASSETS = ['/offline-reader/pdf.min.mjs', '/offline-reader/pdf.worker.min.mjs'];
@@ -212,6 +212,12 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
   // Private workspaces, RSC and API queries bypass the browser HTTP cache.
+  const memberShell = ["/library","/member","/messages","/cart","/assistance"].some(path=>url.pathname===path||url.pathname.startsWith(path+"/"));
+  if (memberShell && request.mode === "navigate") {
+    // Do not store personalized HTML, just return the same public shell.
+    event.respondWith(fetch(request,{cache:"no-store"}).catch(offlineLibraryPage));
+    return;
+  }
   const privatePath = ['/formation-accompagnee','/assistance','/instructor/protection','/admin/assistance',
     '/api/academy/protection','/api/admin/protection','/api/protection','/api/fortia-protection','/api/assistance','/api/admin/assistance']
     .some(path => url.pathname === path || url.pathname.startsWith(path + '/'));
@@ -229,11 +235,6 @@ self.addEventListener('fetch', (event) => {
       })().catch(fallbackPage));
       return;
     }
-    if (url.pathname === '/library' || url.pathname === '/library/') {
-      // Never cache the private library itself, even when a session is valid.
-      event.respondWith(fetch(request).catch(offlineLibraryPage));
-      return;
-    }
     if (!publicPageRequest(url, request)) {
       event.respondWith(fetch(request).catch(fallbackPage));
       return;
@@ -246,7 +247,7 @@ self.addEventListener('fetch', (event) => {
     event.waitUntil(network.then((response) => savePublicPage(url, response)).catch(() => {}));
     event.respondWith(network.then((response) => (
       isPublicHtml(url, response) || response.status >= 500 ? response : fetch(request)
-    )).catch(() => publicOfflinePage(url)));
+    )).catch(() => url.pathname === "/" ? offlineLibraryPage() : publicOfflinePage(url)));
     return;
   }
   if (!['script', 'style', 'image', 'font', 'manifest','worker'].includes(request.destination) || !publicAsset(url,request)) return;

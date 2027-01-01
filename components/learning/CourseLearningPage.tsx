@@ -489,7 +489,7 @@ export function CourseLearningPage({
         userId: accountId,
         courseId: course.id,
         lessonId: selectedLesson.id,
-        videoUrl: "",title:selectedLesson.title,courseTitle:course.title,
+        videoUrl: "",title:selectedLesson.title,courseTitle:course.title,courseCover:course.cover,
         videoProtected: selectedLesson.videoProtected,
         code: selectedLesson.videoProtected ? offlineCode.trim() : undefined,
         signal:controller.current.signal,onProgress: setOfflinePercent,

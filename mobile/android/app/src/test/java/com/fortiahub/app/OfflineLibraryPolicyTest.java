@@ -53,6 +53,15 @@ public class OfflineLibraryPolicyTest {
     assertTrue(OfflineLibraryPolicy.shouldLaunchReader(true,OfflineLibraryPolicy.NetworkState.OFFLINE));
   }
 
+  @Test public void offlineNavigationSelectsOnlyFixedLocalTabs() {
+    assertEquals("home", OfflineLibraryPolicy.localView(OfflineLibraryPolicy.ORIGIN+"/"));
+    assertEquals("library", OfflineLibraryPolicy.localView(OfflineLibraryPolicy.ORIGIN+"/library?onglet=receipts"));
+    assertEquals("messages", OfflineLibraryPolicy.localView(OfflineLibraryPolicy.ORIGIN+"/messages?c=fixture"));
+    assertEquals("account", OfflineLibraryPolicy.localView(OfflineLibraryPolicy.ORIGIN+"/member"));
+    assertEquals("cart", OfflineLibraryPolicy.localView(OfflineLibraryPolicy.ORIGIN+"/cart"));
+    assertEquals("home", OfflineLibraryPolicy.localView("https://www.fortiahub.com.evil.invalid/messages"));
+  }
+
   @Test public void retryAttemptsRealNavigationOnPossibleInternetAndDoesNotReopenTwice() {
     String retry=OfflineLibraryPolicy.ORIGIN+"/library?onglet=courses";
     OfflineLibraryPolicy.ReaderState reader=new OfflineLibraryPolicy.ReaderState();

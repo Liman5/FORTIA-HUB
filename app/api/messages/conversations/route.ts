@@ -27,7 +27,7 @@ export const GET = withApiRoute(async (req: NextRequest) => {
   const archived = req.nextUrl.searchParams.get("archived") === "1";
 
   const conversations = await listConversations(user.id, { role, archived });
-  return NextResponse.json({ success: true, data: { conversations } });
+  return NextResponse.json({ success: true, data: { conversations,owner:user.id } },{headers:{"Cache-Control":"private,no-store"}});
 });
 
 /**

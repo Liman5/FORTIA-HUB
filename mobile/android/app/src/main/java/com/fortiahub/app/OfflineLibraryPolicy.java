@@ -82,6 +82,17 @@ final class OfflineLibraryPolicy {
       default: return null;
     }
   }
+  // Fixed enum only: never inject an arbitrary URL into packaged HTML.
+  static String localView(String url) {
+    if (!site(url)) return "home";
+    String path=URI.create(url).getRawPath();
+    if ("/offline-library.html".equals(path) || "/library".equals(path) || path.startsWith("/library/")) return "library";
+    if ("/messages".equals(path) || path.startsWith("/messages/") || "/assistance".equals(path)) return "messages";
+    if ("/member".equals(path)) return "account";
+    if ("/cart".equals(path)) return "cart";
+    return "home";
+  }
+
   static boolean isShell(String url) {
     return site(url) && "/offline-library.html".equals(URI.create(url).getRawPath());
   }

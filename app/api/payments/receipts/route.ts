@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { ownedOrdersWhere } from "@/lib/server/ownership";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/services/authSession";
 import { buildOrderReceipt, loadReceiptParties } from "@/lib/modules/payments/receipts";
@@ -19,7 +20,7 @@ export const GET = withApiRoute(async (req: NextRequest) => {
   const orders = await prisma.marketplaceOrder.findMany({
     where: {
       status: "Paye",
-      OR: [{ buyerUserId: user.id }, ...(email ? [{ buyerEmail: email }] : [])],
+      ...ownedOrdersWhere(user.id,email),
     },
     orderBy: [{ paidAt: "desc" }, { createdAt: "desc" }],
     take: 60,
@@ -61,5 +62,5 @@ export const GET = withApiRoute(async (req: NextRequest) => {
     };
   });
 
-  return NextResponse.json({ success: true, data: { receipts } });
+  return NextResponse.json({ success: true, data: { receipts,owner:user.id } },{headers:{"Cache-Control":"private,no-store"}});
 });

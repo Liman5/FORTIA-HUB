@@ -20,8 +20,8 @@ export const GET = withApiRoute(
     });
     return NextResponse.json({
       success: true,
-      data: { messages: result.messages, hasMore: result.hasMore },
-    });
+      data: { messages: result.messages, hasMore: result.hasMore,owner:user.id },
+    },{headers:{"Cache-Control":"private,no-store"}});
   }
 );
 

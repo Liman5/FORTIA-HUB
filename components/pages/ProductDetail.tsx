@@ -22,6 +22,7 @@ import { useAuth, useCommerce, useMarketplace } from "@/lib/store/domains/contex
 import { useAppStore } from "@/lib/store/AppStore";
 import { trackProductEvent } from "@/lib/services/track";
 import { apiWritePlatform } from "@/lib/services/platformWrite";
+import { saveProductOffline } from "@/lib/services/offlineProduct";
 import { requestSignedDownloadUrl } from "@/lib/services/paymentsClient";
 import { IbxLightbox } from "@/components/ui/IbxLightbox";
 import { FavoriteButton } from "@/components/ui/FavoriteButton";
@@ -92,6 +93,7 @@ export function ProductDetail({
 
   const [downloading, setDownloading] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<string>("");
+  const [savedNotice,setSavedNotice]=useState("");
 
   const galleryImages = useMemo(
     () =>
@@ -209,6 +211,17 @@ export function ProductDetail({
     } finally {
       setDownloading(null);
     }
+  };
+
+  const saveForOffline = async (file:ProductDetailData["files"][number]) => {
+    if(!userProfile?.id||downloading)return;
+    setDownloadError("");setSavedNotice("");setDownloading(file.id);
+    try{
+      await claimFreeProduct();
+      await saveProductOffline({owner:userProfile.id,productId:product.id,fileId:file.id});
+      setSavedNotice("Fichier enregistré dans la bibliothèque hors connexion.");
+    }catch(error){setDownloadError(error instanceof Error?error.message:"Téléchargement indisponible.");}
+    finally{setDownloading(null);}
   };
 
   const lightboxImages = galleryImages.map((src) => ({ src, alt: product.title }));
@@ -488,6 +501,7 @@ export function ProductDetail({
                   >
                     <span className="ibx-small truncate">{file.fileName}</span>
                     {owned ? (
+                      <div className="flex flex-wrap justify-end gap-2">
                       <button
                         type="button"
                         onClick={() => handleDownload(file)}
@@ -501,6 +515,8 @@ export function ProductDetail({
                         )}
                         Télécharger
                       </button>
+                      {userProfile?.id && (/^(audio|video)\//i.test(file.mimeType)||/pdf/i.test(file.mimeType)||/\.pdf$/i.test(file.fileName)) && <button type="button" onClick={()=>void saveForOffline(file)} disabled={downloading!==null} className="ibx-btn ibx-btn-secondary !px-3 !py-1.5">Hors connexion</button>}
+                      </div>
                     ) : (
                       <span className="ibx-tiny inline-flex items-center gap-1.5">
                         <Lock className="h-3.5 w-3.5" aria-hidden="true" />
@@ -511,6 +527,7 @@ export function ProductDetail({
                 ))}
               </div>
 
+              {savedNotice&&<p role="status" className="ibx-small mt-3">{savedNotice}</p>}
               {downloadError && (
                 <p className="ibx-error mt-3 inline-flex items-center gap-1.5">
                   <AlertCircle className="h-3.5 w-3.5" aria-hidden="true" />

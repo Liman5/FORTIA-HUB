@@ -1,4 +1,6 @@
 "use client";
+import { activeOfflineOwner } from "./offlineSession";
+import { saveOfflineSnapshot, removeOfflineSnapshot, offlineText, offlineId, type LocalConversation, type LocalMessage } from "./offlineSnapshots";
 
 // ============================================================
 // FORTIA HUB — CLIENT FRONTEND DE LA MESSAGERIE PÉDAGOGIQUE
@@ -112,6 +114,9 @@ export async function fetchConversations(options: {
   archived?: boolean;
 } = {}): Promise<{ success: boolean; conversations: ConversationListEntry[]; error?: string }> {
   try {
+    const owner=activeOfflineOwner();
+    const scope=options.archived?"conversations:archived":"conversations";
+    const fullList=!options.role||options.role==="all";
     const params = new URLSearchParams();
     if (options.role) params.set("role", options.role);
     if (options.archived) params.set("archived", "1");
@@ -120,9 +125,13 @@ export async function fetchConversations(options: {
     });
     const json = await readJson(response);
     if (!response.ok || !json?.success) {
+      if(owner && fullList && [401,403].includes(response.status)) void removeOfflineSnapshot(owner,scope);
       return { success: false, conversations: [], error: errorOf(json, "Conversations indisponibles.") };
     }
-    return { success: true, conversations: json?.data?.conversations || [] };
+    if(owner&&json?.data?.owner!==owner){void removeOfflineSnapshot(owner,scope);return {success:false,conversations:[],error:"Session modifiée."};}
+    const conversations=Array.isArray(json?.data?.conversations)?json.data.conversations:[];
+    if(owner&&fullList&&activeOfflineOwner()===owner&&json?.data?.owner===owner) void saveOfflineSnapshot(owner,scope,conversations.slice(0,100).map((c:ConversationListEntry):LocalConversation=>({id:offlineId(c.id),name:offlineText(c.other?.name,100),preview:offlineText(c.lastMessagePreview,240),date:offlineText(c.lastMessageAt,50)})).filter((c:LocalConversation)=>c.id));
+    return { success: true, conversations };
   } catch {
     return { success: false, conversations: [], error: "Connexion impossible." };
   }
@@ -227,6 +236,7 @@ export async function fetchMessages(
   options: { before?: string; limit?: number } = {}
 ): Promise<{ success: boolean; messages: ChatMessageItem[]; hasMore: boolean; error?: string }> {
   try {
+    const owner=activeOfflineOwner(),scope="messages:"+offlineId(conversationId);
     const params = new URLSearchParams();
     if (options.before) params.set("before", options.before);
     if (options.limit) params.set("limit", String(options.limit));
@@ -236,11 +246,15 @@ export async function fetchMessages(
     );
     const json = await readJson(response);
     if (!response.ok || !json?.success) {
+      if(owner && [401,403,404].includes(response.status)) void removeOfflineSnapshot(owner,scope);
       return { success: false, messages: [], hasMore: false, error: errorOf(json, "Messages indisponibles.") };
     }
+    if(owner&&json?.data?.owner!==owner){void removeOfflineSnapshot(owner,scope);return {success:false,messages:[],hasMore:false,error:"Session modifiée."};}
+    const messages=Array.isArray(json?.data?.messages)?json.data.messages:[];
+    if(owner&&offlineId(conversationId)&&!options.before&&activeOfflineOwner()===owner&&json?.data?.owner===owner) void saveOfflineSnapshot(owner,scope,messages.slice(-80).map((m:ChatMessageItem):LocalMessage=>({id:offlineId(m.id),body:offlineText(m.body,3000),mine:m.mine===true,date:offlineText(m.createdAt,50),attachment:offlineText(m.attachment?.name,140)})).filter((m:LocalMessage)=>m.id));
     return {
       success: true,
-      messages: json?.data?.messages || [],
+      messages,
       hasMore: !!json?.data?.hasMore,
     };
   } catch {

@@ -23,7 +23,7 @@ const server=http.createServer((req,res)=>{
   }
   if(pathname.startsWith("/api/academy/lessons/media/")){
     res.writeHead(denyMedia?403:200,{"Content-Type":"application/json","Cache-Control":"private,no-store"});
-    return res.end(JSON.stringify(denyMedia?{error:"Denied"}:{success:true,offline:true,courseId:"course",protected:false}));
+    return res.end(JSON.stringify(denyMedia?{error:"Denied"}:{success:true,owner:account,offline:true,courseId:"course",protected:false}));
   }
   if(!files.has(pathname)){res.writeHead(404);return res.end();}
   const file=path.join(root,"public",pathname.slice(1));

@@ -122,6 +122,6 @@ test("private Library navigation is never cached; offline serves the common stat
   w.offline();
   assert.equal(await(await w.navigate("/library?mode=offline"))?.text(),"Static reader only");
   assert.equal(await(await w.navigate("/offline-library.html"))?.text(),"Static reader only");
-  assert.equal((await w.navigate("/member"))?.status,503);
+  for(const route of ["/","/member","/messages","/cart","/assistance"])assert.equal(await(await w.navigate(route))?.text(),"Static reader only");
   assert.equal(w.saved.size,1);
 });

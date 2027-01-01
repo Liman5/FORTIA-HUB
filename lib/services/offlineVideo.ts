@@ -5,6 +5,7 @@
 // leçon (videoProtected), la clé dérive du CODE SECRET divulgué (hash vérifié) ;
 // sinon la clé dérive du compte apprenant. Jamais de vidéo en clair sur disque.
 
+import { captureOfflineCover, saveOfflineSnapshot } from "./offlineSnapshots";
 import { assertOfflineOwner, checkedFetch, OFFLINE_TTL_MS, verifiedOfflineOwner } from "./offlineSession";
 
 const DB_NAME = "fortia-offline-videos";
@@ -26,7 +27,7 @@ export interface OfflineVideoRecord {grantVersion?:number;authorizedAt?:number;c
   savedAt: number;
 }
 
-export interface OfflineVideoInput {signal?:AbortSignal;title?:string;courseTitle?:string;
+export interface OfflineVideoInput {courseCover?:string;signal?:AbortSignal;title?:string;courseTitle?:string;
   userId: string;
   courseId: string;
   lessonId: string;
@@ -161,7 +162,7 @@ export async function saveLessonOffline(input: OfflineVideoInput): Promise<boole
   });
   const grant = await permission.json().catch(() => null);
   if (!permission.ok || grant?.success !== true || grant.offline !== true ||
-      grant.courseId !== input.courseId || typeof grant.protected !== "boolean" ||
+      grant.owner !== input.userId || grant.courseId !== input.courseId || typeof grant.protected !== "boolean" ||
       !["video","audio","pdf"].includes(grant.kind) || typeof grant.url !== "string") {
     throw Error(typeof grant?.message === "string" ? grant.message : typeof grant?.error === "string" ? grant.error : "Le téléchargement de ce support n’est pas autorisé.");
   }
@@ -224,6 +225,8 @@ export async function saveLessonOffline(input: OfflineVideoInput): Promise<boole
  assertOfflineOwner(input.userId);
  const persisted=await idbRequest<OfflineVideoRecord|undefined>(db.transaction(STORE_NAME).objectStore(STORE_NAME).get(id));
  if(!persisted||!recordMatches(persisted,input.userId,input.courseId,input.lessonId)||offlineRecordStatus(persisted)!=="ready")throw Error("Impossible de vérifier la copie locale.");
+ const sourceCover=typeof grant.cover==="string"?grant.cover:input.courseCover;
+ if(sourceCover){const cover=await captureOfflineCover(sourceCover);if(cover)await saveOfflineSnapshot(input.userId,"cover:"+input.courseId,{cover});}
  input.onProgress?.(100);
   return true;
 }
@@ -273,7 +276,7 @@ export async function loadOfflineVideoUrl(
     try {response=await checkedFetch("/api/academy/lessons/media/"+encodeURIComponent(lessonId))}catch{/* no connection */}
     if(response){
       const grant=response.ok?await response.json().catch(()=>null):null;
-      if(!response.ok||grant?.success!==true||grant.offline!==true||grant.courseId!==courseId||
+      if(!response.ok||grant?.success!==true||grant.offline!==true||grant.owner!==userId||grant.courseId!==courseId||
          typeof grant.protected!=="boolean"||grant.protected&&!rec.videoProtected)
         throw Error("Autorisation hors connexion retirée pour cette leçon.");
     }

@@ -26,7 +26,7 @@ async function resolveLessonMedia(req: NextRequest, offline: boolean) {
     where: { id: lessonId, chapter: { course: { moderationStatus:"ok" } } },
     select: {
       type: true, title: true, content: true, videoUrl: true, videoProtected: true, videoCodeHash: true,
-      chapter: { select: { course: { select: { id: true, title: true, categoryLabel: true, price: true, isPublished: true, instructorId: true, centerId: true, center: { select: { ownerId: true } } } } } },
+      chapter: { select: { course: { select: { id: true, title: true, image:true, categoryLabel: true, price: true, isPublished: true, instructorId: true, centerId: true, center: { select: { ownerId: true } } } } } },
     },
   });
   if (!lesson) throw notFoundError("Leçon introuvable.");
@@ -87,11 +87,11 @@ async function resolveLessonMedia(req: NextRequest, offline: boolean) {
       if (error instanceof AppError) throw error;
       throw new AppError(503, "LESSON_MEDIA_UNREACHABLE", "Le stockage de la leçon ne répond pas pour le moment.");
     }
-    return NextResponse.json({ success: true, url, kind, courseId, title:lesson.title, courseTitle:course.title, protected:lesson.videoProtected, offline: !access.hybridEnrollmentId&&!access.pilotPaymentId&&(await readPolicy(courseId)).offline!==false, expiresIn: (access.hybridEnrollmentId||access.pilotPaymentId)?300:3600 }, { headers: noStore });
+    return NextResponse.json({ success: true, owner:user.id, url, kind, courseId, title:lesson.title, courseTitle:course.title, cover:course.image, protected:lesson.videoProtected, offline: !access.hybridEnrollmentId&&!access.pilotPaymentId&&(await readPolicy(courseId)).offline!==false, expiresIn: (access.hybridEnrollmentId||access.pilotPaymentId)?300:3600 }, { headers: noStore });
   }
   // Older public media links remain readable; no untrusted URL is fetched on the server.
   if (external && Number(course.price)===0 && isDirectExternalSupport(external, kind, parsed?.folder)) {
-    return NextResponse.json({ success: true, url: external.href, kind, courseId, title:lesson.title, courseTitle:course.title, protected:lesson.videoProtected, offline: kind === "video" }, { headers: noStore });
+    return NextResponse.json({ success: true, owner:user.id, url: external.href, kind, courseId, title:lesson.title, courseTitle:course.title, cover:course.image, protected:lesson.videoProtected, offline: kind === "video" }, { headers: noStore });
   }
   throw notFoundError("Lien du support indisponible.");
 }

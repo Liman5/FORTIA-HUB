@@ -88,14 +88,14 @@ final class OfflineLibraryClient extends BridgeWebViewClient {
   }
 
   void openOnColdStart(WebView view) {
-    if (OfflineLibraryPolicy.shouldLaunchReader(true, networkState())) openLibrary(view);
+    if (OfflineLibraryPolicy.shouldLaunchReader(true, networkState())) openLibrary(view, "home");
   }
 
   @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
     String url = request.getUrl().toString();
     OfflineLibraryPolicy.NetworkState network = networkState();
     if (OfflineLibraryPolicy.shouldHoldOfflineNavigation(url, request.getMethod(), request.isForMainFrame(), network)) {
-      if (!reader.isOpen()) openLibrary(view);
+      if (!reader.isOpen()) openLibrary(view, OfflineLibraryPolicy.localView(url));
       else view.evaluateJavascript("(function(){var e=document.getElementById('status');if(e)e.textContent='Aucune connexion Internet. Réessayez après avoir activé Internet.';})()", null);
       // Only hold a navigation when there is certainly no Internet-capable
       // network. Active/unvalidated networks must get a real connection attempt.
@@ -118,11 +118,11 @@ final class OfflineLibraryClient extends BridgeWebViewClient {
         code == ERROR_TIMEOUT || code == ERROR_IO ||
         (code == ERROR_UNKNOWN && networkState() == OfflineLibraryPolicy.NetworkState.OFFLINE);
     if ("GET".equals(request.getMethod()) && OfflineLibraryPolicy.shouldRecover(request.getUrl().toString(), request.isForMainFrame(), transport, reader.isOpen())) {
-      openLibrary(view);
+      openLibrary(view, OfflineLibraryPolicy.localView(request.getUrl().toString()));
     }
   }
 
-  private void openLibrary(WebView view) {
+  private void openLibrary(WebView view, String initialView) {
     if (!reader.enter()) return;
     view.stopLoading();
     // This is a local document, not a network navigation: a stale service
@@ -134,7 +134,7 @@ final class OfflineLibraryClient extends BridgeWebViewClient {
       byte[] buffer = new byte[8192];
       int count;
       while ((count = input.read(buffer)) != -1) bytes.write(buffer, 0, count);
-      String html = new String(bytes.toByteArray(), StandardCharsets.UTF_8);
+      String html = new String(bytes.toByteArray(), StandardCharsets.UTF_8).replace("data-initial-view=\"auto\"", "data-initial-view=\""+initialView+"\"");
       view.loadDataWithBaseURL(OfflineLibraryPolicy.SHELL, html, "text/html", "UTF-8", OfflineLibraryPolicy.SHELL);
     } catch (IOException missing) {
       view.loadDataWithBaseURL(OfflineLibraryPolicy.SHELL,
